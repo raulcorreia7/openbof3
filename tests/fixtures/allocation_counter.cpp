@@ -1,5 +1,7 @@
 #include "allocation_counter.hpp"
 
+#include <engine/core/profile.hpp>
+
 #include <atomic>
 #include <cstdlib>
 #include <new>
@@ -9,7 +11,7 @@ using namespace core;
 std::atomic<u64> allocations{};
 } // namespace
 
-#if !defined(__SANITIZE_ADDRESS__) && !defined(__SANITIZE_THREAD__)
+#ifndef ENGINE_SANITIZER_ALLOCATOR
 void* operator new(usize size) {
     allocations.fetch_add(1, std::memory_order_relaxed);
     if (void* memory = std::malloc(size == 0 ? 1 : size)) return memory;

@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <array>
 #include <format>
+#include <utility>
 
 extern "C" {
 #include "battle/records.h"
@@ -56,7 +57,7 @@ using ::core::u8;
 struct SpellSandboxArgs {
     i32 caster_id = -1;
     u32 spell_id = 0u;
-    u32 encounter_id = 36u;
+    u32 encounter_id = kDefaultSpellEncounterId;
     bool valid = false;
 };
 
@@ -68,17 +69,17 @@ struct SpellSandboxArgs {
     if (const auto named_caster = ParseCasterId(first); named_caster.has_value()) {
         out.caster_id = *named_caster;
         spell_opt = dev_parse::ParseU32(second);
-        out.encounter_id = dev_parse::ParseU32(dev_parse::NextToken(rest)).value_or(36u);
+        out.encounter_id = dev_parse::ParseU32(dev_parse::NextToken(rest)).value_or(kDefaultSpellEncounterId);
     } else if (const StrView third = dev_parse::NextToken(rest); !third.empty()) {
         if (const auto num_caster = dev_parse::ParseU32(first);
             num_caster.has_value() && *num_caster <= CHAR_ID_WHELP) {
             out.caster_id = static_cast<i32>(*num_caster);
             spell_opt = dev_parse::ParseU32(second);
-            out.encounter_id = dev_parse::ParseU32(third).value_or(36u);
+            out.encounter_id = dev_parse::ParseU32(third).value_or(kDefaultSpellEncounterId);
         }
     } else {
         spell_opt = dev_parse::ParseU32(first);
-        out.encounter_id = dev_parse::ParseU32(second).value_or(36u);
+        out.encounter_id = dev_parse::ParseU32(second).value_or(kDefaultSpellEncounterId);
     }
     if (spell_opt.has_value() && *spell_opt != 0u && out.encounter_id != 0u && out.encounter_id < BATTLE_ENC_COUNT) {
         out.spell_id = *spell_opt;
@@ -88,9 +89,9 @@ struct SpellSandboxArgs {
 }
 
 void WriteFlagBit(u8* buf, usize byte_len, u32 bit, bool on) noexcept {
-    const usize idx = static_cast<usize>(bit >> 3u);
+    const usize idx = bit / ::core::kBitsPerByte;
     if (idx >= byte_len) return;
-    const u8 mask = static_cast<u8>(1u << (bit & 7u));
+    const u8 mask = static_cast<u8>(1u << (bit % ::core::kBitsPerByte));
     if (on) {
         buf[idx] |= mask;
     } else {
@@ -98,65 +99,95 @@ void WriteFlagBit(u8* buf, usize byte_len, u32 bit, bool on) noexcept {
     }
 }
 
+void RegisterCardSaveCommand(sim::DevCommandRegistry& registry) {
+    (void)registry.RegisterCommand({.name = "card_save",
+                                    .category = "state",
+                                    .usage = "card_save",
+                                    .summary = "open the memory card save picker",
+                                    .mutates_state = true},
+                                   [](const sim::DevCommandContext& ctx) {
+                                       if (!ctx.args.empty()) return sim::DevCommandResult::Err("usage card_save");
+                                       if (!TryOpenCardSave())
+                                           return sim::DevCommandResult::Err("card_save requires an idle field");
+                                       return sim::DevCommandResult::Ok("ok: card save picker opened");
+                                   });
+}
+
+template <class... Args>
+sim::DevCommandResult CommandSuccess(const sim::DevCommandContext& ctx, const auto& fields,
+                                     std::format_string<Args...> fmt, Args&&... args) {
+    if (ctx.text_output) {
+        const auto buffer = ctx.text_output->buffer;
+        const DevReplySink reply{buffer.data(), buffer.size(), &ctx.text_output->formatted_bytes.emplace()};
+        (void)reply.Format(fmt, std::forward<Args>(args)...);
+        return {};
+    }
+    Str message = std::format(fmt, std::forward<Args>(args)...);
+    if (!ctx.include_data) return sim::DevCommandResult::Ok(std::move(message));
+    ::core::json::Writer data{};
+    fields(data.BeginObject());
+    data.EndObject();
+    return sim::DevCommandResult::Ok(std::move(message), data.Take());
+}
+
 } // namespace
 
 void DevBridge::RegisterSceneAndGameplayCommands() {
-    (void)m_registry.RegisterCommand(
-        {.name = "warp",
-         .category = "scene",
-         .usage = "warp <area> [x z]",
-         .summary = "warp to field area",
-         .mutates_state = true},
-        [this](const sim::DevCommandContext& ctx) { return CmdWarpOrScene("warp", ctx.args); });
-    (void)m_registry.RegisterCommand(
-        {.name = "scene",
-         .category = "scene",
-         .usage = "scene <area>",
-         .summary = "load field area scene",
-         .mutates_state = true},
-        [this](const sim::DevCommandContext& ctx) { return CmdWarpOrScene("scene", ctx.args); });
+    RegisterCardSaveCommand(m_registry);
+    (void)m_registry.RegisterCommand({.name = "warp",
+                                      .category = "scene",
+                                      .usage = "warp <area> [x z]",
+                                      .summary = "warp to field area",
+                                      .mutates_state = true},
+                                     [this](const sim::DevCommandContext& ctx) { return CmdWarpOrScene(ctx); });
+    (void)m_registry.RegisterCommand({.name = "scene",
+                                      .category = "scene",
+                                      .usage = "scene <area>",
+                                      .summary = "load field area scene",
+                                      .mutates_state = true},
+                                     [this](const sim::DevCommandContext& ctx) { return CmdWarpOrScene(ctx); });
     (void)m_registry.RegisterCommand({.name = "enter_battle",
                                       .category = "battle",
                                       .usage = "enter_battle <enc_id>",
                                       .summary = "enter battle encounter",
                                       .mutates_state = true},
-                                     [this](const sim::DevCommandContext& ctx) { return CmdEnterBattle(ctx.args); });
+                                     [this](const sim::DevCommandContext& ctx) { return CmdEnterBattle(ctx); });
     (void)m_registry.RegisterCommand({.name = "boss",
                                       .category = "battle",
                                       .usage = "boss <0..34>",
                                       .summary = "jump to authentic boss encounter",
                                       .mutates_state = true},
-                                     [this](const sim::DevCommandContext& ctx) { return CmdBoss(ctx.args); });
+                                     [this](const sim::DevCommandContext& ctx) { return CmdBoss(ctx); });
     (void)m_registry.RegisterCommand({.name = "spell_sandbox",
                                       .category = "sandbox",
                                       .usage = "spell_sandbox [caster] <spell> [enc]",
                                       .summary = "stage and cast an authentic battle spell",
                                       .mutates_state = true},
-                                     [this](const sim::DevCommandContext& ctx) { return CmdSpellSandbox(ctx.args); });
+                                     [this](const sim::DevCommandContext& ctx) { return CmdSpellSandbox(ctx); });
     (void)m_registry.RegisterCommand({.name = "give_item",
                                       .category = "party",
                                       .usage = "give_item <cat> <id> [qty]",
                                       .summary = "add item to party inventory",
                                       .mutates_state = true},
-                                     [this](const sim::DevCommandContext& ctx) { return CmdGiveItem(ctx.args); });
+                                     [](const sim::DevCommandContext& ctx) { return CmdGiveItem(ctx.args); });
     (void)m_registry.RegisterCommand({.name = "set_hp",
                                       .category = "party",
                                       .usage = "set_hp <slot> <hp>",
                                       .summary = "set active party member HP",
                                       .mutates_state = true},
-                                     [this](const sim::DevCommandContext& ctx) { return CmdSetHp(ctx.args); });
+                                     [](const sim::DevCommandContext& ctx) { return CmdSetHp(ctx.args); });
     (void)m_registry.RegisterCommand({.name = "party",
                                       .category = "party",
                                       .usage = "party [status|heal|set_hp <slot> <hp>]",
                                       .summary = "inspect or mutate party roster",
                                       .mutates_state = true},
-                                     [this](const sim::DevCommandContext& ctx) { return CmdParty(ctx.args); });
+                                     [](const sim::DevCommandContext& ctx) { return CmdParty(ctx.args); });
     (void)m_registry.RegisterCommand({.name = "flag",
                                       .category = "state",
                                       .usage = "flag <get|set|clear> <scenario|event> <bit> [scenario_id]",
                                       .summary = "inspect or mutate scenario/event flags",
                                       .mutates_state = true},
-                                     [this](const sim::DevCommandContext& ctx) { return CmdFlag(ctx.args); });
+                                     &DevBridge::CmdFlag);
 }
 
 void DevBridge::RegisterInspectionCommands() {
@@ -207,8 +238,10 @@ void DevBridge::RegisterSpellCommands() {
                                      [this](const sim::DevCommandContext& ctx) { return CmdSpellPreview(ctx.args); });
 }
 
-sim::DevCommandResult DevBridge::CmdWarpOrScene(StrView verb, StrView rest) {
-    if (!m_transitions.CanAcceptFieldWarp()) {
+sim::DevCommandResult DevBridge::CmdWarpOrScene(const sim::DevCommandContext& ctx) {
+    const StrView verb = ctx.verb;
+    StrView rest = ctx.args;
+    if (!SceneTransitionController::CanAcceptFieldWarp()) {
         return sim::DevCommandResult::Err("scene/warp requires active field gameplay");
     }
     const auto area_opt = dev_parse::ParseU32(dev_parse::NextToken(rest));
@@ -221,13 +254,13 @@ sim::DevCommandResult DevBridge::CmdWarpOrScene(StrView verb, StrView rest) {
     if (!m_transitions.RequestWarp(*area_opt, px, pz)) {
         return sim::DevCommandResult::Err("warp rejected");
     }
-    ::core::json::Writer w{};
-    w.BeginObject().Key("area").value(*area_opt).Key("x").value(px).Key("z").value(pz).EndObject();
-    return sim::DevCommandResult::Ok(std::format("ok: {} area={}", verb, *area_opt), w.Take());
+    const auto fields = [&](auto& data) { data.Key("area").value(*area_opt).Key("x").value(px).Key("z").value(pz); };
+    return CommandSuccess(ctx, fields, "ok: {} area={}", verb, *area_opt);
 }
 
-sim::DevCommandResult DevBridge::CmdEnterBattle(StrView rest) {
-    if (!m_transitions.CanAcceptFieldWarp()) {
+sim::DevCommandResult DevBridge::CmdEnterBattle(const sim::DevCommandContext& ctx) {
+    StrView rest = ctx.args;
+    if (!SceneTransitionController::CanAcceptFieldWarp()) {
         return sim::DevCommandResult::Err("enter_battle requires active field gameplay");
     }
     const auto enc_opt = dev_parse::ParseU32(dev_parse::NextToken(rest));
@@ -235,15 +268,15 @@ sim::DevCommandResult DevBridge::CmdEnterBattle(StrView rest) {
         return sim::DevCommandResult::Err("usage enter_battle <enc_id>");
     }
     if (!m_transitions.RequestEncounter(*enc_opt)) return sim::DevCommandResult::Err("enter_battle rejected");
-    ::core::json::Writer w{};
-    w.BeginObject().Key("encounter_id").value(*enc_opt).EndObject();
-    return sim::DevCommandResult::Ok(std::format("ok: enter_battle enc={}", *enc_opt), w.Take());
+    const auto fields = [&](auto& data) { data.Key("encounter_id").value(*enc_opt); };
+    return CommandSuccess(ctx, fields, "ok: enter_battle enc={}", *enc_opt);
 }
 
-sim::DevCommandResult DevBridge::CmdBoss(StrView rest) {
+sim::DevCommandResult DevBridge::CmdBoss(const sim::DevCommandContext& ctx) {
+    StrView rest = ctx.args;
     const auto boss_opt = dev_parse::ParseU32(dev_parse::NextToken(rest));
     if (!boss_opt || *boss_opt >= kAuthenticBossCount) return sim::DevCommandResult::Err("usage boss <0..34>");
-    if (!m_transitions.CanAcceptSandboxTransition()) {
+    if (!SceneTransitionController::CanAcceptSandboxTransition()) {
         return sim::DevCommandResult::Err("boss requires active field or battle gameplay");
     }
     u32 enc = 0u;
@@ -251,39 +284,39 @@ sim::DevCommandResult DevBridge::CmdBoss(StrView rest) {
     if (!m_transitions.RequestBoss(*boss_opt, enc, area)) {
         return sim::DevCommandResult::Err("boss transition rejected");
     }
-    ::core::json::Writer w{};
-    w.BeginObject().Key("boss").value(*boss_opt).Key("encounter_id").value(enc).Key("area").value(area).EndObject();
-    Str msg = area != 0u ? std::format("ok: boss={} enc={} area={}", *boss_opt, enc, area)
-                         : std::format("ok: boss={} enc={}", *boss_opt, enc);
-    return sim::DevCommandResult::Ok(std::move(msg), w.Take());
+    const auto fields = [&](auto& data) {
+        data.Key("boss").value(*boss_opt).Key("encounter_id").value(enc).Key("area").value(area);
+    };
+    if (area != 0u) return CommandSuccess(ctx, fields, "ok: boss={} enc={} area={}", *boss_opt, enc, area);
+    return CommandSuccess(ctx, fields, "ok: boss={} enc={}", *boss_opt, enc);
 }
 
-sim::DevCommandResult DevBridge::CmdSpellSandbox(StrView rest) {
-    if (!m_transitions.CanAcceptSandboxTransition()) {
+sim::DevCommandResult DevBridge::CmdSpellSandbox(const sim::DevCommandContext& ctx) {
+    if (!SceneTransitionController::CanAcceptSandboxTransition()) {
         return sim::DevCommandResult::Err("spell_sandbox requires active field or battle gameplay");
     }
-    const SpellSandboxArgs args = ParseSpellSandboxArgs(rest);
+    const SpellSandboxArgs args = ParseSpellSandboxArgs(ctx.args);
     if (!args.valid) return sim::DevCommandResult::Err("usage spell_sandbox [caster] <spell_id> [enc_id]");
     u32 area = 0u;
     if (!m_transitions.RequestSpellSandbox(args.caster_id, args.spell_id, args.encounter_id, area)) {
         return sim::DevCommandResult::Err("spell_sandbox rejected");
     }
-    ::core::json::Writer w{};
-    w.BeginObject()
-        .Key("caster_id")
-        .value(args.caster_id)
-        .Key("spell_id")
-        .value(args.spell_id)
-        .Key("encounter_id")
-        .value(args.encounter_id)
-        .Key("area")
-        .value(area)
-        .EndObject();
-    Str msg = area != 0u ? std::format("ok: spell_sandbox caster={} spell={} enc={} area={}", args.caster_id,
-                                       args.spell_id, args.encounter_id, area)
-                         : std::format("ok: spell_sandbox caster={} spell={} enc={}", args.caster_id, args.spell_id,
-                                       args.encounter_id);
-    return sim::DevCommandResult::Ok(std::move(msg), w.Take());
+    const auto fields = [&](auto& data) {
+        data.Key("caster_id")
+            .value(args.caster_id)
+            .Key("spell_id")
+            .value(args.spell_id)
+            .Key("encounter_id")
+            .value(args.encounter_id)
+            .Key("area")
+            .value(area);
+    };
+    if (area != 0u) {
+        return CommandSuccess(ctx, fields, "ok: spell_sandbox caster={} spell={} enc={} area={}", args.caster_id,
+                              args.spell_id, args.encounter_id, area);
+    }
+    return CommandSuccess(ctx, fields, "ok: spell_sandbox caster={} spell={} enc={}", args.caster_id, args.spell_id,
+                          args.encounter_id);
 }
 
 sim::DevCommandResult DevBridge::CmdGiveItem(StrView rest) {
@@ -317,14 +350,14 @@ sim::DevCommandResult DevBridge::CmdParty(StrView rest) {
     const StrView sub = dev_parse::NextToken(rest);
     if (sub == "set_hp") return CmdSetHp(rest);
     if (sub == "heal") {
-        for (u32 i = 0u; i < PARTY_SLOT_COUNT; ++i) {
-            auto& chr = g_Game.members[i].chr;
+        for (auto& member : g_Game.members) {
+            auto& chr = member.chr;
             if (chr.stats.max_hp > 0u) chr.hp = chr.stats.max_hp;
             if (chr.stats.max_ap > 0u) chr.ap = chr.stats.max_ap;
         }
     }
     const WorldState w = ReadWorldState();
-    ::core::json::Writer jw{256u};
+    ::core::json::Writer jw{};
     jw.BeginObject().Key("count").value(w.party_count).Key("zenny").value(w.zenny).Key("members").BeginArray();
     for (u32 i = 0u; i < w.party_count && i < kWorldPartyCapacity; ++i) {
         const auto& m = w.party[i];
@@ -351,7 +384,8 @@ sim::DevCommandResult DevBridge::CmdParty(StrView rest) {
     return sim::DevCommandResult::Ok(std::format("ok: party count={} zenny={}", w.party_count, w.zenny), jw.Take());
 }
 
-sim::DevCommandResult DevBridge::CmdFlag(StrView rest) {
+sim::DevCommandResult DevBridge::CmdFlag(const sim::DevCommandContext& ctx) {
+    StrView rest = ctx.args;
     const StrView op = dev_parse::NextToken(rest);
     const StrView bank = dev_parse::NextToken(rest);
     const auto bit_opt = dev_parse::ParseU32(dev_parse::NextToken(rest));
@@ -362,7 +396,7 @@ sim::DevCommandResult DevBridge::CmdFlag(StrView rest) {
     usize byte_len = 0u;
     u32 scenario_id = 0u;
     if (bank == "event") {
-        if (*bit_opt >= static_cast<u32>(SCENE_EVENT_FLAG_BYTES * 8u)) {
+        if (*bit_opt >= static_cast<u32>(SCENE_EVENT_FLAG_BYTES * ::core::kBitsPerByte)) {
             return sim::DevCommandResult::Err("event flag bit out of range");
         }
         target = g_SaveData.scene_event_flags;
@@ -370,7 +404,8 @@ sim::DevCommandResult DevBridge::CmdFlag(StrView rest) {
     } else {
         scenario_id = dev_parse::ParseU32(dev_parse::NextToken(rest))
                           .value_or(static_cast<u32>(std::max<i32>(ReadWorldState().scenario_id, 0)));
-        if (scenario_id >= SCENARIO_COUNT || *bit_opt >= static_cast<u32>(SCENE_FLAG_ROW_BYTES * 8u)) {
+        if (scenario_id >= SCENARIO_COUNT ||
+            *bit_opt >= static_cast<u32>(SCENE_FLAG_ROW_BYTES * ::core::kBitsPerByte)) {
             return sim::DevCommandResult::Err("scenario flag index out of range");
         }
         target = g_SaveData.scene_flag_rows[scenario_id];
@@ -378,28 +413,29 @@ sim::DevCommandResult DevBridge::CmdFlag(StrView rest) {
     }
     if (op == "set") WriteFlagBit(target, byte_len, *bit_opt, true);
     if (op == "clear") WriteFlagBit(target, byte_len, *bit_opt, false);
-    const usize byte_idx = static_cast<usize>(*bit_opt >> 3u);
-    const bool value = byte_idx < byte_len && (target[byte_idx] & static_cast<u8>(1u << (*bit_opt & 7u))) != 0u;
-    ::core::json::Writer jw{};
-    jw.BeginObject()
-        .Key("bank")
-        .value(bank)
-        .Key("scenario_id")
-        .value(scenario_id)
-        .Key("bit")
-        .value(*bit_opt)
-        .Key("value")
-        .value(value)
-        .EndObject();
-    return sim::DevCommandResult::Ok(std::format("ok: flag {}[{}]={}", bank, *bit_opt, value ? 1 : 0), jw.Take());
+    const usize byte_idx = *bit_opt / ::core::kBitsPerByte;
+    const bool value =
+        byte_idx < byte_len && (target[byte_idx] & static_cast<u8>(1u << (*bit_opt % ::core::kBitsPerByte))) != 0u;
+    const auto fields = [&](auto& data) {
+        data.Key("bank")
+            .value(bank)
+            .Key("scenario_id")
+            .value(scenario_id)
+            .Key("bit")
+            .value(*bit_opt)
+            .Key("value")
+            .value(value);
+    };
+    return CommandSuccess(ctx, fields, "ok: flag {}[{}]={}", bank, *bit_opt, value ? 1 : 0);
 }
 
-sim::DevCommandResult DevBridge::CmdCamera(StrView rest) {
+sim::DevCommandResult DevBridge::CmdCamera(StrView rest) const {
     const StrView sub = dev_parse::NextToken(rest);
     if (sub == "offset_y") {
         const auto off = dev_parse::ParseI32(dev_parse::NextToken(rest));
         if (!off) return sim::DevCommandResult::Err("usage camera offset_y <int>");
-        g_AreaCameraOffsetY = static_cast<s16>(std::clamp<i32>(*off, -2048, 2048));
+        constexpr i32 kCameraOffsetLimit = 2048;
+        g_AreaCameraOffsetY = static_cast<s16>(std::clamp<i32>(*off, -kCameraOffsetLimit, kCameraOffsetLimit));
     } else if (sub == "reset") {
         g_AreaCameraOffsetY = 0;
     } else if (!sub.empty() && sub != "status") {
@@ -417,7 +453,7 @@ sim::DevCommandResult DevBridge::CmdCamera(StrView rest) {
                                                 {"stage_anchor", cam.stage_anchor},
                                                 {"stage_top", static_cast<i32>(cam.stage_top)},
                                                 {"combatant_count", static_cast<i32>(cam.combatant_count)}};
-    ::core::json::Writer jw{192u};
+    ::core::json::Writer jw{};
     jw.BeginObject();
     for (const auto& [k, v] : cam_floats) jw.Key(k).value(v);
     for (const auto& [k, v] : cam_ints) jw.Key(k).value(v);
@@ -507,7 +543,7 @@ sim::DevCommandResult DevBridge::CmdCsm(StrView rest) {
                                      jw.Take());
 }
 
-sim::DevCommandResult DevBridge::CmdEcs() {
+sim::DevCommandResult DevBridge::CmdEcs() const {
     const WorldState w = ReadWorldState();
     DevCameraSnapshot cam{};
     if (m_callbacks.query_camera != nullptr) (void)m_callbacks.query_camera(m_callbacks.user_data, cam);
@@ -531,11 +567,11 @@ sim::DevCommandResult DevBridge::CmdEcs() {
                                      jw.Take());
 }
 
-sim::DevCommandResult DevBridge::CmdMetrics() {
+sim::DevCommandResult DevBridge::CmdMetrics() const {
     const WorldState w = ReadWorldState();
     DevMetricsSnapshot m{};
     if (m_callbacks.query_metrics != nullptr) (void)m_callbacks.query_metrics(m_callbacks.user_data, m);
-    ::core::json::Writer jw{256u};
+    ::core::json::Writer jw{};
     jw.BeginObject()
         .Key("frame")
         .value(m.frame_counter)
@@ -564,7 +600,7 @@ sim::DevCommandResult DevBridge::CmdMetrics() {
                                      jw.Take());
 }
 
-sim::DevCommandResult DevBridge::CmdSnapshot() {
+sim::DevCommandResult DevBridge::CmdSnapshot() const {
     const WorldState w = ReadWorldState();
     DevMetricsSnapshot m{};
     if (m_callbacks.query_metrics != nullptr) (void)m_callbacks.query_metrics(m_callbacks.user_data, m);
@@ -631,7 +667,7 @@ sim::DevCommandResult DevBridge::CmdSpellPreview(StrView rest) {
     if (action == "cast") {
         const auto& e = m_spell_catalog.Selected();
         if (e.spell_id == 0u) return sim::DevCommandResult::Err("cannot cast spell_id 0 (none)");
-        if (!m_transitions.CanAcceptSandboxTransition()) {
+        if (!SceneTransitionController::CanAcceptSandboxTransition()) {
             return sim::DevCommandResult::Err("spell_preview cast requires active field or battle gameplay");
         }
         u32 area = e.area_id;

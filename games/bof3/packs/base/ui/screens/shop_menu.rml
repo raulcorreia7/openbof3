@@ -3,31 +3,33 @@
     <title>Shop Menu</title>
     <link type="text/rcss" href="../styles/tokens.rcss" />
     <link type="text/rcss" href="../styles/overlay_skin.rcss" />
-    <link type="text/template" href="../components/panel.rml" />
-    <link type="text/template" href="../components/item_row.rml" />
-    <link type="text/template" href="../components/confirm_modal.rml" />
+    <style>
+        body { margin: 0; padding: 0; pointer-events: none; }
+        #shop-menu, #shop-menu img { position: absolute; top: 0; left: 0; }
+        #shop-menu img.dim { image-color: #7f7f7f; }
+        #shop-menu { left: 50%; margin-left: -66.666667vh; right: auto; bottom: auto; overflow: visible; }
+        #shop-quote { position: absolute; left: 0; right: 0; bottom: 5%; margin: auto; width: 580dp; max-width: 90%; }
+        #shop-quote .ui-meta-row { justify-content: space-between; }
+        #shop-quote .ui-item-row { padding-left: 28dp; }
+    </style>
 </head>
 <body data-model="bof3_ui">
-    <div id="shop-menu" class="ui-panel">
-        <div class="ui-panel-header">{{shop.title}}</div>
-        <div class="ui-actions-row">
-            <button id="shop-tab-buy" class="ui-touch-target" nav-up="auto" nav-down="shop-items" nav-left="shop-close" nav-right="shop-tab-sell">Buy</button>
-            <button id="shop-tab-sell" class="ui-touch-target" nav-up="auto" nav-down="shop-items" nav-left="shop-tab-buy" nav-right="shop-close">Sell</button>
-            <button id="shop-close" class="ui-touch-target" nav-up="auto" nav-down="shop-items" nav-left="shop-tab-sell" nav-right="shop-tab-buy">Exit</button>
-            <span class="ui-badge">Zenny: {{field.currency}}</span>
+    <div id="shop-menu" data-if="!menu.text_layout &amp;&amp; shop.ready">
+        <img data-for="tile : shop.tiles" data-attr-src="tile.src" data-attr-rect="tile.rect"
+             data-class-dim="tile.dim"
+             data-style-left="tile.x / 2.4 + 'vh'" data-style-top="tile.y / 2.4 + 'vh'"
+             data-style-width="tile.w / 2.4 + 'vh'" data-style-height="tile.h / 2.4 + 'vh'" />
+    </div>
+    <div id="shop-quote" class="ui-panel" data-if="menu.text_layout &amp;&amp; shop.items.size > 0">
+        <div class="ui-meta-row">
+            <span class="ui-panel-header">{{shop.title}}</span>
+            <span class="ui-numeric">{{field.currency | comma}} {{field.label.zenny}}</span>
         </div>
-        <div id="shop-items">
-            <button data-for="item : shop.items" data-action="shop-select-item" data-attr-value="item.index" class="ui-item-row ui-touch-target" nav-up="shop-tab-buy" nav-down="shop-confirm" nav-left="auto" nav-right="auto">
+        <div data-for="item : shop.items">
+            <div class="ui-item-row ui-row-selected" data-if="item.selected">
                 <span>{{item.name}}</span>
-                <span class="ui-muted">Owned: {{item.count}}</span>
-                <span class="ui-badge">{{item.price}}</span>
-            </button>
-        </div>
-        <div id="shop-confirm" class="ui-confirm-modal" data-if="shop.confirm_open">
-            <div class="ui-panel-header">Confirm Transaction</div>
-            <div class="ui-actions-row">
-                <button id="shop-confirm-yes" class="ui-touch-target ui-cta-focal" nav-up="shop-items" nav-down="auto" nav-left="shop-confirm-no" nav-right="shop-confirm-no">Confirm</button>
-                <button id="shop-confirm-no" class="ui-touch-target" nav-up="shop-items" nav-down="auto" nav-left="shop-confirm-yes" nav-right="shop-confirm-yes">Cancel</button>
+                <span class="ui-muted">{{shop.owned}} {{item.count}}</span>
+                <span class="ui-numeric">{{item.price | comma}} {{field.label.zenny}}</span>
             </div>
         </div>
     </div>

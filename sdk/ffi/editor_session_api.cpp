@@ -10,6 +10,25 @@ using namespace editor_ffi;
 
 namespace {
 
+[[nodiscard]] engine_editor_status_t ExecuteEditorCommand(engine_editor_session_t& session, StrView cmd, Str& reply) {
+    const auto end = cmd.find_first_of(" \t");
+    const auto verb = cmd.substr(0, end);
+    if (verb != "editor.input" && verb != "editor.renderer") {
+        if (session.host->ExecDevCommand(cmd, reply)) return ENGINE_EDITOR_OK;
+        return SetError(&session, ENGINE_EDITOR_NOT_FOUND, "dev command failed or unsupported");
+    }
+    if (!session.is_standalone || !session.host->IsLoaded()) {
+        return SetError(&session, ENGINE_EDITOR_INVALID_STATE, "editor command requires a loaded standalone module");
+    }
+    const StrView arg = end == StrView::npos ? StrView{} : core::TrimAscii(cmd.substr(end));
+    if (verb == "editor.renderer") return SelectEditorRenderer(session, arg, reply);
+    const auto mask = core::ParseIntegerExact<u32>(arg);
+    if (!mask) return SetError(&session, ENGINE_EDITOR_INVALID_ARGUMENT, "expected a decimal input mask");
+    session.input_mask = *mask;
+    reply = "ok";
+    return ENGINE_EDITOR_OK;
+}
+
 [[nodiscard]] core::cook::AssetKind InferAssetKind(StrView path) noexcept {
     if (path.ends_with(".mat.json")) return core::cook::AssetKind::MaterialDesc;
     if (path.ends_with(".json")) return core::cook::AssetKind::DataTable;
@@ -198,8 +217,9 @@ engine_editor_status_t engine_editor_set_play_state(engine_editor_session_t* ses
                 session->pie.Mode() == sim::studio::PieMode::Simulate) {
                 (void)session->pie.Pause();
             }
-        } else if (state == ENGINE_EDITOR_PLAY_STOPPED && session->pie.Mode() != sim::studio::PieMode::Edit) {
-            (void)session->pie.Stop();
+        } else {
+            ResetStandaloneInput(*session);
+            if (session->pie.Mode() != sim::studio::PieMode::Edit) (void)session->pie.Stop();
         }
         ClearError(session);
         return ENGINE_EDITOR_OK;
@@ -402,9 +422,8 @@ engine_editor_status_t engine_editor_exec_command(engine_editor_session_t* sessi
         session->pending_reply.clear();
 
         Str reply;
-        if (!session->host->ExecDevCommand(cmd, reply)) {
-            return SetError(session, ENGINE_EDITOR_NOT_FOUND, "dev command failed or unsupported");
-        }
+        const auto status = ExecuteEditorCommand(*session, cmd, reply);
+        if (status != ENGINE_EDITOR_OK) return status;
         const auto res = WriteUtf8Buffer(session, reply, out_reply, reply_cap, out_written);
         if (res == ENGINE_EDITOR_BUFFER_TOO_SMALL || (res == ENGINE_EDITOR_OK && out_reply == nullptr)) {
             session->pending_reply_cmd.assign(cmd);
@@ -547,6 +566,7 @@ engine_editor_status_t engine_editor_pie_stop(engine_editor_session_t* session) 
     return SessionCall(session, [&]() -> engine_editor_status_t {
         (void)session->pie.Stop();
         session->play_state = ENGINE_EDITOR_PLAY_STOPPED;
+        ResetStandaloneInput(*session);
         ClearError(session);
         return ENGINE_EDITOR_OK;
     });

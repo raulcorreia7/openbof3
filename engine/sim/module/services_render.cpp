@@ -2,8 +2,10 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstddef>
 #include <cstring>
 #include <limits>
+#include <type_traits>
 #include <utility>
 
 namespace sim {
@@ -20,87 +22,47 @@ using namespace internal;
     return raw <= static_cast<u8>(BlendMode::QuarterAdditive) ? static_cast<BlendMode>(raw) : BlendMode::Alpha;
 }
 
-[[nodiscard]] bool ComputeTextureUploadBytes(const contract::TextureUpload& texture, usize& out_expected) noexcept {
-    constexpr u64 kRgba8BytesPerPixel = 4u;
-    u64 bpp = 0u;
-    if (texture.format == contract::kTextureFormatR8Indexed) {
-        bpp = 1u;
-    } else if (texture.format == contract::kTextureFormatRGBA8) {
-        bpp = kRgba8BytesPerPixel;
-    }
-    if (bpp == 0u) return false;
-    const u64 max_bytes = static_cast<u64>(std::numeric_limits<usize>::max());
-    u64 row_bytes = static_cast<u64>(texture.width) * bpp;
-    if (texture.row_pitch_align > 1u) {
-        const u64 align = static_cast<u64>(texture.row_pitch_align);
-        if (row_bytes > std::numeric_limits<u64>::max() - (align - 1u)) return false;
-        const u64 blocks = (row_bytes + align - 1u) / align;
-        if (blocks > max_bytes / align) return false;
-        row_bytes = blocks * align;
-    }
-    const u64 height = static_cast<u64>(texture.height);
-    if (row_bytes == 0u || row_bytes > max_bytes || height > max_bytes / row_bytes) return false;
-    out_expected = static_cast<usize>(row_bytes * height);
-    return true;
+template <class Src, class Dst> void AssignDrawState(const Src& src, Dst& dst) noexcept {
+    dst.texture_id = src.texture_id;
+    dst.brightmap_id = src.brightmap_id;
+    dst.layer = src.layer;
+    dst.blend = ClampBlend(src.blend);
+    dst.depth_test = src.depth_test;
+    dst.depth_write = src.depth_write;
+    dst.flash = src.flash;
+    dst.palette_id = src.palette_id;
+    dst.palette_row = src.palette_row;
+    dst.abr_mode = src.abr_mode;
+    dst.semi_transparent = src.semi_transparent;
+    dst.scissor = ToScissor(src.scissor);
 }
 
-[[nodiscard]] bool CopyMesh(const contract::MeshDraw& src, SceneMesh& dst) {
-    if ((src.vertex_count > 0 && !src.vertices) || (src.index_count > 0 && !src.indices)) return false;
-    dst.vertices.resize(src.vertex_count);
-    for (usize i = 0; i < src.vertex_count; ++i) {
-        const auto& v = src.vertices[i];
-        if (!FiniteVec3(v.position) || !FiniteVec2(v.uv) || !FiniteVec3(v.normal) || !ValidColor(v.color)) {
-            return false;
+// Only the host-owned, previously validated vertices are a reusable snapshot. Module addresses can be recycled.
+constexpr bool kPackedVertices = std::is_trivially_copyable_v<SceneVertex> &&
+                                 std::is_trivially_copyable_v<contract::MeshVertex> &&
+                                 sizeof(SceneVertex) == sizeof(contract::MeshVertex) &&
+                                 offsetof(SceneVertex, position) == offsetof(contract::MeshVertex, position) &&
+                                 offsetof(SceneVertex, uv) == offsetof(contract::MeshVertex, uv) &&
+                                 offsetof(SceneVertex, color) == offsetof(contract::MeshVertex, color) &&
+                                 offsetof(SceneVertex, normal) == offsetof(contract::MeshVertex, normal);
+
+[[nodiscard]] bool CopyMeshVertices(const contract::MeshDraw& src, std::vector<SceneVertex>& vertices) {
+    constexpr usize kVerticesPerBlock = 256u;
+    const bool compare = kPackedVertices && vertices.size() == src.vertex_count;
+    vertices.resize(src.vertex_count);
+    for (usize first = 0u; first < src.vertex_count; first += kVerticesPerBlock) {
+        const usize count = std::min(src.vertex_count - first, kVerticesPerBlock);
+        if (compare && std::memcmp(vertices.data() + first, src.vertices + first, count * sizeof(SceneVertex)) == 0) {
+            continue;
         }
-        dst.vertices[i] = {ToVec3(v.position), ToVec2(v.uv), ToVec4(v.color), ToVec3(v.normal)};
+        for (usize i = first; i < first + count; ++i) {
+            const auto& v = src.vertices[i];
+            if (!FiniteVec3(v.position) || !FiniteVec2(v.uv) || !FiniteVec3(v.normal) || !ValidColor(v.color)) {
+                return false;
+            }
+            vertices[i] = {ToVec3(v.position), ToVec2(v.uv), ToVec4(v.color), ToVec3(v.normal)};
+        }
     }
-    dst.indices.assign(src.indices, src.indices + src.index_count);
-    dst.texture_id = src.texture_id;
-    dst.brightmap_id = src.brightmap_id;
-    dst.layer = src.layer;
-    dst.blend = ClampBlend(src.blend);
-    dst.depth_test = src.depth_test;
-    dst.depth_write = src.depth_write;
-    dst.cutout = src.cutout;
-    dst.flash = src.flash;
-    dst.palette_id = src.palette_id;
-    dst.palette_row = src.palette_row;
-    dst.abr_mode = src.abr_mode;
-    dst.semi_transparent = src.semi_transparent;
-    dst.scissor = ToScissor(src.scissor);
-    return true;
-}
-
-[[nodiscard]] bool CopySprite(const contract::SpriteDraw& src, SceneSprite& dst) noexcept {
-    if (!FiniteVec3(src.position) || !FiniteVec2(src.size) || !FiniteVec2(src.pivot) || !FiniteVec2(src.uv_min) ||
-        !FiniteVec2(src.uv_max) || !ValidColor(src.color) || src.size.x < 0.0f || src.size.y < 0.0f) {
-        return false;
-    }
-    dst.position = ToVec3(src.position);
-    dst.size = ToVec2(src.size);
-    dst.pivot = ToVec2(src.pivot);
-    dst.uv_min = ToVec2(src.uv_min);
-    dst.uv_max = ToVec2(src.uv_max);
-    dst.color = ToVec4(src.color);
-    dst.texture_id = src.texture_id;
-    dst.brightmap_id = src.brightmap_id;
-    dst.layer = src.layer;
-    dst.blend = ClampBlend(src.blend);
-    dst.world_space = src.world_space;
-    dst.mirror = src.mirror;
-    dst.depth_test = src.depth_test;
-    dst.depth_write = src.depth_write;
-    dst.flash = src.flash;
-    dst.palette_id = src.palette_id;
-    dst.palette_row = src.palette_row;
-    dst.abr_mode = src.abr_mode;
-    dst.semi_transparent = src.semi_transparent;
-    dst.scissor = ToScissor(src.scissor);
-    dst.sprite_key_hash = src.sprite_key_hash;
-    dst.joint_u = src.joint_u;
-    dst.joint_v = src.joint_v;
-    dst.joint_size = src.joint_size;
-    dst.area_id = src.area_id;
     return true;
 }
 
@@ -269,14 +231,13 @@ void TouchTextureAndPalette(HostBridge& bridge, u64 tex_id, u64 brightmap_id, u6
     return recycled;
 }
 
-template <class Src, class Dst, class CopyFn>
-bool CopyAndTouchDrawList(HostBridge* bridge, const Src* items, usize count, std::vector<Dst>& out,
-                          CopyFn&& copy_fn) noexcept {
+template <class Src, class Dst>
+bool CopyAndTouchDrawList(HostBridge* bridge, const Src* items, usize count, std::vector<Dst>& out) noexcept {
     if (!bridge || (count > 0u && !items)) return false;
     try {
         out.resize(count);
         for (usize i = 0u; i < count; ++i) {
-            if (!copy_fn(items[i], out[i])) {
+            if (!out[i].Assign(items[i])) {
                 out.clear();
                 return false;
             }
@@ -290,11 +251,47 @@ bool CopyAndTouchDrawList(HostBridge* bridge, const Src* items, usize count, std
 
 } // namespace
 
+bool SceneMesh::Assign(const contract::MeshDraw& src) {
+    if ((src.vertex_count > 0 && !src.vertices) || (src.index_count > 0 && !src.indices)) return false;
+    if (!CopyMeshVertices(src, vertices)) return false;
+    if (src.index_count == 0u) {
+        indices.clear();
+    } else if (indices.size() != src.index_count ||
+               std::memcmp(indices.data(), src.indices, indices.size() * sizeof(u32)) != 0) {
+        indices.assign(src.indices, src.indices + src.index_count);
+    }
+    AssignDrawState(src, *this);
+    cutout = src.cutout;
+    return true;
+}
+
+bool SceneSprite::Assign(const contract::SpriteDraw& src) noexcept {
+    if (!FiniteVec3(src.position) || !FiniteVec2(src.size) || !FiniteVec2(src.pivot) || !FiniteVec2(src.uv_min) ||
+        !FiniteVec2(src.uv_max) || !ValidColor(src.color) || src.size.x < 0.0f || src.size.y < 0.0f) {
+        return false;
+    }
+    position = ToVec3(src.position);
+    size = ToVec2(src.size);
+    pivot = ToVec2(src.pivot);
+    uv_min = ToVec2(src.uv_min);
+    uv_max = ToVec2(src.uv_max);
+    color = ToVec4(src.color);
+    AssignDrawState(src, *this);
+    world_space = src.world_space;
+    mirror = src.mirror;
+    sprite_key_hash = src.sprite_key_hash;
+    joint_u = src.joint_u;
+    joint_v = src.joint_v;
+    joint_size = src.joint_size;
+    area_id = src.area_id;
+    return true;
+}
+
 bool GameHost::CbUploadTexture(void* host, const contract::TextureUpload* texture) noexcept {
     auto* bridge = FindActiveBridge(host);
     if (!bridge || !texture || texture->id == 0u || texture->width == 0u || texture->height == 0u) return false;
-    usize expected = 0u;
-    if (!ComputeTextureUploadBytes(*texture, expected) || !texture->rgba8 || texture->byte_count != expected) {
+    const usize expected = TextureLayout(*texture).byte_count;
+    if (expected == 0u || !texture->rgba8 || texture->byte_count != expected) {
         return false;
     }
     try {
@@ -433,16 +430,12 @@ bool GameHost::CbSetEnvironment(void* host, const contract::SceneEnvironment* en
 
 bool GameHost::CbDrawMeshes(void* host, const contract::MeshDraw* meshes, usize count) noexcept {
     auto* bridge = FindActiveBridge(host);
-    return bridge != nullptr &&
-           CopyAndTouchDrawList(bridge, meshes, count, bridge->frame.world_meshes,
-                                [](const contract::MeshDraw& src, SceneMesh& dst) { return CopyMesh(src, dst); });
+    return bridge != nullptr && CopyAndTouchDrawList(bridge, meshes, count, bridge->frame.world_meshes);
 }
 
 bool GameHost::CbDrawSprites(void* host, const contract::SpriteDraw* sprites, usize count) noexcept {
     auto* bridge = FindActiveBridge(host);
-    return bridge != nullptr &&
-           CopyAndTouchDrawList(bridge, sprites, count, bridge->frame.world_sprites,
-                                [](const contract::SpriteDraw& src, SceneSprite& dst) { return CopySprite(src, dst); });
+    return bridge != nullptr && CopyAndTouchDrawList(bridge, sprites, count, bridge->frame.world_sprites);
 }
 
 u64 GameHost::CbCreateMesh(void* host, const contract::MeshDraw* mesh) noexcept {
@@ -450,7 +443,7 @@ u64 GameHost::CbCreateMesh(void* host, const contract::MeshDraw* mesh) noexcept 
     if (!bridge || !mesh) return 0u;
     try {
         SceneMesh copy{};
-        if (!CopyMesh(*mesh, copy)) return 0u;
+        if (!copy.Assign(*mesh)) return 0u;
         const u64 handle = bridge->next_retained_mesh_id++;
         bridge->retained_meshes.emplace(handle, std::move(copy));
         return handle;
@@ -529,6 +522,12 @@ bool GameHost::CbSubmitDrawMeta(void* host, const contract::DrawMeta* items, usi
             out.clear();
         } else {
             out.assign(items, items + count);
+        }
+        const usize texture_count = bridge->frame.textures.size();
+        for (const auto& item : out) {
+            TouchCacheId(bridge->texture_cache, texture_count, item.normal_tex_id);
+            TouchCacheId(bridge->texture_cache, texture_count, item.orm_tex_id);
+            TouchCacheId(bridge->texture_cache, texture_count, item.emissive_tex_id);
         }
         return true;
     } catch (...) {

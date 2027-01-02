@@ -43,11 +43,18 @@ constexpr StrView kAliasArgsToken = "$@";
 struct ParsedLine {
     Str stripped;
     bool json = false;
+
+    [[nodiscard]] DevCommandContext Context(StrView original) const {
+        StrView rest = json ? StrView{stripped} : original;
+        const StrView verb = ConsumeToken(rest);
+        return {.verb = verb, .args = core::TrimAscii(rest), .json = json};
+    }
 };
 
 // Removes every standalone `--json` token while preserving the raw spacing and quoting of the rest.
 [[nodiscard]] ParsedLine StripJsonFlag(StrView line) {
     ParsedLine out{};
+    if (!line.contains(kJsonFlag)) return out;
     out.stripped.reserve(line.size());
     StrView rest = line;
     while (!rest.empty()) {
@@ -84,9 +91,9 @@ struct ValueWriter {
     }
     void operator()(const core::json::Value::Object& obj) const {
         w.BeginObject();
-        for (usize i = 0u; i < obj.size(); ++i) {
-            w.Key(obj[i].first);
-            WriteValue(w, obj[i].second);
+        for (const auto& [key, value] : obj) {
+            w.Key(key);
+            WriteValue(w, value);
         }
         w.EndObject();
     }
@@ -142,10 +149,12 @@ DevCommandResult DevCommandResult::Err(StrView error) {
 
 DevCommandResult DevCommandResult::FromText(Str text) {
     DevCommandResult out{};
-    out.ok = !StrView{text}.starts_with("err");
+    constexpr StrView kErrorPrefix = "err";
+    out.ok = !StrView{text}.starts_with(kErrorPrefix);
     if (!out.ok) {
         StrView reason = text;
-        reason.remove_prefix(std::min<usize>(reason.size(), reason.starts_with("err:") ? 4u : 3u));
+        reason.remove_prefix(kErrorPrefix.size());
+        if (reason.starts_with(':')) reason.remove_prefix(1u);
         out.error = Str{core::TrimAscii(reason)};
     }
     out.message = std::move(text);
@@ -179,6 +188,7 @@ Str FormatDevEnvelope(StrView command, const DevCommandResult& result) {
 }
 
 core::Opt<DevCommandResult> ParseDevEnvelope(StrView json) {
+    if (!core::TrimAscii(json).starts_with('{')) return {};
     auto parsed = core::json::ParseText(json);
     if (!parsed || !parsed->IsObject()) return {};
     const auto* ok = parsed->find("ok");
@@ -445,10 +455,12 @@ void DevCommandRegistry::RegisterBuiltins() {
 
 DevCommandResult DevCommandRegistry::Dispatch(StrView command_line) {
     const ParsedLine parsed = StripJsonFlag(command_line);
-    StrView rest = parsed.stripped;
-    const StrView verb = ConsumeToken(rest);
+    return Invoke(parsed.Context(command_line));
+}
+
+DevCommandResult DevCommandRegistry::Invoke(const DevCommandContext& ctx) {
+    const auto verb = ctx.verb;
     if (verb.empty()) return DevCommandResult::Err("empty command");
-    const DevCommandContext ctx{.verb = verb, .args = core::TrimAscii(rest), .json = parsed.json};
     if (Entry* entry = Find(verb); entry != nullptr) {
         // Copy first: a handler may register or unregister commands and reallocate m_commands.
         const DevCommandHandler handler = entry->handler;
@@ -461,19 +473,40 @@ DevCommandResult DevCommandRegistry::Dispatch(StrView command_line) {
     return DevCommandResult::Err("unknown command '" + Str{verb} + "'");
 }
 
-Str DevCommandRegistry::Execute(StrView command_line) {
+Str DevCommandRegistry::ExecuteLine(StrView command_line, DevCommandContext::TextOutput* output) {
     const ParsedLine parsed = StripJsonFlag(command_line);
-    DevCommandResult result = Dispatch(command_line);
+    auto ctx = parsed.Context(command_line);
+    ctx.include_data = parsed.json;
+    if (!parsed.json) ctx.text_output = output;
+    DevCommandResult result = Invoke(ctx);
     if (!parsed.json) return std::move(result.message);
-    StrView rest = parsed.stripped;
-    return FormatDevEnvelope(ConsumeToken(rest), result);
+    return FormatDevEnvelope(ctx.verb, result);
+}
+
+Str DevCommandRegistry::Execute(StrView command_line) {
+    return ExecuteLine(command_line, nullptr);
+}
+
+usize DevCommandRegistry::ExecuteInto(StrView command_line, core::MutSpan<char> buffer) {
+    if (buffer.empty()) return Execute(command_line).size();
+    // A caller may use the same storage for its command and response.
+    const std::less<> before;
+    const bool overlap = !command_line.empty() && before(buffer.data(), command_line.data() + command_line.size()) &&
+                         before(command_line.data(), buffer.data() + buffer.size());
+    DevCommandContext::TextOutput output{buffer};
+    const Str result = ExecuteLine(command_line, overlap ? nullptr : &output);
+    const usize bytes = output.formatted_bytes.value_or(result.size());
+    const usize written = std::min(buffer.size() - 1u, bytes);
+    if (!output.formatted_bytes) std::copy_n(result.data(), written, buffer.data());
+    buffer[written] = '\0';
+    return bytes;
 }
 
 Str DevCommandRegistry::ExecuteJson(StrView command_line) {
     const ParsedLine parsed = StripJsonFlag(command_line);
-    const DevCommandResult result = Dispatch(command_line);
-    StrView rest = parsed.stripped;
-    return FormatDevEnvelope(ConsumeToken(rest), result);
+    const auto ctx = parsed.Context(command_line);
+    const Str verb{ctx.verb};
+    return FormatDevEnvelope(verb, Invoke(ctx));
 }
 
 } // namespace sim

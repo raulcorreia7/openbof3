@@ -4,29 +4,21 @@
     <link type="text/rcss" href="../styles/tokens.rcss" />
     <link type="text/rcss" href="../styles/overlay_skin.rcss" />
     <link type="text/template" href="../components/panel.rml" />
-    <link type="text/template" href="../components/key_hint.rml" />
     <link type="text/template" href="../components/toast_stack.rml" />
 </head>
 <body data-model="bof3_ui">
+    <div style="position: absolute; top: 0; left: 50%; margin-left: -66.666667vh;
+                width: 133.333333vh; height: 100vh; pointer-events: none;">
+        <img data-for="sprite : system_sprites" src="game://ui/system_menu.png"
+             style="position: absolute; pointer-events: none;" data-attr-rect="sprite.rect" data-attr-style="sprite.style" />
+    </div>
     <ui-focus-scope id="title-scope">
-        <div id="title-screen" class="ui-window">
+        <div id="title-screen" class="ui-window" data-if="title.ready &amp;&amp; !title.retail">
             <div class="ui-panel-header">{{title.heading}}</div>
+            <div id="title-new-game" class="ui-row" data-class-ui-row-selected="!title.continue_selected">{{title.new_game}}</div>
+            <div id="title-continue" class="ui-row" data-if="title.has_save" data-class-ui-row-selected="title.continue_selected">{{title.continue}}</div>
             <div class="ui-actions-row">
-                <button id="title-new-game" data-action="title.new_game" class="ui-touch-target ui-cta-focal" nav-up="title-saves" nav-down="title-saves" nav-left="title-settings" nav-right="title-continue">New Game</button>
-                <button id="title-continue" data-action="title.continue" class="ui-touch-target" nav-up="title-saves" nav-down="title-saves" nav-left="title-new-game" nav-right="title-settings">Continue</button>
-                <button id="title-settings" data-action="settings.open" class="ui-touch-target" nav-up="title-saves" nav-down="title-saves" nav-left="title-continue" nav-right="title-new-game">Settings and Mods</button>
-            </div>
-            <div id="title-saves" class="ui-roster-grid">
-                <button data-for="slot : save_slots" data-action="title-load-slot" data-attr-value="slot.index" class="ui-row ui-touch-target" nav-up="title-new-game" nav-down="title-new-game" nav-left="auto" nav-right="auto">
-                    <span>Slot {{slot.index}}: {{slot.label}}</span>
-                    <span class="ui-muted">{{slot.area_name}}</span>
-                    <span class="ui-badge ui-save-diff-badge" data-if="slot.mod_diff_count > 0">Mod diff: {{slot.mod_diff_count}}</span>
-                </button>
-            </div>
-            <div class="ui-help-bar">
-                <ui-key-hint action="confirm" label="Select" />
-                <ui-key-hint action="menu" label="Settings" />
-                <span class="ui-muted">{{title.version}}</span>
+                <button id="title-settings" data-action="settings.open" class="ui-touch-target">{{title.settings}}</button>
             </div>
         </div>
     </ui-focus-scope>

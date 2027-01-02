@@ -361,6 +361,14 @@ LogicalHitCoord ScreenToLogical(Vec2 screen_px, const DisplayRectPx& active_rect
     };
 }
 
+OverlayPointer MapOverlayPointer(Vec2 screen_px, const DisplayRectPx& rect, Vec2 widget_size) noexcept {
+    // Documents occupy physical presentation pixels. Mod widgets draw normalized
+    // coordinates from their own DPI-aware layout, including drags outside the frame.
+    const auto hit = ScreenToLogical(screen_px, rect, widget_size);
+    const bool inside = hit.inside && hit.norm.x < 1.0f && hit.norm.y < 1.0f;
+    return {inside ? screen_px - Vec2{rect.x, rect.y} : Vec2{-1.0f}, hit.logical, inside};
+}
+
 LogicalHitCoord ScreenToLogical(Vec2 screen_px, const ViewportPlan& plan, UiIsolationMode mode,
                                 u32 base_logical_height) noexcept {
     const UiIsolationPlan iso = ResolveUiIsolationPlan(plan, mode, base_logical_height);

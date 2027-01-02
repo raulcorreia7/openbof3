@@ -258,7 +258,7 @@ public:
     [[nodiscard]] u32 ActiveFairyCount() const noexcept;
     [[nodiscard]] u32 MaxPopulation() const noexcept;
     [[nodiscard]] i64 MaxFoodStock() const noexcept;
-    [[nodiscard]] u32 RoomSlotToJobCode(u32 room_index) const noexcept;
+    [[nodiscard]] static u32 RoomSlotToJobCode(u32 room_index) noexcept;
     [[nodiscard]] i32 JobCodeToRoomIndex(u8 job_type) const noexcept;
     [[nodiscard]] u32 QueryUnlockedMusicTracks(u32 room_index) const noexcept;
     [[nodiscard]] u32 QueryAntiqueStockCount(u32 room_index) const noexcept;

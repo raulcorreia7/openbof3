@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <limits>
+#include <utility>
 
 namespace bof3::sim_party {
 namespace {
@@ -22,12 +23,13 @@ constexpr std::array<u8, kRetailCharIdMapSize> kRetailCharSlotMap{{
 }};
 
 constexpr u32 kItemTypeWeapon = 1u;
-constexpr u32 kItemTypeShield = 2u;
-constexpr u32 kItemTypeHelmet = 3u;
-constexpr u32 kItemTypeArmor = 4u;
 constexpr u32 kItemTypeAccessory = 5u;
 constexpr u32 kFirstFishingAccessory = 28u;
 constexpr u8 kPercentFull = 100u;
+constexpr u32 kAccessoryStart = std::to_underlying(EquipSlot::Accessory1);
+constexpr u32 kWhelp = 10u;
+constexpr u32 kFlagBits = std::numeric_limits<u8>::digits;
+constexpr u32 kAbilityWordBits = std::numeric_limits<u32>::digits;
 
 // Retail weapon/armor/accessory IDs carrying special passive modifiers in Char_ApplyWeapon/Armor/Accessories.
 constexpr u32 kWeaponDeadlyBlade = 13u;
@@ -120,26 +122,18 @@ void AddStat(i64& value, i64 delta, const PartyLimits& limits) noexcept {
 }
 
 void AddWillpower(u8& value, u16 delta) noexcept {
-    if (value == 99u) return;
-    const u32 sum = static_cast<u32>(value) + static_cast<u32>(delta);
-    value = sum >= 100u ? 99u : static_cast<u8>(sum);
+    constexpr u32 kMaxWillpower = 99u;
+    value = static_cast<u8>(std::min(kMaxWillpower, u32{value} + delta));
 }
 
 void AddResistance(u8& counter, i32 delta) noexcept {
-    const i8 signed_delta = static_cast<i8>(delta);
-    if (signed_delta > 0) {
-        if (counter >= 6u) return;
-        const u8 next = static_cast<u8>(counter + static_cast<u8>(delta));
-        counter = next >= 7u ? 6u : next;
-        return;
-    }
-    if (signed_delta < 0) {
-        if (counter >= 6u) return;
-        const u8 next = static_cast<u8>(counter + static_cast<u8>(delta));
-        counter = static_cast<i8>(next) < 0 ? 0u : next;
-        return;
-    }
-    if (counter < 7u) counter = 7u;
+    constexpr u8 kAbsorb = sim_rules::kResistanceRankCount - 1u;
+    constexpr u8 kImmune = kAbsorb - 1u;
+    const auto signed_delta = static_cast<i8>(delta);
+    if (!signed_delta)
+        counter = std::max(counter, kAbsorb);
+    else if (counter < kImmune)
+        counter = static_cast<u8>(std::clamp<i32>(counter + signed_delta, 0, kImmune));
 }
 
 void AddPercent(u8& value, u8 delta) noexcept {
@@ -191,240 +185,154 @@ void AddPercent(u8& value, u8 delta) noexcept {
     return nullptr;
 }
 
-void ApplyWeaponSpecials(u32 weapon_id, CharacterStatsBlock& stats, const PartyLimits& limits) noexcept {
-    switch (weapon_id) {
-    case kWeaponDeadlyBlade:
-        AddPercent(stats.critical_chance, 8u);
-        break;
-    case kWeaponSeekingSword:
-        AddStat(stats.defense, 5, limits);
-        AddStat(stats.agility, 5, limits);
-        AddStat(stats.intelligence, 5, limits);
-        break;
-    case kWeaponAshurasSword:
-        AddResistance(stats.resistances[8u], 3);
-        break;
-    case kWeaponMagicianRod:
-        AddStat(stats.intelligence, 3, limits);
-        break;
-    case kWeaponBerylRod:
-        AddStat(stats.intelligence, 5, limits);
-        break;
-    case kWeaponBlessedStaff:
-        AddResistance(stats.resistances[8u], 1);
-        break;
-    case kWeaponOuroboros:
-        AddStat(stats.intelligence, 10, limits);
-        AddResistance(stats.resistances[8u], 1);
-        AddResistance(stats.resistances[7u], 1);
-        break;
-    case kWeaponGunginir:
-        AddPercent(stats.accuracy, 10u);
-        break;
-    case kWeaponThievesKnife:
-        AddPercent(stats.surprise_chance, 5u);
-        AddPercent(stats.critical_chance, 4u);
-        break;
-    case kWeaponSlicer:
-        AddPercent(stats.critical_chance, 8u);
-        break;
-    case kWeaponLifestealer:
-        AddResistance(stats.resistances[8u], 3);
-        break;
-    case kWeaponHomingBomb:
-        AddPercent(stats.accuracy, 30u);
-        break;
-    default:
-        break;
+// A zero rank delta grants absorption. Only the element mask distinguishes that from no bonus.
+struct ResistanceBonus {
+    u16 elements{};
+    i8 delta{};
+};
+
+struct Passive {
+    u32 id;
+    u8 power{}, defense{}, agility{}, intelligence{}, extra_stat{}, willpower{};
+    i8 surprise{}, critical{}, accuracy{}, evasion{};
+    ResistanceBonus resist{}, secondary{};
+};
+
+constexpr auto kWeaponPassives = std::to_array<Passive>({
+    {.id = kWeaponDeadlyBlade, .critical = 8},
+    {.id = kWeaponSeekingSword, .defense = 5, .agility = 5, .intelligence = 5},
+    {.id = kWeaponAshurasSword, .resist = {sim_rules::kElemDeath, 3}},
+    {.id = kWeaponMagicianRod, .intelligence = 3},
+    {.id = kWeaponBerylRod, .intelligence = 5},
+    {.id = kWeaponBlessedStaff, .resist = {sim_rules::kElemDeath, 1}},
+    {.id = kWeaponOuroboros, .intelligence = 10, .resist = {sim_rules::kElemDeath | sim_rules::kElemStatus, 1}},
+    {.id = kWeaponGunginir, .accuracy = 10},
+    {.id = kWeaponThievesKnife, .surprise = 5, .critical = 4},
+    {.id = kWeaponSlicer, .critical = 8},
+    {.id = kWeaponLifestealer, .resist = {sim_rules::kElemDeath, 3}},
+    {.id = kWeaponHomingBomb, .accuracy = 30},
+});
+
+constexpr u16 kAilments = sim_rules::kElemPsionic | sim_rules::kElemStatus | sim_rules::kElemDeath;
+constexpr auto kArmorPassives = std::to_array<Passive>({
+    {.id = kArmorAsbestosArmor, .resist = {sim_rules::kElemFire, 2}},
+    {.id = kArmorMagmaArmor, .resist = {sim_rules::kElemFire, 0}, .secondary = {sim_rules::kElemFrost, -1}},
+    {.id = kArmorRobeOfWind,
+     .resist = {sim_rules::kElemElectric | sim_rules::kElemWind, 2},
+     .secondary = {sim_rules::kElemEarth, 4}},
+    {.id = kArmorPhantomDress, .resist = {sim_rules::kElemHoly, -3}, .secondary = {kAilments, 0}},
+    {.id = kArmorBlizzardMail, .resist = {sim_rules::kElemFrost, 2}},
+    {.id = kArmorSagesFrock, .intelligence = 5},
+    {.id = kArmorHolyRobe, .resist = {kAilments, 2}},
+    {.id = kArmorBurglarGarb, .agility = 5},
+    {.id = kArmorForceArmor, .resist = {sim_rules::kElemPsionic, 0}},
+    {.id = kArmorGideonsGarb, .power = 10},
+    {.id = kArmorDianasDress, .resist = {kAilments, 2}},
+    {.id = kArmorDragonArmor, .resist = {sim_rules::kElemFire, 0}},
+    {.id = kArmorMistArmor, .resist = {sim_rules::kElemHoly, 1}, .secondary = {kAilments, 2}},
+    {.id = kArmorLaurel, .extra_stat = 1},
+    {.id = kArmorTigersCap, .power = 5},
+    {.id = kArmorSunMask, .resist = {sim_rules::kElemFire, 2}},
+    {.id = kArmorSilverTiara, .resist = {kAilments, 2}},
+    {.id = kArmorDivineHelm, .resist = {sim_rules::kElemDeath, 0}},
+    {.id = kArmorDragonHelm, .resist = {sim_rules::kElemFire, 0}},
+    {.id = kArmorFlameShield, .resist = {sim_rules::kElemFire, 2}},
+    {.id = kArmorIceShield, .resist = {sim_rules::kElemFrost, 2}},
+    {.id = kArmorSpikedGauntlets, .power = 5},
+    {.id = kArmorProtectors, .resist = {sim_rules::kElemStatus, 2}},
+    {.id = kArmorMindShield, .intelligence = 5, .resist = {sim_rules::kElemPsionic, 2}},
+    {.id = kArmorDragonShield, .resist = {sim_rules::kElemFire, 0}},
+    {.id = kArmorAriesGloves, .power = 10},
+});
+
+constexpr auto kAccessoryPassives = std::to_array<Passive>({
+    {.id = kAccessoryTitanBelt, .power = 10},
+    {.id = kAccessoryHighBoots, .defense = 5},
+    {.id = kAccessorySpeedBoots, .agility = 10},
+    {.id = kAccessoryWisdomRing, .intelligence = 30},
+    {.id = kAccessoryLionsBelt, .willpower = 10},
+    {.id = kAccessoryRingOfIce, .resist = {sim_rules::kElemFrost, 0}},
+    {.id = kAccessoryRingOfFire, .resist = {sim_rules::kElemFire, 0}},
+    {.id = kAccessoryThunderRing, .resist = {sim_rules::kElemElectric, 0}},
+    {.id = kAccessoryTalisman, .resist = {sim_rules::kElemDeath, 1}},
+    {.id = kAccessoryDiamondRing, .resist = {sim_rules::kElemDeath, 3}},
+    {.id = kAccessoryLifeSandals, .resist = {sim_rules::kElemStatus, 1}},
+    {.id = kAccessoryLightBangle, .resist = {sim_rules::kElemStatus, 3}},
+    {.id = kAccessoryBarrierRing, .resist = {sim_rules::kElemPsionic, 3}},
+    {.id = kAccessoryHawksRing, .surprise = 20},
+    {.id = kAccessoryArtemisCap, .accuracy = 10},
+    {.id = kAccessoryIvoryCharm, .resist = {sim_rules::kElemAllMask, 2}},
+});
+
+// g_CharMasterModifiers scripts in Char_ApplyMaster.
+constexpr auto kMasterPassives = std::to_array<Passive>({
+    {.id = 1, .surprise = 5, .evasion = -2},                                                 // Mygas
+    {.id = 2, .resist = {sim_rules::kElemFire, -1}},                                         // Yggdrasil
+    {.id = 3, .surprise = 10, .accuracy = 5, .evasion = 5},                                  // D'lonzo
+    {.id = 4, .evasion = -5},                                                                // Fahl
+    {.id = 7, .resist = {sim_rules::kElemHoly, 1}, .secondary = {sim_rules::kElemDeath, 2}}, // Hondara
+    {.id = 10, .critical = 3},                                                               // Hachio
+    {.id = 15,
+     .resist = {sim_rules::kElemFire, 3},
+     .secondary = {sim_rules::kElemStatus | sim_rules::kElemDeath, 1}}, // Ladon
+    {.id = 16, .evasion = 10},                                          // Meryleep
+});
+
+void ApplyPassive(Span<const Passive> table, u32 id, CharacterStatsBlock& stats, const PartyLimits& limits) noexcept {
+    const auto p = std::ranges::find(table, id, &Passive::id);
+    if (p == table.end()) return;
+    AddStat(stats.power, p->power, limits);
+    AddStat(stats.defense, p->defense, limits);
+    AddStat(stats.agility, p->agility, limits);
+    AddStat(stats.intelligence, p->intelligence, limits);
+    AddStat(stats.extra_stat, p->extra_stat, limits);
+    if (p->willpower) AddWillpower(stats.willpower, p->willpower);
+    if (p->surprise) AddPercent(stats.surprise_chance, static_cast<u8>(p->surprise));
+    if (p->critical) AddPercent(stats.critical_chance, static_cast<u8>(p->critical));
+    if (p->accuracy) AddPercent(stats.accuracy, static_cast<u8>(p->accuracy));
+    if (p->evasion) AddPercent(stats.evasion, static_cast<u8>(p->evasion));
+    for (const auto bonus : {p->resist, p->secondary}) {
+        if (!bonus.elements) continue;
+        for (usize i = 0u; i < stats.resistances.size(); ++i)
+            if ((bonus.elements & (1u << i)) != 0u) AddResistance(stats.resistances[i], bonus.delta);
     }
 }
 
-void ApplyArmorSpecials(u32 armor_id, CharacterStatsBlock& stats, const PartyLimits& limits) noexcept {
-    switch (armor_id) {
-    case kArmorAsbestosArmor:
-    case kArmorSunMask:
-    case kArmorFlameShield:
-        AddResistance(stats.resistances[0u], 2);
-        break;
-    case kArmorMagmaArmor:
-        AddResistance(stats.resistances[0u], 0);
-        AddResistance(stats.resistances[1u], -1);
-        break;
-    case kArmorRobeOfWind:
-        AddResistance(stats.resistances[2u], 2);
-        AddResistance(stats.resistances[3u], 4);
-        AddResistance(stats.resistances[4u], 2);
-        break;
-    case kArmorPhantomDress:
-        AddResistance(stats.resistances[5u], -3);
-        AddResistance(stats.resistances[8u], 0);
-        AddResistance(stats.resistances[7u], 0);
-        AddResistance(stats.resistances[6u], 0);
-        break;
-    case kArmorBlizzardMail:
-    case kArmorIceShield:
-        AddResistance(stats.resistances[1u], 2);
-        break;
-    case kArmorSagesFrock:
-        AddStat(stats.intelligence, 5, limits);
-        break;
-    case kArmorHolyRobe:
-    case kArmorDianasDress:
-    case kArmorSilverTiara:
-        AddResistance(stats.resistances[8u], 2);
-        AddResistance(stats.resistances[6u], 2);
-        AddResistance(stats.resistances[7u], 2);
-        break;
-    case kArmorBurglarGarb:
-        AddStat(stats.agility, 5, limits);
-        break;
-    case kArmorForceArmor:
-        AddResistance(stats.resistances[6u], 0);
-        break;
-    case kArmorMistArmor:
-        AddResistance(stats.resistances[5u], 1);
-        AddResistance(stats.resistances[8u], 2);
-        AddResistance(stats.resistances[6u], 2);
-        AddResistance(stats.resistances[7u], 2);
-        break;
-    case kArmorLaurel:
-        AddStat(stats.extra_stat, 1, limits);
-        break;
-    case kArmorTigersCap:
-    case kArmorSpikedGauntlets:
-        AddStat(stats.power, 5, limits);
-        break;
-    case kArmorDivineHelm:
-        AddResistance(stats.resistances[8u], 0);
-        break;
-    case kArmorProtectors:
-        AddResistance(stats.resistances[7u], 2);
-        break;
-    case kArmorMindShield:
-        AddResistance(stats.resistances[6u], 2);
-        AddStat(stats.intelligence, 5, limits);
-        break;
-    case kArmorDragonArmor:
-    case kArmorDragonHelm:
-    case kArmorDragonShield:
-        AddResistance(stats.resistances[0u], 0);
-        break;
-    case kArmorGideonsGarb:
-    case kArmorAriesGloves:
-        AddStat(stats.power, 10, limits);
-        break;
-    default:
-        break;
+void SeedBaseStats(CharacterRecord& rec, const data::CharacterPrototype& proto) {
+    rec.base_stats.max_hp = proto.hp;
+    rec.base_stats.max_ap = proto.ap;
+    rec.base_stats.power = proto.power;
+    rec.base_stats.defense = proto.defense;
+    rec.base_stats.agility = proto.agility;
+    rec.base_stats.intelligence = proto.intelligence;
+    if (proto.combat_rates) {
+        const auto& rates = *proto.combat_rates;
+        rec.willpower = rates.willpower;
+        rec.base_stats.willpower = rates.willpower;
+        rec.base_stats.surprise_chance = rates.surprise_chance;
+        rec.base_stats.reprisal_chance = rates.reprisal_chance;
+        rec.base_stats.critical_chance = rates.critical_chance;
+        rec.base_stats.evasion = rates.evasion;
+        rec.base_stats.accuracy = rates.accuracy;
     }
-}
-
-void ApplyAccessorySpecials(u32 acc_id, CharacterStatsBlock& stats, const PartyLimits& limits) noexcept {
-    switch (acc_id) {
-    case kAccessoryTitanBelt:
-        AddStat(stats.power, 10, limits);
-        break;
-    case kAccessoryHighBoots:
-        AddStat(stats.defense, 5, limits);
-        break;
-    case kAccessorySpeedBoots:
-        AddStat(stats.agility, 10, limits);
-        break;
-    case kAccessoryWisdomRing:
-        AddStat(stats.intelligence, 30, limits);
-        break;
-    case kAccessoryLionsBelt:
-        AddWillpower(stats.willpower, 10u);
-        break;
-    case kAccessoryRingOfIce:
-        AddResistance(stats.resistances[1u], 0);
-        break;
-    case kAccessoryRingOfFire:
-        AddResistance(stats.resistances[0u], 0);
-        break;
-    case kAccessoryThunderRing:
-        AddResistance(stats.resistances[2u], 0);
-        break;
-    case kAccessoryTalisman:
-        AddResistance(stats.resistances[8u], 1);
-        break;
-    case kAccessoryDiamondRing:
-        AddResistance(stats.resistances[8u], 3);
-        break;
-    case kAccessoryLifeSandals:
-        AddResistance(stats.resistances[7u], 1);
-        break;
-    case kAccessoryLightBangle:
-        AddResistance(stats.resistances[7u], 3);
-        break;
-    case kAccessoryBarrierRing:
-        AddResistance(stats.resistances[6u], 3);
-        break;
-    case kAccessoryHawksRing:
-        AddPercent(stats.surprise_chance, 20u);
-        break;
-    case kAccessoryArtemisCap:
-        AddPercent(stats.accuracy, 10u);
-        break;
-    case kAccessoryIvoryCharm:
-        for (u8& res : stats.resistances) AddResistance(res, 2);
-        break;
-    default:
-        break;
-    }
-}
-
-void ApplyMasterPassives(u32 master_id, CharacterStatsBlock& stats) noexcept {
-    // Matches g_CharMasterModifiers scripts in Char_ApplyMaster.
-    switch (master_id) {
-    case 1u: // Mygas
-        AddPercent(stats.surprise_chance, 5u);
-        AddPercent(stats.evasion, static_cast<u8>(-2));
-        break;
-    case 2u: // Yggdrasil
-        AddResistance(stats.resistances[0u], -1);
-        break;
-    case 3u: // D'lonzo
-        AddPercent(stats.surprise_chance, 10u);
-        AddPercent(stats.evasion, 5u);
-        AddPercent(stats.accuracy, 5u);
-        break;
-    case 4u: // Fahl
-        AddPercent(stats.evasion, static_cast<u8>(-5));
-        break;
-    case 7u: // Hondara
-        AddResistance(stats.resistances[5u], 1);
-        AddResistance(stats.resistances[8u], 2);
-        break;
-    case 10u: // Hachio
-        AddPercent(stats.critical_chance, 3u);
-        break;
-    case 15u: // Ladon
-        AddResistance(stats.resistances[0u], 3);
-        AddResistance(stats.resistances[7u], 1);
-        AddResistance(stats.resistances[8u], 1);
-        break;
-    case 16u: // Meryleep
-        AddPercent(stats.evasion, 10u);
-        break;
-    default:
-        break;
-    }
+    auto& resistances = rec.base_stats.resistances;
+    std::copy_n(proto.resistances.begin(), std::min(proto.resistances.size(), resistances.size()), resistances.begin());
 }
 
 } // namespace
 
 u32 EquipmentLoadout::GetSlot(u32 slot_index) const noexcept {
     switch (slot_index) {
-    case 0u:
+    case std::to_underlying(EquipSlot::Weapon):
         return weapon;
-    case 1u:
+    case std::to_underlying(EquipSlot::Shield):
         return shield;
-    case 2u:
+    case std::to_underlying(EquipSlot::Helmet):
         return helmet;
-    case 3u:
+    case std::to_underlying(EquipSlot::Armor):
         return armor;
     default: {
-        const usize acc_idx = static_cast<usize>(slot_index - 4u);
+        const u32 acc_idx = slot_index - kAccessoryStart;
         return acc_idx < accessories.size() ? accessories[acc_idx] : 0u;
     }
     }
@@ -432,20 +340,20 @@ u32 EquipmentLoadout::GetSlot(u32 slot_index) const noexcept {
 
 void EquipmentLoadout::SetSlot(u32 slot_index, u32 item_id) {
     switch (slot_index) {
-    case 0u:
+    case std::to_underlying(EquipSlot::Weapon):
         weapon = item_id;
         return;
-    case 1u:
+    case std::to_underlying(EquipSlot::Shield):
         shield = item_id;
         return;
-    case 2u:
+    case std::to_underlying(EquipSlot::Helmet):
         helmet = item_id;
         return;
-    case 3u:
+    case std::to_underlying(EquipSlot::Armor):
         armor = item_id;
         return;
     default: {
-        const usize acc_idx = static_cast<usize>(slot_index - 4u);
+        const u32 acc_idx = slot_index - kAccessoryStart;
         if (acc_idx >= accessories.size()) accessories.resize(acc_idx + 1u, 0u);
         accessories[acc_idx] = item_id;
         return;
@@ -459,7 +367,7 @@ PartySimulationState::PartySimulationState(PartyLimits lim) : limits(lim) {
     roster.resize(kRetailCharacterSlots);
     for (u32 i = 0u; i < kRetailCharacterSlots; ++i) {
         roster[i].record_slot = i;
-        roster[i].character_id = (i == 7u) ? 10u : i;
+        roster[i].character_id = i == kRetailCharSlotMap[kWhelp] ? kWhelp : i;
         roster[i].derived_stats = roster[i].base_stats;
     }
 }
@@ -493,43 +401,42 @@ bool PartySimulationState::HasVitalItem(u32 item_id) const noexcept {
 }
 
 bool PartySimulationState::HasUnlockedGene(u32 gene_id) const noexcept {
-    if (gene_id < 64u) return (unlocked_genes_mask & (u64{1u} << gene_id)) != 0u;
+    if (gene_id < std::numeric_limits<u64>::digits) return (unlocked_genes_mask & (u64{1u} << gene_id)) != 0u;
     return std::ranges::contains(extra_unlocked_genes, gene_id);
 }
 
 bool PartySimulationState::HasLearnedAbility(u32 ability_id) const noexcept {
-    const u32 word = ability_id >> 5u;
+    const u32 word = ability_id / kAbilityWordBits;
     if (word < learned_abilities_bits.size()) {
-        return (learned_abilities_bits[word] & (u32{1u} << (ability_id & 31u))) != 0u;
+        return (learned_abilities_bits[word] & (u32{1u} << (ability_id % kAbilityWordBits))) != 0u;
     }
     return std::ranges::contains(extra_learned_abilities, ability_id);
 }
 
 bool PartySimulationState::TestEventFlag(u32 bit_index) const noexcept {
-    const u32 byte_idx = (bit_index & 0xFFu) >> 3u;
+    const u32 byte_idx = static_cast<u8>(bit_index) / kFlagBits;
     if (byte_idx >= scene_event_flags.size()) return false;
-    return ((static_cast<u32>(scene_event_flags[byte_idx]) >> (bit_index & 7u)) & 1u) != 0u;
+    return ((static_cast<u32>(scene_event_flags[byte_idx]) >> (bit_index % kFlagBits)) & 1u) != 0u;
 }
 
 void PartySimulationState::SetEventFlag(u32 bit_index) noexcept {
-    const u32 byte_idx = (bit_index & 0xFFu) >> 3u;
-    if (byte_idx < scene_event_flags.size()) scene_event_flags[byte_idx] |= static_cast<u8>(1u << (bit_index & 7u));
+    const u32 byte_idx = static_cast<u8>(bit_index) / kFlagBits;
+    if (byte_idx < scene_event_flags.size())
+        scene_event_flags[byte_idx] |= static_cast<u8>(1u << (bit_index % kFlagBits));
 }
 
 void PartySimulationState::ClearEventFlag(u32 bit_index) noexcept {
-    const u32 byte_idx = (bit_index & 0xFFu) >> 3u;
+    const u32 byte_idx = static_cast<u8>(bit_index) / kFlagBits;
     if (byte_idx < scene_event_flags.size()) {
-        scene_event_flags[byte_idx] &= static_cast<u8>(~(1u << (bit_index & 7u)));
+        scene_event_flags[byte_idx] &= static_cast<u8>(~(1u << (bit_index % kFlagBits)));
     }
 }
 
 bool PartySimulationState::HasActivePartyAccessory(u32 accessory_id) const noexcept {
-    for (const u32 cid : field_order) {
+    return std::ranges::any_of(field_order, [&](u32 cid) {
         const auto* rec = FindCharacterById(cid);
-        if (rec == nullptr) continue;
-        if (std::ranges::contains(rec->equip.accessories, accessory_id)) return true;
-    }
-    return false;
+        return rec && std::ranges::contains(rec->equip.accessories, accessory_id);
+    });
 }
 
 u32 PartySimulationState::ComputeActiveShopDiscountPercent(u32 shop_id) const noexcept {
@@ -550,7 +457,7 @@ bool CanEquipItem(u32 character_slot, u32 equip_slot, ItemCategory category, u32
                   const data::PrototypeCatalog* catalog, const PartyLimits& limits) noexcept {
     if (item_id == 0u) return false;
     u32 item_type = 0u;
-    u32 eligible_mask = 0xFFu;
+    u32 eligible_mask = std::numeric_limits<u8>::max();
     if (category == ItemCategory::Weapon) {
         if (const auto* w = FindWeaponProto(catalog, item_id)) {
             item_type = w->slot;
@@ -563,51 +470,34 @@ bool CanEquipItem(u32 character_slot, u32 equip_slot, ItemCategory category, u32
             item_type = a->slot;
             eligible_mask = a->eligible_mask;
         } else {
-            item_type = (equip_slot >= 1u && equip_slot <= 3u) ? (equip_slot + 1u) : 0u;
+            item_type = (equip_slot >= 1u && equip_slot < kAccessoryStart) ? (equip_slot + 1u) : 0u;
         }
     } else if (category == ItemCategory::Accessory) {
         if (const auto* acc = FindAccessoryProto(catalog, item_id)) {
             item_type = acc->slot;
             eligible_mask = acc->eligible_mask;
         } else {
-            item_type = item_id >= kFirstFishingAccessory ? 10u : kItemTypeAccessory;
+            item_type = item_id >= kFirstFishingAccessory ? 0u : kItemTypeAccessory;
         }
     } else {
         return false;
     }
 
-    u32 required_slot = 0xFFu;
-    switch (item_type & 0xFFu) {
-    case kItemTypeWeapon:
-        required_slot = 0u;
-        break;
-    case kItemTypeShield:
-        required_slot = 1u;
-        break;
-    case kItemTypeHelmet:
-        required_slot = 2u;
-        break;
-    case kItemTypeArmor:
-        required_slot = 3u;
-        break;
-    case kItemTypeAccessory:
-        required_slot = 4u;
-        break;
-    default:
-        return false;
-    }
-
-    if (character_slot < 32u) {
-        if (((eligible_mask >> (character_slot & 31u)) & 1u) == 0u) return false;
+    const auto kind = static_cast<u8>(item_type);
+    if (kind < kItemTypeWeapon || kind > kItemTypeAccessory) return false;
+    const u32 required_slot = kind - kItemTypeWeapon;
+    if (character_slot < std::numeric_limits<u32>::digits) {
+        if (((eligible_mask >> character_slot) & 1u) == 0u) return false;
     } else if (limits.IsClassic()) {
         return false;
     }
 
-    if (required_slot < 4u) return equip_slot == required_slot;
+    if (required_slot < kAccessoryStart) return equip_slot == required_slot;
     if (limits.max_accessory_slots > 0u) {
-        return equip_slot >= 4u && equip_slot < 4u + static_cast<u32>(limits.max_accessory_slots);
+        return equip_slot >= kAccessoryStart &&
+               equip_slot < kAccessoryStart + static_cast<u32>(limits.max_accessory_slots);
     }
-    return equip_slot >= 4u;
+    return equip_slot >= kAccessoryStart;
 }
 
 i64 CountInventoryItem(const InventoryBag& bag, ItemCategory category, u32 item_id) noexcept {
@@ -615,7 +505,7 @@ i64 CountInventoryItem(const InventoryBag& bag, ItemCategory category, u32 item_
     if (category == ItemCategory::Vital) {
         return std::ranges::contains(bag.vital_items, item_id) ? 1 : 0;
     }
-    const usize cat_idx = static_cast<usize>(category);
+    const auto cat_idx = static_cast<usize>(category);
     if (cat_idx >= bag.categories.size()) return 0;
     for (const auto& stack : bag.categories[cat_idx]) {
         if (stack.item_id == item_id) return stack.count;
@@ -696,7 +586,7 @@ void RebuildCharacterStats(CharacterRecord& rec, const data::PrototypeCatalog* c
             AddStat(rec.derived_stats.agility, w->agility, limits);
             AddStat(rec.derived_stats.intelligence, w->intelligence, limits);
         }
-        ApplyWeaponSpecials(rec.equip.weapon, rec.derived_stats, limits);
+        ApplyPassive(kWeaponPassives, rec.equip.weapon, rec.derived_stats, limits);
     }
 
     // 2. Shield, helmet, body armor (Char_ApplyArmor)
@@ -709,7 +599,7 @@ void RebuildCharacterStats(CharacterRecord& rec, const data::PrototypeCatalog* c
             AddStat(rec.derived_stats.agility, a->agility, limits);
             AddStat(rec.derived_stats.intelligence, a->intelligence, limits);
         }
-        ApplyArmorSpecials(armor_id, rec.derived_stats, limits);
+        ApplyPassive(kArmorPassives, armor_id, rec.derived_stats, limits);
     }
 
     // 3. Accessories (Char_ApplyAccessories; supports > 2 slots in UnlockedModern)
@@ -725,22 +615,24 @@ void RebuildCharacterStats(CharacterRecord& rec, const data::PrototypeCatalog* c
             AddStat(rec.derived_stats.agility, acc->agility, limits);
             AddStat(rec.derived_stats.intelligence, acc->intelligence, limits);
         }
-        ApplyAccessorySpecials(acc_id, rec.derived_stats, limits);
+        ApplyPassive(kAccessoryPassives, acc_id, rec.derived_stats, limits);
     }
 
     // 4. Master passive stat/resistance modifiers (Char_ApplyMaster)
     if (rec.master_id != kNoMaster) {
-        ApplyMasterPassives(rec.master_id, rec.derived_stats);
+        ApplyPassive(kMasterPassives, rec.master_id, rec.derived_stats, limits);
     }
 
     // 5. Fatigue max-HP reduction: (base.max_hp * fatigue + 5) / 10
-    const i64 fatigue_penalty = (rec.base_stats.max_hp * static_cast<i64>(rec.fatigue) + 5) / 10;
+    constexpr i64 kFatigueSteps = kMaxFatigue + 1;
+    const i64 fatigue_penalty =
+        (rec.base_stats.max_hp * static_cast<i64>(rec.fatigue) + kFatigueSteps / 2) / kFatigueSteps;
     rec.derived_stats.max_hp = std::max<i64>(0, rec.derived_stats.max_hp - fatigue_penalty);
-    if (rec.derived_stats.max_hp < rec.hp) rec.hp = rec.derived_stats.max_hp;
+    rec.hp = std::min(rec.hp, rec.derived_stats.max_hp);
 
     // 6. Inoculations (bits 0..4 -> res 0..4, bits 5..7 -> res 6..8)
     static constexpr std::array<usize, 8u> kInocResSlots{{0u, 1u, 2u, 3u, 4u, 6u, 7u, 8u}};
-    for (usize bit = 0u; bit < 8u; ++bit) {
+    for (usize bit = 0u; bit < kInocResSlots.size(); ++bit) {
         if ((rec.inoculations & static_cast<u8>(1u << bit)) != 0u) {
             AddResistance(rec.derived_stats.resistances[kInocResSlots[bit]], 2);
         }
@@ -749,20 +641,12 @@ void RebuildCharacterStats(CharacterRecord& rec, const data::PrototypeCatalog* c
     // 7. Per-slot non-zero percent bonuses (g_CharStatBonuses[slot * 5])
     const usize bonus_offset = static_cast<usize>(rec.record_slot) * kRetailCharStatBonusStride;
     if (bonus_offset + kRetailCharStatBonusStride <= char_stat_bonuses.size()) {
-        if (rec.derived_stats.surprise_chance != 0u) {
-            AddPercent(rec.derived_stats.surprise_chance, char_stat_bonuses[bonus_offset + 0u]);
-        }
-        if (rec.derived_stats.reprisal_chance != 0u) {
-            AddPercent(rec.derived_stats.reprisal_chance, char_stat_bonuses[bonus_offset + 1u]);
-        }
-        if (rec.derived_stats.critical_chance != 0u) {
-            AddPercent(rec.derived_stats.critical_chance, char_stat_bonuses[bonus_offset + 2u]);
-        }
-        if (rec.derived_stats.evasion != 0u) {
-            AddPercent(rec.derived_stats.evasion, char_stat_bonuses[bonus_offset + 3u]);
-        }
-        if (rec.derived_stats.accuracy != 0u) {
-            AddPercent(rec.derived_stats.accuracy, char_stat_bonuses[bonus_offset + 4u]);
+        auto& stats = rec.derived_stats;
+        const std::array rates{&stats.surprise_chance, &stats.reprisal_chance, &stats.critical_chance, &stats.evasion,
+                               &stats.accuracy};
+        static_assert(rates.size() == kRetailCharStatBonusStride);
+        for (usize i = 0; i < rates.size(); ++i) {
+            if (*rates[i] != 0u) AddPercent(*rates[i], char_stat_bonuses[bonus_offset + i]);
         }
     }
 }
@@ -792,7 +676,7 @@ EquipPreviewResult PreviewEquipStats(const PartySimulationState& state, u32 char
         preview.derived_stats.agility,
     }};
 
-    for (usize i = 0u; i < 4u; ++i) {
+    for (usize i = 0u; i < after.size(); ++i) {
         out.values[i] = after[i];
         if (after[i] > before[i]) {
             out.trends[i] = EquipPreviewTrend::Higher;
@@ -823,23 +707,10 @@ void SeedRosterFromCatalog(PartySimulationState& state, const data::PrototypeCat
         rec.name = proto.name;
         rec.level = proto.starting_level;
         rec.exp = proto.starting_exp;
-        rec.base_stats.max_hp = proto.hp;
-        rec.base_stats.max_ap = proto.ap;
-        rec.base_stats.power = proto.power;
-        rec.base_stats.defense = proto.defense;
-        rec.base_stats.agility = proto.agility;
-        rec.base_stats.intelligence = proto.intelligence;
-        for (usize r = 0u; r < proto.resistances.size() && r < rec.base_stats.resistances.size(); ++r) {
-            rec.base_stats.resistances[r] = proto.resistances[r];
-        }
-        if (proto.starting_equipment.size() >= 6u) {
-            rec.equip.weapon = proto.starting_equipment[0u];
-            rec.equip.shield = proto.starting_equipment[1u];
-            rec.equip.helmet = proto.starting_equipment[2u];
-            rec.equip.armor = proto.starting_equipment[3u];
-            rec.equip.accessories.resize(std::max<usize>(kRetailAccessorySlots, rec.equip.accessories.size()), 0u);
-            rec.equip.accessories[0u] = proto.starting_equipment[4u];
-            rec.equip.accessories[1u] = proto.starting_equipment[5u];
+        SeedBaseStats(rec, proto);
+        constexpr u32 kStartingSlots = kAccessoryStart + kRetailAccessorySlots;
+        if (proto.starting_equipment.size() >= kStartingSlots) {
+            for (u32 slot = 0; slot < kStartingSlots; ++slot) rec.equip.SetSlot(slot, proto.starting_equipment[slot]);
         }
         RebuildCharacterStats(rec, &catalog, state.limits, state.char_stat_bonuses);
         rec.hp = rec.derived_stats.max_hp;

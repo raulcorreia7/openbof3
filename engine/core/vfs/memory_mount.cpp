@@ -14,16 +14,18 @@ public:
         : m_names(std::move(names)), m_files(std::move(files)) {}
 
     core::Expected<EntryInfo, VfsError> Stat(core::StrView path) const override {
-        const auto index = m_names.find(path);
-        if (index) return EntryInfo{m_files[*index].bytes.size()};
-        if (m_names.IsDirectory(path)) return EntryInfo{0, true};
-        return std::unexpected(VfsError::NotFound);
+        return m_names.Stat(path, [this](core::usize index) { return m_files[index].bytes.size(); });
     }
 
     core::Expected<std::unique_ptr<ByteSource>, VfsError> Open(core::StrView path) const override {
         const auto index = m_names.find(path);
         if (!index) return std::unexpected(VfsError::NotFound);
         return std::make_unique<MemorySource>(core::ByteSpan(m_files[*index].bytes));
+    }
+
+    core::Expected<void, VfsError> WithFile(core::StrView path, FileVisitor visit) const override {
+        return m_names.FileIndex(path).and_then(
+            [this, visit](core::usize index) { return visit(MemorySource{core::ByteSpan{m_files[index].bytes}}); });
     }
 
     core::Expected<std::vector<DirEntry>, VfsError> List(core::StrView directory) const override {
@@ -41,10 +43,7 @@ public:
         : m_backing(backing), m_names(std::move(names)), m_files(std::move(files)) {}
 
     core::Expected<EntryInfo, VfsError> Stat(core::StrView path) const override {
-        const auto index = m_names.find(path);
-        if (index) return EntryInfo{m_files[*index].size};
-        if (m_names.IsDirectory(path)) return EntryInfo{0, true};
-        return std::unexpected(VfsError::NotFound);
+        return m_names.Stat(path, [this](core::usize index) { return m_files[index].size; });
     }
 
     core::Expected<std::unique_ptr<ByteSource>, VfsError> Open(core::StrView path) const override {
@@ -52,6 +51,13 @@ public:
         if (!index) return std::unexpected(VfsError::NotFound);
         const auto& file = m_files[*index];
         return std::make_unique<SliceSource>(m_backing, file.offset, file.size);
+    }
+
+    core::Expected<void, VfsError> WithFile(core::StrView path, FileVisitor visit) const override {
+        return m_names.FileIndex(path).and_then([this, visit](core::usize index) {
+            const auto& file = m_files[index];
+            return visit(SliceSource{m_backing, file.offset, file.size});
+        });
     }
 
     core::Expected<std::vector<DirEntry>, VfsError> List(core::StrView directory) const override {

@@ -9,7 +9,7 @@ namespace core::detail {
 [[nodiscard]] Expected<AssetPayload, AssetError> DecodePng(ByteSpan raw);
 [[nodiscard]] Expected<AssetPayload, AssetError> DecodeImagePayload(StrID fmt, ByteSpan raw,
                                                                     const ImageDecodeLimits& limits = {});
-[[nodiscard]] Expected<AssetPayload, AssetError> DecodeKtx2(ByteSpan raw);
+[[nodiscard]] Expected<DecodedKTX2Header, AssetError> DecodeKtx2Levels(ByteSpan raw);
 [[nodiscard]] Expected<AssetPayload, AssetError> DecodeWebmContainer(ByteSpan raw);
 [[nodiscard]] Expected<std::unique_ptr<core::IMovieSource>, AssetError>
 OpenWebmImpl(std::shared_ptr<const io::ByteSource> source);

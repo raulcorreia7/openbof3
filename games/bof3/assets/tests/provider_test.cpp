@@ -4,6 +4,7 @@
 #include <engine/modding/provider_mount.hpp>
 #include <engine/platform/dynlib.hpp>
 
+#include <algorithm>
 #include <array>
 #include <contract/mount_provider.h>
 #include <cstring>
@@ -74,6 +75,15 @@ TEST_CASE("bof3_disc_provider: C11 decode_asset decodes TIM, ADPCM, XA, and reje
     CHECK((dec15->width == 2u && dec15->height == 1u && dec15->channels == 4u && dec15->payload.size() == 8u));
     CHECK((static_cast<unsigned>(dec15->payload[3]) == 0u && static_cast<unsigned>(dec15->payload[4]) == 255u &&
            static_cast<unsigned>(dec15->payload[5]) == 0u && static_cast<unsigned>(dec15->payload[7]) == 255u));
+
+    // A one-pixel row leaves one padding byte. The second row must start at the next word.
+    const auto dec24 = modding::DecodeWithMountProvider(
+        BOF3_DISC_PROVIDER_PATH, "tim",
+        EncodeTim(TimImage{TimMode::Direct24, {}, WordGrid{0u, 0u, 2u, 2u, {0x0201u, 0xEE03u, 0x0504u, 0xFF06u}}}));
+    REQUIRE(dec24.has_value());
+    CHECK((dec24->width == 1u && dec24->height == 2u && dec24->channels == 4u));
+    const std::array<unsigned char, 8> rgb_rows{1u, 2u, 3u, 255u, 4u, 5u, 6u, 255u};
+    CHECK(std::ranges::equal(dec24->payload, std::as_bytes(std::span{rgb_rows})));
 
     const auto dec4 = modding::DecodeWithMountProvider(
         BOF3_DISC_PROVIDER_PATH, "tim",

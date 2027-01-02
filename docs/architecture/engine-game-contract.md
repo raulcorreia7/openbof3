@@ -92,20 +92,45 @@ Platform loader calls stay isolated inside [`engine/platform/dynlib.hpp`](../../
 
 - **Why shadow copies are mandatory:** On Windows, `LoadLibraryW` locks the mapped `.dll` (and `.pdb`), blocking rebuilds while the game runs. On POSIX, overwriting an active `.so`/`.dylib` in place risks `SIGBUS` or `dlopen` returning the cached handle for an identical path. Copying to `<private_dir>/<stem>_shadow_g<gen>_<seq><ext>` guarantees a fresh inode/path every generation.
 - **Why `-fno-gnu-unique` is mandatory on Linux:** GCC can emit `STB_GNU_UNIQUE` for template static variables inside shared libraries, which prevents `dlclose()` from ever unmapping the library. [`cmake/Targets.cmake`](../../cmake/Targets.cmake) and the game targets (`bof3_codecs`, `bof3_schema`, `bof3_importer`, `bof3_gameplay`, `bof3_systems`, `bof3_psx_runtime`, `bof3_psx_gpu`, `bof3_decomp_bridge`, `bof3_game`) pass `-fno-gnu-unique` so `dlclose()` reliably drops the reference count to zero.
-- **Always dynamic engine and game boundary:** Production builds always load `game.so`/`game.dylib`/`game.dll` dynamically via `GameHost::LoadDynamic`. `GameHost::LoadStatic` remains solely as an in-process binding helper for contract unit tests.
+
+### Module selection and state
+
+Native hosts use `GameHost::LoadDynamic` with the requested module. The campaign uses `game`.
+The direct authoring session uses `game_modern`. Both export `engine_game_module_get_api`. The
+[WebAssembly host](../../hosts/web/main.cpp) binds the campaign with `GameHost::LoadStatic` at
+link time. It uses the same service checks for optional callbacks. See the [module selection
+examples](modern-4plane-and-pbr.md#select-the-game-module).
+
+A campaign snapshot contains suspended native execution state. Loading it requires the same
+compatible linked image. The [snapshot codec](../../games/bof3/bridge/state/snapshot_codec.cpp)
+checks the image identity, relative callback positions, pointer width, state regions and image
+count before loading payloads. The [address space adapter](../../games/bof3/runtime/compat/bus/address_space.cpp)
+uses the ELF build ID, Mach-O UUID or PE timestamp and checksum when available, plus the mapped
+extent and module-relative anchor. A path change or address randomization alone leaves these
+values stable. Platforms without a native image rely on the structural checks. This is a
+compatibility check. Treat snapshots as trusted local inputs.
+
+Keep persistent progress in the user's memory card when changing campaign builds. Raw campaign
+snapshots from the previous fingerprint format cannot resume in this build. The direct session
+uses a separate versioned `OBM3` codec for simulation state. It restores field and battle
+continuations, reuses the loaded catalog and prepares any new area assets before switching scenes.
 
 ## Memory arenas and cross-boundary ownership
 
 General-purpose `malloc`/`new` is disallowed in steady-state simulation and render loops (verified by [`engine/client/tests/zero_frame_alloc_test.cpp`](../../engine/client/tests/zero_frame_alloc_test.cpp) and `host_headless --verify-zero-alloc`). Memory is organized by lifetime in [`engine/core/memory/arena.hpp`](../../engine/core/memory/arena.hpp) and [`engine/core/memory/context.hpp`](../../engine/core/memory/context.hpp):
 
-| Type                                    | Lifetime / reset scope                  | Backing mechanism                                                                                       | Primary users                                        |
-| --------------------------------------- | --------------------------------------- | ------------------------------------------------------------------------------------------------------- | ---------------------------------------------------- |
-| `Arena` (`VirtualArena`)                | Process or subsystem permanent / rewind | OS virtual memory reserve (`256 MiB` 64-bit, `32 MiB` 32-bit), `64 KiB` on-demand commit                | `StringInterner`, permanent tables, `std::pmr`       |
-| `ArenaTemp` (`AcquireScratch`)          | Function scope (RAII mark/rewind)       | Two thread-local arenas plus overflow slots for deeper nesting                                          | Parsers, temporary path/string builds, query sorting |
-| `FrameArena` (`SimRuntime::FrameArena`) | Single tick/frame (double-buffered)     | Two `Arena` buffers (`32 MiB` standalone default; `8 MiB` in `MemoryContextConfig`)                     | Per-frame render lists, transient commands           |
-| `AreaArena` (`SimRuntime::SceneArena`)  | Area / map / scene load to unload reset | `Arena` (`64 MiB` standalone default; `16 MiB` in `MemoryContextConfig`); `Reset(decommit_excess=true)` | Field geometry, area scripts, encounter scratch      |
-| `SlotMap<T>`                            | Explicit entity/resource lifecycle      | Contiguous slot array + freelist returning 64-bit generational handles                                  | RHI resources, handle-addressed game objects         |
-| `core::HeapAlloc` / `core::HeapFree`    | Unbounded or long-lived dynamic storage | Aligned engine heap (`system` or `mimalloc` via `ENGINE_ALLOCATOR`)                                     | Cross-module buffers, growable containers            |
+| Type                                    | Lifetime / reset scope                  | Backing mechanism                                                           | Primary users                                        |
+| --------------------------------------- | --------------------------------------- | --------------------------------------------------------------------------- | ---------------------------------------------------- |
+| `Arena` (`VirtualArena`)                | Process or subsystem permanent / rewind | Virtual address reservation on native hosts, heap allocation on WebAssembly | `StringInterner`, permanent tables, `std::pmr`       |
+| `ArenaTemp` (`AcquireScratch`)          | Function scope (RAII mark/rewind)       | Two thread-local scratch arenas                                             | Parsers, temporary path/string builds, query sorting |
+| `FrameArena` (`SimRuntime::FrameArena`) | Single tick/frame (double-buffered)     | Two equally sized arenas                                                    | Per-frame render lists, transient commands           |
+| `AreaArena` (`SimRuntime::SceneArena`)  | Area / map / scene load to unload reset | One arena with optional decommit on reset                                   | Field geometry, area scripts, encounter scratch      |
+| `SlotMap<T>`                            | Explicit entity/resource lifecycle      | Contiguous slot array + freelist returning 64-bit generational handles      | RHI resources, handle-addressed game objects         |
+| `core::HeapAlloc` / `core::HeapFree`    | Unbounded or long-lived dynamic storage | Aligned engine heap (`system` or `mimalloc` via `ENGINE_ALLOCATOR`)         | Cross-module buffers, growable containers            |
+
+On 64-bit native builds, `-DENGINE_SIM_ARENA_SCALE=N` scales each simulation runtime's two 16 MiB frame buffers and one 32 MiB scene arena. The default of 2 reserves 128 MiB of address space per runtime. Values 1 through 4 reserve 64 through 256 MiB. Pages commit on demand. Requests exceeding the remaining space return null through the module services.
+
+The multiplier stays at 1 on 32-bit native hosts (4 MiB per frame buffer and 8 MiB per scene) and WebAssembly (1 MiB per frame buffer and 4 MiB per scene). WebAssembly [allocates the entire reservation](../../engine/platform/emscripten/vm.cpp) in linear memory.
 
 ### Arena ownership and lifetime
 

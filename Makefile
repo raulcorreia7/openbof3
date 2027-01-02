@@ -80,7 +80,7 @@ dev: build/linux-dev/build.ninja ## Configure and build the fast linux-dev prese
 	cmake --build --preset linux-dev -j $(JOBS) -- -l $(LOAD_LIMIT)
 
 build: $(BUILD_DIR)/build.ninja ## Build the playable game client, launcher, module, and importer for PRESET.
-	cmake --build --preset $(PRESET) --target host_desktop host_launcher bof3_game bof3_importer -j $(JOBS) -- -l $(LOAD_LIMIT)
+	cmake --build --preset $(PRESET) --target host_desktop host_launcher -j $(JOBS) -- -l $(LOAD_LIMIT)
 
 all: tests ## Build all targets and tests for PRESET.
 
@@ -91,10 +91,10 @@ game: ## Build the optimized native game client, module, and importer (RELEASE_P
 	$(MAKE) build PRESET=$(RELEASE_PRESET)
 
 windows-mingw: build/windows-mingw-release/build.ninja ## Cross-build the Windows x64 client, launcher, module, and importer with MinGW-w64.
-	cmake --build --preset windows-mingw-release --target host_desktop host_launcher bof3_game bof3_importer -j $(JOBS) -- -l $(LOAD_LIMIT)
+	cmake --build --preset windows-mingw-release --target host_desktop host_launcher -j $(JOBS) -- -l $(LOAD_LIMIT)
 
 headless: $(BUILD_DIR)/build.ninja ## Build the standalone headless simulation host and modules for PRESET.
-	cmake --build --preset $(PRESET) --target host_headless bof3_game bof3_importer -j $(JOBS) -- -l $(LOAD_LIMIT)
+	cmake --build --preset $(PRESET) --target host_headless bof3_modules -j $(JOBS) -- -l $(LOAD_LIMIT)
 
 headers: $(RELEASE_BUILD_DIR)/build.ninja ## Verify interface header sets using RELEASE_PRESET.
 	cmake --build --preset $(RELEASE_PRESET) --target all_verify_interface_header_sets -j $(JOBS) -- -l $(LOAD_LIMIT)

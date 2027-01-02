@@ -28,7 +28,7 @@
 
 ## Verification
 
-- Cooked campaign packs and UI backends: `--cook-pack FILE` with `--disc PATH` cooks a standalone `.zip`; `--pack PATH` boots `openbof` or `host_headless` without `bof3_importer.so`; `--ui-backend overlay|rml` selects the native overlay or offline RML/RCSS Flexbox UI.
+- [Cooked assets and UI backends](docs/architecture/client.md#cooked-assets-and-ui-backends) covers `--cook-pack`, `--pack` and the disc requirement for campaign startup.
 - Key commands: `make help`, `make doctor`, `make setup`, `make sync`, `make dev`, `make build`, `make headless`, `make release`, `make run`, `make run-dev`, `make run-headless`, `make test`, `make asan`, `make tsan`, `make fuzz`, `make format CHECK=1`, `make lint PRESET=linux-dev`, `make check-fast`, `make check`, `make bench`, `make clean`, `make distclean`.
 - Disc env vars: `BOF3_DISC` (USA `.cue`) and `BOF3_DISC_DIR` (extracted disc root containing `BIN/`).
 

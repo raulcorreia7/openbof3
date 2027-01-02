@@ -53,6 +53,7 @@ struct ActiveRunLoopState {
     f64 now_sec = 0.0;
     f64 display_hz = kDefaultDisplayHz;
     bool vrr_hint = false;
+    bool driver_paced = false;
 };
 
 thread_local ActiveRunLoopState* active_run_state = nullptr;
@@ -76,7 +77,7 @@ private:
 
 [[nodiscard]] bool IsVrrHintActive(const ClientWindow& window) noexcept {
     const auto mode = window.CurrentVSyncMode();
-    return mode == platform::VSyncMode::Adaptive || mode == platform::VSyncMode::Off;
+    return mode == platform::VSyncMode::Adaptive;
 }
 
 [[nodiscard]] u32 ResolveTargetPresentHz(const core::RuntimePerfConfig& perf, const ClientWindow& window) noexcept {
@@ -146,17 +147,18 @@ void Client::ForwardOverlayPointer() {
     if (!active && m_present.widgets.empty()) return;
     const auto mouse = m_present.window.CurrentMouseState();
     const auto& spaces = m_present.spaces;
-    const auto point = mouse.normalized_pos * spaces.client_res;
-    const auto pixels = point * spaces.dp_ratio;
+    const auto screen = mouse.normalized_pos * Vec2{spaces.platform_res};
+    const auto [pixels, point, inside] = MapOverlayPointer(screen, OverlayRect(), spaces.client_res);
     const bool pressed = (mouse.pressed_buttons & kMouseButtonLeft) != 0u;
     const bool held = (mouse.held_buttons & kMouseButtonLeft) != 0u;
     auto& gui = m_present.mod_gui;
-    if (pressed) {
+    // Clicks in the bars still consume their mapped confirm edge, but have no UI target.
+    if (pressed) m_present.pointer_edges |= InputKeyConfirm;
+    if (inside && pressed) {
         const auto event = gui.HandlePointerDown(point.x, point.y);
         m_present.mod_pointer = event.has_value();
         if (event) QueueWidgetEvent(*event);
         m_present.pointer_down = true;
-        m_present.pointer_edges |= InputKeyConfirm;
     } else if (m_present.mod_pointer) {
         if (const auto event = gui.HandlePointerMove(point.x, point.y)) QueueWidgetEvent(*event);
     }
@@ -165,10 +167,10 @@ void Client::ForwardOverlayPointer() {
             host->ForwardInput({Kind::Move, static_cast<i32>(pixels.x), static_cast<i32>(pixels.y)});
             m_present.pointer_position = pixels;
         }
-        if (pressed) host->ForwardInput({Kind::Press});
+        if (inside && pressed) host->ForwardInput({Kind::Press});
         if (!held && m_present.pointer_down) host->ForwardInput({Kind::Release});
         if (mouse.wheel_y != 0) {
-            host->ForwardInput({.kind = Kind::Scroll, .wheel = -static_cast<f32>(mouse.wheel_y)});
+            if (inside) host->ForwardInput({.kind = Kind::Scroll, .wheel = -static_cast<f32>(mouse.wheel_y)});
             m_present.pointer_edges |= mouse.wheel_y > 0 ? InputKeyUp : InputKeyDown;
         }
         if (m_present.window.TextInputEnabled()) {
@@ -188,7 +190,15 @@ void Client::ForwardOverlayInput(sim::InputSnapshot& input) {
     const auto pointer_edges = std::exchange(m_present.pointer_edges, 0u);
     // Pointer edges may arrive between simulation ticks. Publish each event for one tick.
     m_present.pending_actions.clear();
-    if ((!OverlayEnabled() && !m_present.settings_open) || (!m_sim.options.offscreen && !m_present.window.HasFocus())) {
+    const bool focused = m_sim.options.offscreen || m_present.window.HasFocus();
+    if (focused && (input.pressed_mask & InputKeyMods) && !m_present.media.PlayingMovie() &&
+        HandleHostUiAction({.action_id = m_present.settings_open ? "settings-close" : "settings.open"})) {
+        input.pressed_mask &= ~InputKeyMods;
+        input.held_mask &= ~InputKeyMods;
+        input.repeated_mask &= ~InputKeyMods;
+        return;
+    }
+    if ((!OverlayEnabled() && !m_present.settings_open) || !focused) {
         m_present.widget_actions.clear();
         m_present.pointer_down = false;
         m_present.mod_pointer = false;
@@ -202,8 +212,13 @@ void Client::ForwardOverlayInput(sim::InputSnapshot& input) {
     const ui::UiInputDecision routing = m_present.ui_router.EvaluateInputRouting();
     if (host && host->HasActiveDocument()) {
         if (routing.cancel_pops_top && (edges & InputKeyCancel) != 0u) {
+            if (routing.focused_screen_id == "settings_and_mods" &&
+                HandleHostUiAction({.action_id = "settings-back"})) {
+                input.pressed_mask &= ~InputKeyCancel;
+                input.repeated_mask &= ~InputKeyCancel;
+                return;
+            }
             if (const auto popped = m_present.ui_router.PopTopCancelable(); popped.has_value()) {
-                if (*popped == "settings_and_mods") m_present.settings_open = false;
                 if (m_present.preview.Active()) ApplyPreviewAction({.action_id = "preview-discard"});
                 m_present.ui_router.SyncToHost(*host);
                 input.pressed_mask &= ~InputKeyCancel;
@@ -273,13 +288,11 @@ void Client::PollLiveInput(u32& suppressed) {
 
 void Client::PresentDecoupledFrame(FixedTimestepClock& fixed_clock, f64 elapsed) {
     u32 sim_ticks = 0u;
-    PacedPlan plan{};
     if (active_run_state != nullptr) {
-        plan = active_run_state->frame_pacer.PlanNextFrame(active_run_state->now_sec, active_run_state->display_hz,
-                                                           active_run_state->vrr_hint);
+        const PacedPlan plan = active_run_state->frame_pacer.PlanNextFrame(
+            active_run_state->now_sec, active_run_state->display_hz, active_run_state->vrr_hint);
         sim_ticks = plan.sim_ticks;
-        m_sim.bridge.present_alpha = active_run_state->frame_pacer.RefreshLiveMotionAlpha(
-            plan, ElapsedSeconds(active_run_state->origin, Clock::now()));
+        m_sim.bridge.present_alpha = plan.motion_alpha;
     } else {
         const auto res = fixed_clock.Advance(elapsed);
         sim_ticks = res.sim_ticks;
@@ -291,12 +304,9 @@ void Client::PresentDecoupledFrame(FixedTimestepClock& fixed_clock, f64 elapsed)
         return;
     }
     SyncViewportForFrame();
-    if (active_run_state != nullptr) {
-        m_sim.bridge.present_alpha = active_run_state->frame_pacer.RefreshLiveMotionAlpha(
-            plan, ElapsedSeconds(active_run_state->origin, Clock::now()));
-    }
-    if (!m_present.media.PlayingMovie()) m_sim.host.RenderExtract(m_sim.bridge.present_alpha);
-    RenderOverlay(true);
+    if (!m_present.media.PlayingMovie()) ExtractGameFrame();
+    ScopedOverlayDraw overlay{m_sim.bridge.frame};
+    RenderOverlay(overlay, true);
     m_present.renderer.DrainRetiredMeshes(m_sim.bridge);
     if (!m_present.renderer.Draw(m_sim.bridge.frame, m_session.window_size.x, m_session.window_size.y, nullptr,
                                  &m_sim.bridge)) {
@@ -329,13 +339,12 @@ bool Client::StepOffscreenCommand(Str& line) {
 void Client::StepPacedFrame(FrameSchedule& schedule, FrameSchedule& present_schedule, FixedTimestepClock& fixed_clock,
                             bool decoupled_present, f64& elapsed) {
     if (decoupled_present) {
+        const bool synced = active_run_state && active_run_state->driver_paced;
+        const auto start = Clock::now();
+        present_schedule.BeginPresentation(start);
         PresentDecoupledFrame(fixed_clock, elapsed);
-        const bool vrr_active = active_run_state != nullptr && active_run_state->frame_pacer.Cadence().IsVrrActive();
-        const bool driver_vsync = m_present.window.CurrentVSyncMode() == platform::VSyncMode::On;
-        const auto now = Clock::now();
-        (void)present_schedule.Advance(now);
-        // Hardware VSync already blocks inside swapchain acquire; avoid double-sleeping and missed VBlanks.
-        if (!driver_vsync && !vrr_active && present_schedule.SleepDuration(now).count() > 0) {
+        // A slower explicit cap still needs software pacing on a synchronized swapchain.
+        if (!synced && present_schedule.Deadline() > Clock::now()) {
             core::SleepPreciseUntil(present_schedule.Deadline());
         }
         return;
@@ -356,6 +365,10 @@ void UpdateRunLoopCadence(ActiveRunLoopState& run_state, Clock::time_point frame
     run_state.now_sec = ElapsedSeconds(run_state.origin, frame_now);
     const u32 live_present_hz = ResolveTargetPresentHz(effective_perf, window);
     run_state.display_hz = live_present_hz > 0u ? static_cast<f64>(live_present_hz) : kDefaultDisplayHz;
+    const f64 refresh = window.DisplayRefreshHz();
+    run_state.driver_paced = window.CurrentVSyncMode() == platform::VSyncMode::On && refresh > 0.0 &&
+                             (effective_perf.present_hz == 0u || std::round(refresh) <= live_present_hz);
+    if (run_state.driver_paced) run_state.display_hz = refresh;
     run_state.vrr_hint = IsVrrHintActive(window);
 }
 
@@ -388,6 +401,8 @@ void Client::PollLiveHotReload() {
                                    "live sprite extensions reload warning: " + ext_res.error());
             }
             if (m_present.overlay_host && options.ui_document.empty()) {
+                LoadSettingsTranslations();
+                m_present.settings_ui.SyncViewModel(*m_present.overlay_host);
                 LoadPackOverlayScreens();
                 m_present.ui_router.SyncToHost(*m_present.overlay_host);
             }
@@ -426,6 +441,7 @@ void Client::Run() {
             if (options.offscreen && emit_frame) PrintFrame();
             replay_cmd = {};
         }
+        FinishClientRoute(*this, bridge);
         // Empty scripted runs (--replay-crash / --input) never fall through to block on stdin.
         while (!HasActiveClientReplay(*this) && options.max_frames > 0u && !bridge.request_quit &&
                !m_present.window.ShouldClose() && !ClientReplayReachedFrameLimit(*this)) {
@@ -496,7 +512,7 @@ void Client::Run() {
             m_present.window.WaitEventTimeoutMs(kMinimizedWaitMs);
             const auto after_wait = Clock::now();
             schedule = FrameSchedule(after_wait + period, period);
-            present_schedule = FrameSchedule(after_wait + present_period, present_period);
+            present_schedule = FrameSchedule(after_wait, present_period);
             fixed_clock.Reset();
             frame_clock.Reset(after_wait);
             run_state.frame_pacer.Reset(ElapsedSeconds(run_origin, after_wait), run_state.display_hz);

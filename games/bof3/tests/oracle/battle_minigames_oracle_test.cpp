@@ -62,17 +62,11 @@ extern "C" {
 #undef g_BattleRecallAbilities
 #undef g_BattleMagicShuffleAbilities
 
-void PsxBackend_Srand(unsigned int seed);
-
 // --- Real compiled bof3-decomp battle functions & tables ---
-void Battle_ApplyFormationStats__emi_battle_battle_15(void);
-void Battle_ChooseEnemyAction(u8 battler);
-u8 Battle_CanPartyReprisal(void);
-s32 Battle_PickLearner__emi_battle_battle_15(void);
-s32 Battle_LearnSkill__emi_battle_battle_15(void);
-void Battle_TriggerEnemyEvents__emi_battle_battle_15(u8 enemy_slot, u8 action_type, u8 ability_id, u16 element_mask,
-                                                     s32 hp_change);
-void Battle_RunEnemyEvents(void);
+void BattleApplyFormationStats(void) PSYQ_SYMBOL("Battle_ApplyFormationStats__emi_battle_battle_15");
+void BattleChooseEnemyAction(u8 battler) PSYQ_SYMBOL("Battle_ChooseEnemyAction");
+u8 BattleCanPartyReprisal(void) PSYQ_SYMBOL("Battle_CanPartyReprisal");
+s32 BattlePickLearner(void) PSYQ_SYMBOL("Battle_PickLearner__emi_battle_battle_15");
 typedef struct OracleBattleEventPacket {
     u8 type;
     u8 effect_type;
@@ -84,7 +78,8 @@ typedef struct OracleBattleEventPacket {
     u8 skills[8];
 } OracleBattleEventPacket;
 
-void Battle_ApplyEnemyEvent(EnemyBattler* work_arg, OracleBattleEventPacket* event);
+void BattleApplyEnemyEvent(EnemyBattler* work_arg, OracleBattleEventPacket* event)
+    PSYQ_SYMBOL("Battle_ApplyEnemyEvent");
 
 extern u8 g_BattleAIActionSlots[36];
 extern u8 g_BattleLearnOdds[16];
@@ -155,8 +150,8 @@ extern OracleFishingTarget g_FishingLures[18];
 extern u8 g_FishingPullPatterns[16];
 extern OracleFishingSpeciesTable g_FishingSpecies;
 extern OracleFishingThreshold g_FishingRankThresholds;
-extern OracleManilloTrade g_FishingTrades__emi_world00_area030_04[55];
-extern u8 g_FishingShopStock__emi_world00_area030_04[17][10];
+extern OracleManilloTrade g_FishingTradesArea30[55] PSYQ_SYMBOL("g_FishingTrades__emi_world00_area030_04");
+extern u8 g_FishingShopStockArea30[17][10] PSYQ_SYMBOL("g_FishingShopStock__emi_world00_area030_04");
 
 // --- Real compiled bof3-decomp fairy village functions & tables ---
 typedef struct OracleFairyRewardRoll {
@@ -180,22 +175,19 @@ typedef struct OracleFairyCopyOutcome {
     u16 count_half;
 } OracleFairyCopyOutcome;
 
-extern const FairyGift g_FairyGifts[20];
-extern const OracleFairyRewardRoll g_FairyExploreRewardRolls[3];
+extern const FairyGift kFairyGifts[20] PSYQ_SYMBOL("g_FairyGifts");
+extern const OracleFairyRewardRoll kFairyExploreRewardRolls[3] PSYQ_SYMBOL("g_FairyExploreRewardRolls");
 extern OracleFairyVillageData g_FairyVillage;
 extern FairyExploreReward g_FairyExploreRewards[48];
 extern OracleFairyCopyOutcome g_FairyCopyOutcomes[5];
 extern u8 g_Fairies[60][9];
 extern u8 g_FairyAreaRoomLimits[12];
-extern u8 s_FairyConstructionThresholds[12];
 extern u16 g_FairyFortuneMessages[3][3];
 extern u16 g_CasinoHighLowMultipliers[2][8];
 
-void Fairy_InitVillage(void);
-void Fairy_SumClearBuildPower(void);
-void Fairy_RollType8Labels(void);
-void Fairy_ProgressType5Rooms(void);
-s32 Fairy_CountFairies__emi_etc_commu00_00(void);
+void FairyInitVillage(void) PSYQ_SYMBOL("Fairy_InitVillage");
+void FairySumClearBuildPower(void) PSYQ_SYMBOL("Fairy_SumClearBuildPower");
+s32 FairyCountFairies(void) PSYQ_SYMBOL("Fairy_CountFairies__emi_etc_commu00_00");
 }
 
 namespace {
@@ -213,7 +205,6 @@ using ::core::i64;
 using ::core::i8;
 using ::core::Span;
 using ::core::Str;
-using ::core::StrID;
 using ::core::StrView;
 using ::core::u16;
 using ::core::u32;
@@ -357,7 +348,7 @@ PrototypeCatalog BuildSyntheticCatalog() {
         acc.id = std::format("rod_{}", r);
         acc.retail_index = minigames::kFirstRodAccessoryId + r;
         acc.name = std::format("Rod {}", r);
-        acc.price = static_cast<i64>(100u * (r + 1u));
+        acc.price = 100 * (static_cast<i64>(r) + 1);
         REQUIRE(cat.Extend(std::move(acc)).has_value());
     }
     for (u32 l = 0u; l < minigames::kFishingLureCount; ++l) {
@@ -365,7 +356,7 @@ PrototypeCatalog BuildSyntheticCatalog() {
         acc.id = std::format("lure_{}", l);
         acc.retail_index = minigames::kFirstLureAccessoryId + l;
         acc.name = std::format("Lure {}", l);
-        acc.price = static_cast<i64>(50u * (l + 1u));
+        acc.price = 50 * (static_cast<i64>(l) + 1);
         REQUIRE(cat.Extend(std::move(acc)).has_value());
     }
 
@@ -417,7 +408,10 @@ TEST_CASE("Differential Oracle: compiled bof3-decomp Battle, Boss, Fishing, and 
 
     // 1. All 35 authentic boss encounters vs s_BattleEncounters[56].
     for (const auto& boss : battle::kAuthenticBossEncounters) {
-        REQUIRE(boss.encounter_id < 56u);
+        if (boss.encounter_id >= std::size(s_BattleEncounters)) {
+            FAIL("Boss encounter index outside retail table");
+            return;
+        }
         const auto& row = s_BattleEncounters[boss.encounter_id];
         const Str ctx = std::format("boss_enc_{}", boss.encounter_id);
         diff.ExpectEqualI64(ctx, "options", row.options, boss.options);
@@ -522,7 +516,7 @@ TEST_CASE("Differential Oracle: compiled bof3-decomp Battle, Boss, Fishing, and 
                             minigames::kFishingRankThresholds[r]);
     }
     for (usize t = 0u; t < minigames::kManilloTradeCount; ++t) {
-        const auto& exp = g_FishingTrades__emi_world00_area030_04[t];
+        const auto& exp = g_FishingTradesArea30[t];
         const auto& act = minigames::kManilloTrades[t];
         const Str ctx = std::format("trade[{}]", t);
         diff.ExpectEqualI64(ctx, "item_index", exp.item_index, act.reward_item_index);
@@ -534,8 +528,8 @@ TEST_CASE("Differential Oracle: compiled bof3-decomp Battle, Boss, Fishing, and 
     }
     for (usize s = 0u; s < minigames::kManilloShopCount; ++s) {
         for (usize k = 0u; k < minigames::kManilloShopSlots; ++k) {
-            diff.ExpectEqualI64("manillo_shop", std::format("[{}][{}]", s, k),
-                                g_FishingShopStock__emi_world00_area030_04[s][k], minigames::kManilloShopStock[s][k]);
+            diff.ExpectEqualI64("manillo_shop", std::format("[{}][{}]", s, k), g_FishingShopStockArea30[s][k],
+                                minigames::kManilloShopStock[s][k]);
         }
     }
 
@@ -569,11 +563,11 @@ TEST_CASE("Differential Oracle: compiled bof3-decomp Battle, Boss, Fishing, and 
                             minigames::kFairyCopyOutcomes[i].grant_count);
     }
     for (usize i = 0u; i < minigames::kFairyGiftCount; ++i) {
-        diff.ExpectEqualI64("fairy_gift", std::format("battles[{}]", i), g_FairyGifts[i].num_battles,
+        diff.ExpectEqualI64("fairy_gift", std::format("battles[{}]", i), kFairyGifts[i].num_battles,
                             minigames::kFairyGifts[i].battles_required);
-        diff.ExpectEqualI64("fairy_gift", std::format("item[{}]", i), g_FairyGifts[i].item_index,
+        diff.ExpectEqualI64("fairy_gift", std::format("item[{}]", i), kFairyGifts[i].item_index,
                             minigames::kFairyGifts[i].item_index);
-        diff.ExpectEqualI64("fairy_gift", std::format("cat[{}]", i), g_FairyGifts[i].item_type,
+        diff.ExpectEqualI64("fairy_gift", std::format("cat[{}]", i), kFairyGifts[i].item_type,
                             minigames::kFairyGifts[i].item_category);
     }
     for (usize i = 0u; i < minigames::kFairyExploreRewardCount; ++i) {
@@ -583,10 +577,10 @@ TEST_CASE("Differential Oracle: compiled bof3-decomp Battle, Boss, Fishing, and 
                             minigames::kFairyExploreRewards[i].item_category);
     }
     for (usize i = 0u; i < minigames::kFairyExploreTripCount; ++i) {
-        diff.ExpectEqualI64("fairy_roll", std::format("val[{}]", i), g_FairyExploreRewardRolls[i].value,
+        diff.ExpectEqualI64("fairy_roll", std::format("val[{}]", i), kFairyExploreRewardRolls[i].value,
                             minigames::kFairyExploreRewardRolls[i].base_roll);
         for (usize w = 0u; w < 3u; ++w) {
-            diff.ExpectEqualI64("fairy_roll", std::format("w[{}][{}]", i, w), g_FairyExploreRewardRolls[i].weights[w],
+            diff.ExpectEqualI64("fairy_roll", std::format("w[{}][{}]", i, w), kFairyExploreRewardRolls[i].weights[w],
                                 minigames::kFairyExploreRewardRolls[i].tier_weights[w]);
         }
     }
@@ -657,7 +651,7 @@ TEST_CASE("Differential Oracle: Battle Formations, Reprisals & Enemy AI vs bof3-
             }
             cfg.enemies.push_back(MakeEnemy(3u, 1u, "Slime", 200, 50, 30, 20, 20, 20));
 
-            Battle_ApplyFormationStats__emi_battle_battle_15();
+            BattleApplyFormationStats();
 
             battle::BattleMachine bm{RuleLimits::Classic1to1(), &synth_cat};
             bm.StartBattle(cfg);
@@ -717,19 +711,19 @@ TEST_CASE("Differential Oracle: Battle Formations, Reprisals & Enemy AI vs bof3-
         g_Game.current = &g_Game.members[0];
         g_Battle.active_battler = 3u;
         g_Battle.action_type = static_cast<u8>(is_attack ? BATTLE_ACTION_ATTACK : BATTLE_ACTION_ABILITY);
-        g_Battle.action_id =
-            static_cast<u16>(is_timed_blow ? static_cast<u32>(ABILITY_TIMED_BLOW) : (is_attack ? 0u : 91u));
+        const u32 regular_id = is_attack ? 0u : 91u;
+        g_Battle.action_id = static_cast<u16>(is_timed_blow ? static_cast<u32>(ABILITY_TIMED_BLOW) : regular_id);
         g_Battle.flags = static_cast<u16>(already_reprisal ? static_cast<u32>(BATTLE_STATE_REPRISAL_PENDING) : 0u);
         g_Battle.action_lock = 0u;
 
         oracle.SeedRng(seed);
-        const bool exp_counter = Battle_CanPartyReprisal() != 0u;
+        const bool exp_counter = BattleCanPartyReprisal() != 0u;
 
         battle::BattleMachine bm{RuleLimits::Classic1to1(), &synth_cat};
         bm.StartBattle(cfg);
         bm.MutableState().rng.Seed(seed);
         const auto cmd = is_attack ? SimCommand::Attack : SimCommand::Ability;
-        const u32 ab_id = is_timed_blow ? battle::kAbilityTimedBlowId : (is_attack ? 0u : 91u);
+        const u32 ab_id = is_timed_blow ? battle::kAbilityTimedBlowId : regular_id;
         const bool act_counter = bm.CanPartyReprisal(0u, 3u, cmd, ab_id, already_reprisal);
         diff.ExpectEqualBool(std::format("reprisal_{}", trial), "can_reprisal", exp_counter, act_counter);
     }
@@ -788,7 +782,7 @@ TEST_CASE("Differential Oracle: Battle Formations, Reprisals & Enemy AI vs bof3-
         g_Abilities[100].targeting_flags = battle::kAbilityTargetOpponent | battle::kAbilityTargetAll;
 
         oracle.SeedRng(seed);
-        Battle_ChooseEnemyAction(0u);
+        BattleChooseEnemyAction(0u);
         const u8 exp_cmd = g_Battle.action_type;
         const u16 exp_skill = eb.turn.command.id;
         const u8 exp_target = g_Battle.target_selector;
@@ -859,7 +853,7 @@ TEST_CASE("Differential Oracle: Battle Formations, Reprisals & Enemy AI vs bof3-
         pkt.panel_id = -1;
         for (u32 s = 0u; s < 8u; ++s) pkt.skills[s] = static_cast<u8>(91u + (s % 4u));
 
-        Battle_ApplyEnemyEvent(&eb, &pkt);
+        BattleApplyEnemyEvent(&eb, &pkt);
 
         battle::BattleMachine bm{RuleLimits::Classic1to1(), &synth_cat};
         bm.StartBattle(cfg);
@@ -951,7 +945,7 @@ TEST_CASE("Differential Oracle: Battle Formations, Reprisals & Enemy AI vs bof3-
         }
 
         oracle.SeedRng(seed);
-        const bool exp_learned = Battle_PickLearner__emi_battle_battle_15() != 0;
+        const bool exp_learned = BattlePickLearner() != 0;
 
         battle::BattleMachine bm{RuleLimits::Classic1to1(), &learn_cat};
         bm.StartBattle(cfg);
@@ -1225,9 +1219,9 @@ TEST_CASE("Differential Oracle: Fishing Physics, Scoring, Ranks, Manillo Trades 
                 }
                 break;
             case 1u:
-                if (ref_pos == 0xFF)
+                if (ref_pos == 0xFF) {
                     ref_pos = 0;
-                else {
+                } else {
                     ref_pos += ref_delta;
                     if (ref_pos >= 0x100) ref_pos = 0xFF;
                 }
@@ -1250,6 +1244,8 @@ TEST_CASE("Differential Oracle: Fishing Physics, Scoring, Ranks, Manillo Trades 
                     ref_vel = 0;
                 }
                 break;
+            default:
+                FAIL("Unknown fishing rod sweep direction");
             }
             const Str ctx = std::format("cast_r{}_t{}", r, tick);
             diff.ExpectEqualI64(ctx, "pos", ref_pos, g.pos);
@@ -1423,7 +1419,7 @@ TEST_CASE("Differential Oracle: Fairy Village Init, Food, Upkeep, Rooms, Explore
     g_GameArea.area_id = 176u;
     g_GameArea.last_area_id = 0u;
     g_SaveData.battle_count = 10u;
-    Fairy_InitVillage();
+    FairyInitVillage();
 
     sim::EventBus bus{};
     u32 village_events = 0u;
@@ -1433,7 +1429,7 @@ TEST_CASE("Differential Oracle: Fairy Village Init, Food, Upkeep, Rooms, Explore
     rng.Seed(seed);
     vsim.InitVillage(10u, rng);
 
-    diff.ExpectEqualI64("init", "active_fairies", Fairy_CountFairies__emi_etc_commu00_00(), vsim.ActiveFairyCount());
+    diff.ExpectEqualI64("init", "active_fairies", FairyCountFairies(), vsim.ActiveFairyCount());
     diff.ExpectEqualI64("init", "food_stock", g_SaveData.fairy_count, vsim.State().food_stock);
     diff.ExpectEqualI64("init", "culture", g_SaveData.fairy_culture, vsim.State().culture);
     diff.ExpectEqualI64("init", "job_progress", g_SaveData.fairy_job_progress, vsim.State().job_progress);
@@ -1482,7 +1478,7 @@ TEST_CASE("Differential Oracle: Fairy Village Init, Food, Upkeep, Rooms, Explore
     vsim.MutableState().fairies[active_slots[1]].job_type = static_cast<u8>(minigames::FairyJobCode::Clear);
     vsim.MutableState().fairies[active_slots[2]].job_type = static_cast<u8>(minigames::FairyJobCode::Build);
 
-    Fairy_SumClearBuildPower();
+    FairySumClearBuildPower();
     vsim.SumClearBuildPower();
     diff.ExpectEqualI64("build_power", "clear", g_SaveData.fairy_job_sum, vsim.State().clear_power);
     diff.ExpectEqualI64("build_power", "build", g_SaveData.fairy_job_target, vsim.State().build_power);
@@ -1500,14 +1496,14 @@ TEST_CASE("Differential Oracle: Fairy Village Init, Food, Upkeep, Rooms, Explore
     g_GameArea.area_id = 176u;
     g_GameArea.last_area_id = 175u;
     g_SaveData.battle_count = 50u;
-    Fairy_InitVillage();
+    FairyInitVillage();
 
     rng.Seed(tick_seed);
     vsim.TickVillage(50u, rng);
 
     const u8* raw_rooms = &g_SaveData.fairy_rooms[0][0];
     diff.ExpectEqualI64("tick50", "food_stock", g_SaveData.fairy_count, vsim.State().food_stock);
-    diff.ExpectEqualI64("tick50", "active_fairies", Fairy_CountFairies__emi_etc_commu00_00(), vsim.ActiveFairyCount());
+    diff.ExpectEqualI64("tick50", "active_fairies", FairyCountFairies(), vsim.ActiveFairyCount());
     diff.ExpectEqualI64("tick50", "merchant_level", raw_rooms[1u * 8u + 3u], vsim.State().rooms[1].level);
     diff.ExpectEqualI64("tick50", "music_level", raw_rooms[2u * 8u + 3u], vsim.State().rooms[2].level);
 
@@ -1536,7 +1532,7 @@ TEST_CASE("Differential Oracle: Fairy Village Init, Food, Upkeep, Rooms, Explore
     g_GameArea.area_id = 176u;
     g_GameArea.last_area_id = 174u;
     g_SaveData.battle_count = 80u;
-    Fairy_InitVillage();
+    FairyInitVillage();
 
     rng.Seed(copy_seed);
     vsim.TickVillage(80u, rng);
@@ -1600,7 +1596,7 @@ TEST_CASE("Differential Oracle: Fairy Village Init, Food, Upkeep, Rooms, Explore
         g_GameArea.area_id = 176u;
         g_GameArea.last_area_id = 0u;
         g_SaveData.battle_count = 0u;
-        Fairy_InitVillage();
+        FairyInitVillage();
 
         minigames::FairyVillageSim tv{&cat, RuleLimits::Classic1to1()};
         rng.Seed(init_seed);
@@ -1647,7 +1643,7 @@ TEST_CASE("Differential Oracle: Fairy Village Init, Food, Upkeep, Rooms, Explore
             f.progress_anchor = 0u;
         }
         g_SaveData.fairy_count = static_cast<s8>(vprng.Range(0u, 80u));
-        tv.MutableState().food_stock = g_SaveData.fairy_count;
+        tv.MutableState().food_stock = static_cast<i32>(g_SaveData.fairy_count);
 
         const u32 step_battles = vprng.Range(15u, 60u);
         const u32 step_seed = static_cast<u32>(vprng.NextU64());
@@ -1655,14 +1651,14 @@ TEST_CASE("Differential Oracle: Fairy Village Init, Food, Upkeep, Rooms, Explore
         g_GameArea.area_id = 176u;
         g_GameArea.last_area_id = 175u;
         g_SaveData.battle_count = step_battles;
-        Fairy_InitVillage();
+        FairyInitVillage();
 
         rng.Seed(step_seed);
         tv.TickVillage(step_battles, rng);
 
         const Str ctx = std::format("fv_trial_{}", trial);
         const u8* rptr = &g_SaveData.fairy_rooms[0][0];
-        diff.ExpectEqualI64(ctx, "active_count", Fairy_CountFairies__emi_etc_commu00_00(), tv.ActiveFairyCount());
+        diff.ExpectEqualI64(ctx, "active_count", FairyCountFairies(), tv.ActiveFairyCount());
         diff.ExpectEqualI64(ctx, "food_stock", g_SaveData.fairy_count, tv.State().food_stock);
         diff.ExpectEqualI64(ctx, "culture", g_SaveData.fairy_culture, tv.State().culture);
         diff.ExpectEqualI64(ctx, "job_progress", g_SaveData.fairy_job_progress, tv.State().job_progress);
@@ -1813,6 +1809,29 @@ TEST_CASE("Real-Disc Oracle: All 35 Authentic Bosses, Spells, Fishing Gear & Cop
     }
     CHECK(resolved_spells == 228u);
 
+    // Both Barrier records set BATTLER_ACTION_DAMAGE_HALVED. Compare the same Flare roll with and without it.
+    battle::BattleState baseline{};
+    for (const auto* name : {"ryu", "nina"}) {
+        const auto* hero = catalog.Characters().Find(name);
+        REQUIRE(hero);
+        baseline.combatants.push_back(MakePartyMember(hero->retail_index, static_cast<u8>(hero->retail_index),
+                                                      hero->name, hero->hp, hero->ap, hero->power, hero->defense,
+                                                      hero->agility, hero->intelligence));
+    }
+    for (const auto barrier : {ABILITY_BARRIER, ABILITY_BARRIER_SKILL}) {
+        auto control = baseline;
+        auto protected_party = control;
+        const auto target = battle::TargetSpec::SingleSlot(0u);
+        REQUIRE(spell_runner.Execute(protected_party, 1u, barrier, target).succeeded);
+        CHECK(protected_party.combatants.front().stats.power == control.combatants.front().stats.power);
+        const auto plain = spell_runner.Execute(control, 1u, ABILITY_FLARE, target);
+        const auto guarded = spell_runner.Execute(protected_party, 1u, ABILITY_FLARE, target);
+        REQUIRE(plain.hits.size() == 1u);
+        REQUIRE(guarded.hits.size() == 1u);
+        REQUIRE(plain.hits.front().hp_delta > 1);
+        CHECK(guarded.hits.front().hp_delta == plain.hits.front().hp_delta / 2);
+    }
+
     // 3. FishingSim resolves all 6 rods and 18 lures directly from real disc Accessories.
     minigames::FishingSim fsim{&catalog, RuleLimits::Classic1to1()};
     DeterministicRng rng{};
@@ -1850,7 +1869,7 @@ TEST_CASE("Real-Disc Oracle: All 35 Authentic Bosses, Spells, Fishing Gear & Cop
         g_GameArea.area_id = 176u;
         g_GameArea.last_area_id = 0u;
         g_SaveData.battle_count = 0u;
-        Fairy_InitVillage();
+        FairyInitVillage();
 
         rng.Seed(cseed);
         vsim.InitVillage(0u, rng);
@@ -1880,7 +1899,7 @@ TEST_CASE("Real-Disc Oracle: All 35 Authentic Bosses, Spells, Fishing Gear & Cop
         g_GameArea.area_id = 176u;
         g_GameArea.last_area_id = 175u;
         g_SaveData.battle_count = 30u;
-        Fairy_InitVillage();
+        FairyInitVillage();
 
         rng.Seed(tseed);
         vsim.TickVillage(30u, rng);

@@ -30,6 +30,7 @@ struct LightAoUniforms {
     Vec4 cam_right_fy;
     Vec4 cam_up_near;
     Vec4 cam_fwd_far;
+    Vec4 palette_balance;
 };
 
 namespace {
@@ -39,6 +40,7 @@ struct RcUniforms {
     Vec4 scene_info;
     Vec4 rc_params;
     Vec4 occluder_params;
+    Vec4 palette_balance;
 };
 
 struct Hd2dCompositeUniforms {
@@ -137,10 +139,44 @@ template <typename T> [[nodiscard]] u64 HashSpanPod(u64 seed, Span<const T> valu
     return seed ^ (h + kHashCombineGolden + (seed << kHashCombineShiftL) + (seed >> kHashCombineShiftR));
 }
 
+[[nodiscard]] u64 HashWorldBatches(u64 key, const Scene& scene) noexcept {
+    for (const Batch& b : scene.batches) {
+        if (b.count == 0u || b.layer >= kUiOverlayMinLayer) continue;
+        key = HashPod(key, b.layer);
+        key = HashPod(key, b.image.Packed());
+        key = HashPod(key, b.brightmap.Packed());
+        key = HashPod(key, b.start);
+        key = HashPod(key, b.count);
+        key = HashPod(key, b.blend);
+        key = HashPod(key, b.depth_write);
+        key = HashPod(key, b.use_static_vb);
+        key = HashPod(key, b.indexed_quads);
+        if (b.retained_draw_idx != kInvalidRetainedDraw && b.retained_draw_idx < scene.retained_draws.size()) {
+            const RetainedDrawItem& item = scene.retained_draws[b.retained_draw_idx];
+            key = HashPod(key, item.mesh_handle);
+            key = HashPod(key, item.uv_scale);
+            key = HashPod(key, item.model);
+        } else if (b.use_static_vb && b.start + b.count <= scene.static_vertices.size()) {
+            key = HashSpanPod(key, Span<const Vertex>{scene.static_vertices.data() + b.start, b.count});
+        } else if (b.indexed_quads && b.start + b.count <= scene.quad_vertices.size()) {
+            key = HashSpanPod(key, Span<const Vertex>{scene.quad_vertices.data() + b.start, b.count});
+        } else if (b.start + b.count <= scene.vertices.size()) {
+            key = HashSpanPod(key, Span<const Vertex>{scene.vertices.data() + b.start, b.count});
+        }
+    }
+    return key;
+}
+
+// Only direct presentation requires a draw for a nonempty scene. A cached world can be reused.
+[[nodiscard]] bool SubmitFrame(Device& device, CommandListHandle cmd, bool ok, const Scene* direct_scene = nullptr) {
+    const auto stats = device.Submit(cmd);
+    return ok && stats.pass_count > 0u && (!direct_scene || direct_scene->Empty() || stats.draw_calls > 0u);
+}
+
 [[nodiscard]] bool HasMovingFx(const VisualFxSystem& fx, const WeatherParticlePool& pool,
-                               const aura::AuraPresentationTracker& auras, bool aura_muted) noexcept {
+                               const aura::AuraPresentationTracker& auras, const Hd2dPostConfig& config) noexcept {
     if (pool.ActiveCount() > 0u || fx.ActiveImpactPulseCount() > 0u || fx.HasTimedLocalLights()) return true;
-    if (aura_muted) return false;
+    if (config.reduced_motion || config.flash_reduction) return false;
     // Sampled poses already participate in the cache key. Only legacy rows advance on render time.
     for (usize i = 0u; i < auras.ActiveCount(); ++i) {
         if (auras.Slot(i).sample.instance == 0u) return true;
@@ -218,7 +254,9 @@ bool Renderer::Impl::RenderRadianceCascadesPass(CommandListHandle cmd, UVec2 ext
         Vec4{gw, gh, 1.0f / gw, 1.0f / gh},
         Vec4{sw, sh, 1.0f / sw, 1.0f / sh},
         Vec4{spacing, energy, reach, kRcDecay},
-        Vec4{kRcOpaqueThresh, kRcWallDepthThresh, kRcEmitterThresh, q_tier},
+        Vec4{kRcOpaqueThresh, kRcWallDepthThresh, kRcEmitterThresh,
+             (world_lighting.light_flags & kLightFlagPaletteBlend) != 0u ? 1.0f : 0.0f},
+        Vec4{world_lighting.palette_balance, 0.0f},
     };
     const std::array<StorageTextureBinding, 2> storage_out{{
         StorageTextureBinding{rc_c0, 0u, 0u, true},
@@ -268,7 +306,8 @@ LightAoUniforms Renderer::Impl::BuildLightAoUniforms(UVec2 extent, bool use_rc) 
     const Vec2 sun_cast_2d = ProjectSunShadow(world_lighting.sun_direction, cam_anchor);
     const auto sources = static_cast<u32>(!shadow_draws.empty()) | (static_cast<u32>(legacy_contacts) << 1u);
     const Vec2 clip = ActiveCameraClipRange();
-    const f32 depth_mode = has_world_cam ? (HasSampledSceneDepth() ? 2.0f : 1.0f) : 0.0f;
+    f32 depth_mode = 0.0f;
+    if (has_world_cam) depth_mode = HasSampledSceneDepth() ? 2.0f : 1.0f;
     const Vec4 anchor_xz = cam_anchor.valid ? Vec4{cam_anchor.world_xz, cam_anchor.world_span} : Vec4{0.0f};
     return LightAoUniforms{
         Vec4{sw, sh, 1.0f / sw, 1.0f / sh},
@@ -292,6 +331,7 @@ LightAoUniforms Renderer::Impl::BuildLightAoUniforms(UVec2 extent, bool use_rc) 
         Vec4{active_world_cam.right, active_world_cam.focal_y},
         Vec4{active_world_cam.up, clip.x},
         Vec4{active_world_cam.forward, clip.y},
+        Vec4{world_lighting.palette_balance, 0.0f},
     };
 }
 
@@ -342,32 +382,56 @@ namespace {
     return bg_u;
 }
 
-[[nodiscard]] bool DrawAuraSeedActorPass(Device& device, CommandListHandle cmd, PipelineHandle actor_pso,
-                                         TextureHandle receiver_tex, SamplerHandle nearest,
-                                         SamplerHandle nearest_repeat, const aura::AuraPresentationTracker& tracker,
-                                         const auto& draws, UVec2 rt_extent, UVec2 logical_ext,
-                                         ScissorRect full_scissor, const auto& issue_draw) noexcept {
+struct AuraSeedPass {
+    Device& device;
+    CommandListHandle cmd;
+    TextureHandle receiver;
+    SamplerHandle nearest;
+    SamplerHandle nearest_repeat;
+    UVec2 rt_extent;
+    UVec2 logical_ext;
+    aura::AuraSeedBgUniforms background;
+
+    [[nodiscard]] ScissorRect FullScissor() const noexcept { return {0, 0, logical_ext.x, logical_ext.y}; }
+
+    [[nodiscard]] bool DrawBackground(PipelineHandle pipeline) const {
+        const auto& size = background.logical_size_inv;
+        device.CmdSetViewport(cmd, Viewport{0.0f, 0.0f, size.x, size.y, 0.0f, 1.0f});
+        if (!device.CmdSetScissor(cmd, FullScissor())) return false;
+        device.CmdBindPipeline(cmd, pipeline);
+        if (!device.CmdBindFragmentSampler(cmd, receiver, nearest, 0u) ||
+            !device.CmdPushFragmentUniform(cmd, 0u, std::as_bytes(std::span{&background, 1u}))) {
+            return false;
+        }
+        device.CmdDraw(cmd, static_cast<u32>(core::kFullscreenTriangleVertexCount));
+        return true;
+    }
+
+    [[nodiscard]] bool BindActor(const Batch& batch, u32 row, f32 support_norm) const noexcept {
+        const auto& size = background.logical_size_inv;
+        const aura::AuraSeedActorUniforms actor_u{
+            Vec4{support_norm * size.y, static_cast<f32>(row + 1u), size.z, size.w},
+        };
+        const ScissorRect sc =
+            batch.has_scissor ? ScaleScissorToLogical(batch.scissor, rt_extent, logical_ext) : FullScissor();
+        const SamplerHandle sampler = batch.use_repeat_sampler ? nearest_repeat : nearest;
+        return device.CmdSetScissor(cmd, sc) && device.CmdBindFragmentSampler(cmd, batch.image, sampler, 0u) &&
+               device.CmdPushFragmentUniform(cmd, 0u, std::as_bytes(std::span{&actor_u, 1u}));
+    }
+};
+
+[[nodiscard]] bool DrawAuraSeedActorPass(const AuraSeedPass& pass, PipelineHandle pipeline,
+                                         const aura::AuraPresentationTracker& tracker, const auto& draws,
+                                         const auto& issue_draw) noexcept {
     if (draws.empty()) return true;
-    const f32 lw = static_cast<f32>(std::max(1u, logical_ext.x));
-    const f32 lh = static_cast<f32>(std::max(1u, logical_ext.y));
-    device.CmdBindPipeline(cmd, actor_pso);
-    if (!device.CmdBindFragmentSampler(cmd, receiver_tex, nearest, 1u)) return false;
+    pass.device.CmdBindPipeline(pass.cmd, pipeline);
+    if (!pass.device.CmdBindFragmentSampler(pass.cmd, pass.receiver, pass.nearest, 1u)) return false;
     BufferHandle bound_ib{};
     for (const auto& draw : draws) {
         if (draw.row >= tracker.ActiveCount() || !draw.batch.image) continue;
         const auto& slot = tracker.Slot(draw.row);
         const f32 support_norm = draw.support_y_norm > 0.0f ? draw.support_y_norm : slot.support_y_norm;
-        const aura::AuraSeedActorUniforms actor_u{
-            Vec4{support_norm * lh, static_cast<f32>(draw.row + 1u), 1.0f / lw, 1.0f / lh},
-        };
-        const ScissorRect sc =
-            draw.batch.has_scissor ? ScaleScissorToLogical(draw.batch.scissor, rt_extent, logical_ext) : full_scissor;
-        const SamplerHandle img_samp = draw.batch.use_repeat_sampler ? nearest_repeat : nearest;
-        if (!device.CmdSetScissor(cmd, sc) || !device.CmdBindFragmentSampler(cmd, draw.batch.image, img_samp, 0u) ||
-            !device.CmdPushFragmentUniform(cmd, 0u, std::as_bytes(std::span{&actor_u, 1u})) ||
-            !issue_draw(draw.batch, bound_ib)) {
-            return false;
-        }
+        if (!pass.BindActor(draw.batch, draw.row, support_norm) || !issue_draw(draw.batch, bound_ib)) return false;
     }
     return true;
 }
@@ -377,10 +441,16 @@ namespace {
 bool Renderer::Impl::RenderAuraSeedPass(CommandListHandle cmd, TextureHandle target, UVec2 rt_extent,
                                         UVec2 logical_ext) {
     if (!device.Valid(target) || !device.Valid(aura_seed_bg_pso) || !device.Valid(aura_seed_actor_pso)) return false;
-    const f32 lw = static_cast<f32>(std::max(1u, logical_ext.x));
-    const f32 lh = static_cast<f32>(std::max(1u, logical_ext.y));
-    const aura::AuraSeedBgUniforms bg_u =
-        BuildAuraSeedBgUniforms(aura_tracker, logical_ext, ActiveCameraClipRange(), has_world_cam);
+    const AuraSeedPass seed{
+        .device = device,
+        .cmd = cmd,
+        .receiver = scene_receiver ? scene_receiver : black_tex,
+        .nearest = nearest,
+        .nearest_repeat = nearest_repeat,
+        .rt_extent = rt_extent,
+        .logical_ext = logical_ext,
+        .background = BuildAuraSeedBgUniforms(aura_tracker, logical_ext, ActiveCameraClipRange(), has_world_cam),
+    };
 
     const std::array<ColorAttachmentDesc, 1> attach{{
         ColorAttachmentDesc{target, LoadOp::Clear, StoreOp::Store, Vec4{0.0f}, true},
@@ -389,22 +459,10 @@ bool Renderer::Impl::RenderAuraSeedPass(CommandListHandle cmd, TextureHandle tar
     pass.debug_name = "aura_seed";
     pass.color_attachments = attach;
     device.CmdBeginPass(cmd, pass);
-    device.CmdSetViewport(cmd, Viewport{0.0f, 0.0f, lw, lh, 0.0f, 1.0f});
-    const ScissorRect full_scissor{0, 0, logical_ext.x, logical_ext.y};
-    const TextureHandle receiver_tex = scene_receiver ? scene_receiver : black_tex;
-    bool ok = device.CmdSetScissor(cmd, full_scissor);
-    if (ok) {
-        device.CmdBindPipeline(cmd, aura_seed_bg_pso);
-        ok = device.CmdBindFragmentSampler(cmd, receiver_tex, nearest, 0u) &&
-             device.CmdPushFragmentUniform(cmd, 0u, std::as_bytes(std::span{&bg_u, 1u}));
-        if (ok) device.CmdDraw(cmd, static_cast<u32>(core::kFullscreenTriangleVertexCount));
-    }
-    if (ok) {
-        ok =
-            DrawAuraSeedActorPass(device, cmd, aura_seed_actor_pso, receiver_tex, nearest, nearest_repeat, aura_tracker,
-                                  aura_seed_draws, rt_extent, logical_ext, full_scissor,
-                                  [this, cmd](const Batch& b, BufferHandle& ib) { return IssueBatchDraw(cmd, b, ib); });
-    }
+    const bool ok =
+        seed.DrawBackground(aura_seed_bg_pso) &&
+        DrawAuraSeedActorPass(seed, aura_seed_actor_pso, aura_tracker, aura_seed_draws,
+                              [this, cmd](const Batch& b, BufferHandle& ib) { return IssueBatchDraw(cmd, b, ib); });
     device.CmdEndPass(cmd);
     return ok;
 }
@@ -448,9 +506,13 @@ bool Renderer::Impl::RenderAuraResolvePass(CommandListHandle cmd, TextureHandle 
     const f32 lh = static_cast<f32>(std::max(1u, logical_ext.y));
     aura::AuraResolveUniforms res_u{};
     res_u.lighting_budget = gfx::DefaultLightingBudget();
-    res_u.lighting_budget.spell_accent_cap = active_is_battle ? 0.14f : 0.12f;
-    res_u.lighting_budget.battle_additive_limit = 0.10f;
-    res_u.lighting_budget.world_additive_limit = 0.12f;
+    constexpr f32 kBattleAccentCap = 0.14f;
+    constexpr f32 kWorldAccentCap = 0.12f;
+    constexpr f32 kBattleAdditiveLimit = 0.10f;
+    constexpr f32 kWorldAdditiveLimit = 0.12f;
+    res_u.lighting_budget.spell_accent_cap = active_is_battle ? kBattleAccentCap : kWorldAccentCap;
+    res_u.lighting_budget.battle_additive_limit = kBattleAdditiveLimit;
+    res_u.lighting_budget.world_additive_limit = kWorldAdditiveLimit;
     const bool muted = post_config.reduced_motion || post_config.flash_reduction;
     res_u.aura_style.effect_level = EffectIntensityScale(post_config.status_aura_fx);
     res_u.aura_style.anim_time = aura_tracker.ClockSec();
@@ -608,10 +670,14 @@ bool Renderer::Impl::RenderCompositePass(CommandListHandle cmd, TextureHandle ta
         post_config.tonemap.exposure_ev + (continuity_active ? continuity_snapshot.exposure_ev : 0.0f);
     const f32 grade_strength = continuity_active ? std::clamp(continuity_snapshot.grade_strength, 0.0f, 1.0f) : 1.0f;
     Vec4 fade_flash{0.0f, 0.0f, 0.0f, 0.0f};
+    constexpr f32 kMinVisibleImpact = 0.001f;
+    constexpr f32 kImpactFlashScale = 0.20f;
+    constexpr f32 kMaxImpactOpacity = 0.15f;
     ImpactPulse peak_pulse{};
-    if (visual_fx.QueryPeakImpactPulse(peak_pulse) && peak_pulse.current_intensity > 0.001f) {
+    if (visual_fx.QueryPeakImpactPulse(peak_pulse) && peak_pulse.current_intensity > kMinVisibleImpact) {
         const Vec3 pulse_srgb = UnpackRgb24(peak_pulse.color_rgb);
-        fade_flash = Vec4{pulse_srgb, std::clamp(peak_pulse.current_intensity * 0.20f, 0.0f, 0.15f)};
+        fade_flash =
+            Vec4{pulse_srgb, std::clamp(peak_pulse.current_intensity * kImpactFlashScale, 0.0f, kMaxImpactOpacity)};
     }
     const Hd2dCompositeUniforms comp_u{
         Vec4{std::exp2(total_exposure_ev), post_config.tonemap.contrast, post_config.tonemap.saturation,
@@ -623,7 +689,7 @@ bool Renderer::Impl::RenderCompositePass(CommandListHandle cmd, TextureHandle ta
         Vec4{post_config.hdr_peak_nits, post_config.hdr_paper_white_nits, plan.cas_sharpness,
              active_is_battle ? 0.0f : plan.dof_max_blur_px},
         Vec4{plan.dof_focus_y, plan.dof_band_half, plan.dof_falloff, grade_strength},
-        Vec4{std::exp2(post_config.bloom.threshold_ev), 0.0f, 0.0f, 0.0f},
+        Vec4{std::exp2(post_config.bloom.threshold_ev), post_config.fxaa ? 1.0f : 0.0f, 0.0f, 0.0f},
     };
     const TextureHandle receiver_tex = scene_receiver ? scene_receiver : black_tex;
     const bool bind_aura = aura_resolved && device.Valid(composite_aura_pso);
@@ -726,6 +792,7 @@ u64 Renderer::Impl::ComputeWorldSceneCacheKey(UVec2 rt_extent, Vec4 clear, bool 
     const usize light_count = std::min<usize>(world_lighting.local_light_count, world_lighting.local_lights.size());
     for (usize i = 0u; i < light_count; ++i) {
         const UnifiedLocalLight& l = world_lighting.local_lights[i];
+        key = HashPod(key, l.world_pos_rad);
         key = HashPod(key, l.screen_pos);
         key = HashPod(key, l.screen_radius);
         key = HashPod(key, l.linear_color);
@@ -734,6 +801,11 @@ u64 Renderer::Impl::ComputeWorldSceneCacheKey(UVec2 rt_extent, Vec4 clear, bool 
     }
     key = HashPod(key, world_lighting.weather.wetness);
     key = HashPod(key, world_lighting.weather.fog_density);
+    // Foot and light smoothing can advance while the source cells are unchanged.
+    for (const auto& draw : shadow_draws) {
+        key = HashPod(key, draw.projection);
+        key = HashPod(key, draw.opacity);
+    }
     for (const ShadowCasterDesc& c : visual_fx.ShadowCasters()) {
         key = HashPod(key, c.active);
         if (!c.active) continue;
@@ -742,30 +814,7 @@ u64 Renderer::Impl::ComputeWorldSceneCacheKey(UVec2 rt_extent, Vec4 clear, bool 
         key = HashPod(key, c.height);
         key = HashPod(key, c.opacity);
     }
-    for (const Batch& b : scene.batches) {
-        if (b.count == 0u || b.layer >= kUiOverlayMinLayer) continue;
-        key = HashPod(key, b.layer);
-        key = HashPod(key, b.image.Packed());
-        key = HashPod(key, b.brightmap.Packed());
-        key = HashPod(key, b.start);
-        key = HashPod(key, b.count);
-        key = HashPod(key, b.blend);
-        key = HashPod(key, b.use_static_vb);
-        key = HashPod(key, b.indexed_quads);
-        if (b.retained_draw_idx != kInvalidRetainedDraw && b.retained_draw_idx < scene.retained_draws.size()) {
-            const RetainedDrawItem& item = scene.retained_draws[b.retained_draw_idx];
-            key = HashPod(key, item.mesh_handle);
-            key = HashPod(key, item.uv_scale);
-            key = HashPod(key, item.model);
-        } else if (b.use_static_vb && b.start + b.count <= scene.static_vertices.size()) {
-            key = HashSpanPod(key, Span<const Vertex>{scene.static_vertices.data() + b.start, b.count});
-        } else if (b.indexed_quads && b.start + b.count <= scene.quad_vertices.size()) {
-            key = HashSpanPod(key, Span<const Vertex>{scene.quad_vertices.data() + b.start, b.count});
-        } else if (b.start + b.count <= scene.vertices.size()) {
-            key = HashSpanPod(key, Span<const Vertex>{scene.vertices.data() + b.start, b.count});
-        }
-    }
-    return key;
+    return HashWorldBatches(key, scene);
 }
 
 bool Renderer::Impl::RenderHdrCached(CommandListHandle cmd, TextureHandle target, UVec2 extent,
@@ -777,8 +826,7 @@ bool Renderer::Impl::RenderHdrCached(CommandListHandle cmd, TextureHandle target
         (void)device.Submit(cmd);
         return false;
     }
-    const bool aura_muted = post_config.reduced_motion || post_config.flash_reduction;
-    const bool moving_fx = HasMovingFx(visual_fx, weather_particles, aura_tracker, aura_muted);
+    const bool moving_fx = HasMovingFx(visual_fx, weather_particles, aura_tracker, post_config);
     const u64 cache_key = moving_fx ? 0u : ComputeWorldSceneCacheKey(rt_extent, clear, true, use_bloom);
     const bool can_reuse = !moving_fx && scene_color_cache_valid && scene_color_cache_hdr &&
                            scene_color_cache_bloom == use_bloom && scene_color_cache_key == cache_key;
@@ -795,16 +843,11 @@ bool Renderer::Impl::RenderHdrCached(CommandListHandle cmd, TextureHandle target
     }
     if (ok) ok = RenderPresentScalePass(cmd, target, plan);
     if (ok) ok = RenderUiOverlayPass(cmd, target, extent, plan.present_rect, clear);
-    const auto stats = device.Submit(cmd);
-    return ok && stats.pass_count > 0u;
+    return SubmitFrame(device, cmd, ok);
 }
 
 bool Renderer::Impl::Render(CommandListHandle cmd, TextureHandle target, UVec2 extent, const ViewportPlan& plan,
                             Vec4 clear) {
-    if (scene.last_camera_delta_norm.x != 0.0f || scene.last_camera_delta_norm.y != 0.0f) {
-        weather_particles.ApplyCameraParallax(scene.last_camera_delta_norm.x, scene.last_camera_delta_norm.y);
-        scene.last_camera_delta_norm = Vec2{0.0f};
-    }
     const bool single_present_image = (scene.batches.size() == 1u && scene.batches.front().present_image);
     const UVec2 rt_extent = plan.uses_offscreen_target ? plan.render_extent : extent;
     const bool run_hdr = hd_post_active && !scene.Empty() && !single_present_image && EnsureHdrTargets(rt_extent);
@@ -819,8 +862,7 @@ bool Renderer::Impl::Render(CommandListHandle cmd, TextureHandle target, UVec2 e
             return false;
         }
         const bool ok = RenderLdrScenePass(cmd, target, extent, plan.present_rect, clear);
-        const auto stats = device.Submit(cmd);
-        return ok && stats.pass_count > 0u && (scene.Empty() || stats.draw_calls > 0u);
+        return SubmitFrame(device, cmd, ok, &scene);
     }
 
     if (!EnsureSceneColor(rt_extent) || !EnsureDepth(rt_extent)) {
@@ -832,8 +874,7 @@ bool Renderer::Impl::Render(CommandListHandle cmd, TextureHandle target, UVec2 e
     bool ok = RenderLdrScenePass(cmd, scene_color, rt_extent, rt_rect, clear);
     InvalidateSceneColorCache();
     if (ok) ok = RenderPresentScalePass(cmd, target, plan);
-    const auto stats = device.Submit(cmd);
-    return ok && stats.pass_count > 0u;
+    return SubmitFrame(device, cmd, ok);
 }
 
 } // namespace client

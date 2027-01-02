@@ -58,7 +58,4 @@ inline constexpr f32 kDefaultPivot = 0.5f;
     return std::nullopt;
 }
 
-[[nodiscard]] Expected<DecodedTextureAsset, SemanticError> DecodeTextureBytes(ByteSpan bytes, StrView path,
-                                                                              StrView pack_id, StrView extension);
-
 } // namespace core::detail

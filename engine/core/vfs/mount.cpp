@@ -1,4 +1,5 @@
 #include <engine/core/vfs/mount.hpp>
+#include <engine/core/vfs/source.hpp>
 
 #include "walk.hpp"
 
@@ -10,6 +11,10 @@
 #include <vector>
 
 namespace io {
+
+core::Expected<void, VfsError> Mount::WithFile(core::StrView path, FileVisitor visit) const {
+    return Open(path).and_then([visit](const auto& file) { return visit(*file); });
+}
 
 core::Expected<std::vector<core::Str>, VfsError> Mount::ListFiles(core::StrView directory) const {
     std::vector<core::Str> files;

@@ -86,7 +86,7 @@ core::Expected<UdpSocket, UdpError> OpenUdpSocket(UdpAddress bind_address) {
     }
 
     u_long non_blocking = 1u;
-    if (::ioctlsocket(sock, FIONBIO, &non_blocking) != 0) {
+    if (::ioctlsocket(sock, static_cast<long>(FIONBIO), &non_blocking) != 0) {
         ::closesocket(sock);
         ReleaseWinsock();
         return std::unexpected(UdpError::BindFailed);

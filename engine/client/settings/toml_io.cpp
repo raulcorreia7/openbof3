@@ -310,15 +310,59 @@ bool ParseSettingsToml(StrView toml_text, ClientSettings& out, Str* out_error) {
     return ParseSettingsToml(toml_text, DefaultSettingsRegistry(), out, out_error);
 }
 
-bool ParseSettingsToml(StrView toml_text, const ISettingsRegistry& registry, ClientSettings& out, Str* out_error) {
+bool ParseSettingsToml(StrView toml_text, const ISettingsRegistry& registry, ClientSettings& out, Str* out_error,
+                       bool* has_video_tuning) {
     const auto parsed = core::toml::ParseText(toml_text);
     if (!parsed) return internal::SetError(out_error, parsed.error());
     if (!ValidateSchemaVersion(*parsed, out_error)) return false;
 
     ClientSettings candidate = out;
     if (!ApplyTable(*parsed, StrView{}, registry, candidate, out_error)) return false;
+    if (has_video_tuning) {
+        const auto* video = parsed->GetTable("video");
+        // Overlay toggles layer onto the automatic hardware preset, even after the first settings save.
+        *has_video_tuning = video && std::ranges::any_of(video->entries, [](const auto& entry) {
+                                const auto& key = entry.first;
+                                return key != "precise_geometry" && key != "post_aa_mode" && key != "reduced_motion" &&
+                                       key != "camera_lock";
+                            });
+    }
     out = std::move(candidate);
     return true;
+}
+
+core::Expected<Str, Str> UpdateSettingsToml(StrView text, const ClientSettings& before, const ClientSettings& after) {
+    auto root = ct::ParseText(text);
+    if (!root) return std::unexpected(root.error());
+    ClientSettings existing;
+    Str error;
+    if (!ValidateSchemaVersion(*root, &error) || !ApplyTable(*root, {}, DefaultSettingsRegistry(), existing, &error))
+        return std::unexpected(error);
+    if (root->entries.empty()) root->Set("schema_version", ct::Value{static_cast<i64>(kSettingsSchemaVersion)});
+    // Write only user changes. CLI overrides and presets are already present in the opening snapshot.
+    for (const auto& spec : BuiltinSettingSpecs()) {
+        bool changed = false;
+        switch (spec.kind) {
+        case SettingKind::Bool:
+            changed = ReadSettingBool(spec, before) != ReadSettingBool(spec, after);
+            break;
+        case SettingKind::Choice:
+        case SettingKind::IntRange:
+            changed = ReadSettingInt(spec, before) != ReadSettingInt(spec, after);
+            break;
+        case SettingKind::FloatRange:
+            changed = ReadSettingFloat(spec, before) != ReadSettingFloat(spec, after);
+            break;
+        case SettingKind::String:
+        case SettingKind::StringList:
+            continue;
+        }
+        if (!changed) continue;
+        const auto* section = root->find(SettingConfigSection(spec));
+        if (section && !section->IsTable()) return std::unexpected(Str{"invalid settings section"});
+        WriteSpecToToml(*root, spec, after);
+    }
+    return ct::Serialize(*root);
 }
 
 Str SerializeSettingsToml(const ClientSettings& settings) {

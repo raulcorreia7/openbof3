@@ -10,6 +10,38 @@ releases use SemVer prerelease tags and sections here.
 
 ## [Unreleased]
 
+### Added
+
+- Inspect mounted fields, the mine opening and seeded battles with the optional
+  [direct game module](docs/architecture/modern-4plane-and-pbr.md). The campaign remains the default.
+- Run [paused browser previews](docs/architecture/client.md#browser-preview-sessions) from a
+  local data track, inspect applied display settings and opt into live input.
+- Supply [authored KTX2 mip chains](docs/architecture/modding-and-assets.md) with raw or
+  Zstandard-compressed levels, channel swizzles and two-channel normal maps.
+
+### Changed
+
+- Project verified dialogue, choices, HUD and menu elements using the original palette and
+  layout in RmlUi. Unsupported art, grids and overlapping elements retain native drawing.
+- Load the disc catalog through bounded range reads. Reuse unchanged terrain geometry,
+  sprite data and overlay textures across frames.
+
+### Fixed
+
+- Anchor spell lighting to visible surfaces and keep field lights attached to their fixtures.
+  Correct the viewing direction on vertical surfaces.
+- Reject incompatible native snapshots before restoring a running game. Keep profile memory
+  cards separate from transient session state.
+- Preserve the scripted opening's damage and progression flags when an oversized hit passes
+  through the native damage limit.
+- High refresh rate playback interpolates field motion and honors high FPS limits with VSync off.
+- Character shadows stay grounded on slopes without a second shadow from the sprite plane.
+- Settings use the original frame textures and show live values. Open them with F10 on the default keyboard layout.
+- The `--diorama` flag adds detail to the current look even on a fresh profile. Use `--preset diorama`
+  for the full preset.
+- Crystal facets retain their palette hues under additive lighting. Water ripples use the selected
+  strength once, including after a warp.
+
 ## [1.4.1] - 2026-12-31
 
 ### Added

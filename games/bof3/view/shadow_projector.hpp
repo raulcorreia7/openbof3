@@ -97,8 +97,8 @@ public:
     [[nodiscard]] ProjectedShadowFrame Project(const ProjectedSceneFrame& scene, sim_world::GamePhase phase,
                                                const EnhancementPolicy& policy) const;
 
-    [[nodiscard]] bool SubmitToRender(const sdk::HostServiceTable& services,
-                                      const ProjectedShadowFrame& frame) const noexcept;
+    [[nodiscard]] static bool SubmitToRender(const sdk::HostServiceTable& services,
+                                             const ProjectedShadowFrame& frame) noexcept;
 
 private:
     std::vector<PaintedOvalSuppressionRule> m_oval_rules{};

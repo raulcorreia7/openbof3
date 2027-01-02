@@ -14,6 +14,10 @@
 
 namespace client {
 
+namespace internal {
+struct WorldCameraBasis;
+}
+
 using core::f32;
 using core::f64;
 using core::i32;
@@ -149,8 +153,9 @@ struct ParticleEmitParams {
     f32 gravity = 0.0f;               // normalized viewport-Y accel/sec^2 (+down, -up)
     f32 drag = 0.0f;                  // exponential velocity damping (1/sec)
     bool velocity_aligned = false;    // rotates/stretches quad along (vx, vy)
-    bool world_anchored = false;      // shifts opposite camera pan
+    bool world_anchored = false;      // fixed in the scene between simulation steps
     bool animated_lifetime = false;   // encodes normalized age in fractional vertex kind
+    bool sampled_cue = false;
 };
 
 struct WeatherParticleVertex {
@@ -228,51 +233,54 @@ public:
     [[nodiscard]] bool HasActiveLights() const noexcept;
 
     usize Emit(const ParticleEmitParams& params) noexcept;
+    usize EmitCue(const ParticleEmitParams& params, f32 view_z) noexcept;
+    void UpdateCamera(const internal::WorldCameraBasis* previous, const internal::WorldCameraBasis* current,
+                      bool pan_applied) noexcept;
 
     void Step(f32 dt_sec, WeatherPreset preset, f32 intensity = 1.0f, f32 cam_dx_norm = 0.0f,
               f32 cam_dy_norm = 0.0f) noexcept;
     void Step(f32 dt_sec, const WeatherConfig& config, f32 cam_dx_norm = 0.0f, f32 cam_dy_norm = 0.0f) noexcept;
     void ApplyCameraDelta(f32 dx_logical_px, f32 dy_logical_px, f32 view_w, f32 view_h) noexcept;
     void ApplyCameraParallax(f32 cam_dx_norm, f32 cam_dy_norm) noexcept;
+    void ApplyWeatherMotion(const internal::WorldCameraBasis& camera, Vec3 motion) noexcept;
     void EvictWorldAnchored() noexcept;
+    void EvictSampledCues() noexcept;
 
     [[nodiscard]] usize FillParticleVertices(MutSpan<WeatherParticleVertex> out, f32 view_w, f32 view_h) const noexcept;
 
+    // Physical viewport pixels include the widescreen margins. Logical coordinates exclude them.
+    [[nodiscard]] usize FillParticleLights(MutSpan<ParticleLight> out, Vec2 viewport_px) noexcept;
     [[nodiscard]] usize FillParticleLights(MutSpan<ParticleLight> out, f32 logical_view_w = 0.0f) noexcept;
 
 private:
-    struct ParticleInit {
-        ParticleKind kind = ParticleKind::Ember;
-        ParticleLayer layer = ParticleLayer::Effect;
-        f32 px = 0.0f;
-        f32 py = 0.0f;
-        f32 vx = 0.0f;
-        f32 vy = 0.0f;
-        f32 sx = 1.0f;
-        f32 sy = 1.0f;
-        f32 life_sec = 1.0f;
-        Vec3 start_rgb{1.0f, 1.0f, 1.0f};
-        Vec3 end_rgb{-1.0f, -1.0f, -1.0f};
-        f32 alpha = 1.0f;
-        f32 emissive = 0.0f;
-        f32 gravity = 0.0f;
-        f32 drag = 0.0f;
-        u8 flags = 0u;
-    };
+    struct ParticleInit;
+    struct Projection;
+
+    void ResetCameraProjections(bool first_view) noexcept;
+    usize EmitParticles(const ParticleEmitParams& params, u8 flags, f32 view_z) noexcept;
+    [[nodiscard]] f32 ParallaxScale(usize i) const noexcept;
+    void WrapAmbient(usize i) noexcept;
+    void ResetProjection(usize i, f32 view_z) noexcept;
+    void Reproject(usize i, const internal::WorldCameraBasis& previous, const internal::WorldCameraBasis& current,
+                   Vec3 target_delta, Vec2 yaw = {1.0f, 0.0f}) noexcept;
 
     [[nodiscard]] bool EnsureCapacity(usize needed) noexcept;
     [[nodiscard]] f32 NextFloat01() noexcept;
     [[nodiscard]] f32 NextRange(f32 lo, f32 hi) noexcept;
     void PushParticle(const ParticleInit& init) noexcept;
     void RemoveAt(usize idx) noexcept;
+    void EvictFlagged(u8 mask) noexcept;
     void SpawnAmbient(const WeatherConfig& cfg) noexcept;
     void StepSpawner(const WeatherConfig& cfg, f32 dt) noexcept;
-    [[nodiscard]] bool StepOne(usize idx, f32 dt, f32 cam_dx_norm, f32 cam_dy_norm) noexcept;
+    void AdvanceMotion(usize idx, ParticleKind kind, f32 dt) noexcept;
+    [[nodiscard]] bool StepOne(usize idx, f32 dt) noexcept;
     [[nodiscard]] f32 EffectiveAlpha(usize idx) const noexcept;
     [[nodiscard]] Vec3 SampleColor(usize idx) const noexcept;
     void EmitLayer(u8 layer, MutSpan<WeatherParticleVertex> out, usize& written, f32 view_w, f32 view_h) const noexcept;
     [[nodiscard]] usize CollectLightCandidates() noexcept;
 
+    std::vector<Projection> m_projection; // Defer construction until the nested projection type is complete.
+    f32 m_camera_distance = 0.0f;
     std::vector<f32> m_pos_x{};
     std::vector<f32> m_pos_y{};
     std::vector<f32> m_vel_x{};
@@ -306,6 +314,41 @@ private:
     f32 m_gust_clock = 0.0f;
     u32 m_next_light_id = kInitialParticleLightId;
     bool m_vanilla_disabled = false;
+};
+
+struct WeatherParticlePool::ParticleInit {
+    ParticleKind kind = ParticleKind::Ember;
+    ParticleLayer layer = ParticleLayer::Effect;
+    f32 px = 0.0f;
+    f32 py = 0.0f;
+    f32 vx = 0.0f;
+    f32 vy = 0.0f;
+    f32 sx = 1.0f;
+    f32 sy = 1.0f;
+    f32 life_sec = 1.0f;
+    Vec3 start_rgb{1.0f, 1.0f, 1.0f};
+    Vec3 end_rgb{-1.0f, -1.0f, -1.0f};
+    f32 alpha = 1.0f;
+    f32 emissive = 0.0f;
+    f32 gravity = 0.0f;
+    f32 drag = 0.0f;
+    u8 flags = 0u;
+    f32 view_z = 0.0f;
+
+    [[nodiscard]] bool HasColorShift() const noexcept {
+        return end_rgb.x >= 0.0f && end_rgb.y >= 0.0f && end_rgb.z >= 0.0f;
+    }
+};
+
+struct WeatherParticlePool::Projection {
+    Vec3 offset{}; // World axes relative to the camera target, including while clipped.
+    f32 view_z = 0.0f;
+    f32 initial_span = 0.0f;
+    f32 magnification = 1.0f;
+    bool valid = false;
+    bool clipped = false;
+
+    void Anchor(const internal::WorldCameraBasis& camera, Vec2 position) noexcept;
 };
 
 struct WindWispParams {

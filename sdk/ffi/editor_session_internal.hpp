@@ -1,5 +1,9 @@
 #pragma once
 
+#if defined(ENGINE_EDITOR_NATIVE_RENDERER)
+  #include <engine/client/render/renderer.hpp>
+#endif
+
 #include <engine/core/cook/asset_pipeline.hpp>
 #include <engine/core/jobs/jobs.hpp>
 #include <engine/core/random/rng.hpp>
@@ -62,6 +66,9 @@ struct StandaloneOwnership {
     std::unique_ptr<core::RNGHub> rng;
     std::unique_ptr<sim::SimRuntime> runtime;
     std::unique_ptr<sim::GameHost> host;
+#if defined(ENGINE_EDITOR_NATIVE_RENDERER)
+    std::unique_ptr<client::Renderer> renderer;
+#endif
 };
 
 } // namespace editor_ffi
@@ -78,6 +85,7 @@ struct engine_editor_session {
     engine_editor_play_state_t play_state = ENGINE_EDITOR_PLAY_STOPPED;
     core::f64 fixed_dt = editor_ffi::kDefaultFixedDt;
     core::u64 current_tick = 0u;
+    core::u32 input_mask = 0u;
     const EngineModuleReflectApi* reflect_api = nullptr;
     void* reflect_user_data = nullptr;
 
@@ -225,6 +233,8 @@ void UninstallVfsBridge(engine_editor_session_t& session) noexcept;
 [[nodiscard]] engine_editor_status_t SetupStandaloneRuntime(engine_editor_session_t& session,
                                                             const engine_editor_config_t& cfg);
 void ApplyCameraOverride(engine_editor_session_t& session) noexcept;
+void ResetStandaloneInput(engine_editor_session_t& session) noexcept;
+[[nodiscard]] engine_editor_status_t SelectEditorRenderer(engine_editor_session_t& session, StrView name, Str& reply);
 [[nodiscard]] engine_editor_status_t StepSessionTicks(engine_editor_session_t& session, u32 tick_count);
 [[nodiscard]] engine_editor_status_t RewindSessionToTick(engine_editor_session_t& session, u64 target_tick,
                                                          u64* out_restored_tick);

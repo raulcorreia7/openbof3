@@ -163,6 +163,7 @@ struct VideoSettings {
     i32 hdr_paper_white_nits = kDefaultHdrPaperWhiteNits;
     i32 tonemap_mode = static_cast<i32>(TonemapMode::None);
     i32 post_aa_mode = static_cast<i32>(PostAaMode::Cmaa2);
+    [[nodiscard]] bool FxaaEnabled() const noexcept { return post_aa_mode == static_cast<i32>(PostAaMode::Fxaa); }
     i32 display_effect = 0;
     i32 cas_sharpness = 0;
     i32 radiance_cascades = 0;
@@ -209,6 +210,7 @@ struct VideoSettings {
     i32 frame_limit = kFrameLimitFollowVsync;
     bool decoupled_render = true;
     bool precise_geometry = true;
+    bool camera_lock = true;
     i32 motion_interpolation = static_cast<i32>(MotionInterpolationMode::Smooth);
 
     [[nodiscard]] constexpr bool operator==(const VideoSettings&) const noexcept = default;
@@ -348,7 +350,12 @@ inline constexpr i32 kDefaultUiAxisScale = 100;
 inline constexpr i32 kMaxHudCorner = 3;
 inline constexpr i32 kMaxUiFont = 3;
 
+enum class MenuBackend : i32 { Auto, Classic, Modern };
+
 struct UiSettings {
+    i32 menu_backend = static_cast<i32>(MenuBackend::Auto);
+    bool high_contrast = false;
+    bool safe_clamp_16x9 = false;
     bool flash_reduction = false;
     i32 metrics_hud_mode = kMetricsHudOff;
     i32 hud_opacity = kDefaultHudOpacity;

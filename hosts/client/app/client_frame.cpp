@@ -5,6 +5,7 @@
 #include <engine/sim/dev_command_registry.hpp>
 
 #include "client.hpp"
+#include "client_replay.hpp"
 
 #include <algorithm>
 #include <array>
@@ -86,10 +87,10 @@ void PrepareFrameInput(Command& cmd, Media& media) {
 }
 
 // Single host-owned fast-forward speed gate; always locked to 1x during multiplayer sessions.
-[[nodiscard]] u32 ResolveFastForwardMultiplier(const Options& options, bool paused, bool playing_movie, bool fast_held,
+[[nodiscard]] u32 ResolveFastForwardMultiplier(u32 speed, bool paused, bool playing_movie, bool fast_held,
                                                bool multiplayer_active) noexcept {
-    if (options.vanilla || paused || playing_movie || multiplayer_active || !fast_held) return 1u;
-    return std::max(1u, options.fast_forward);
+    if (paused || playing_movie || multiplayer_active || !fast_held) return 1u;
+    return std::max(1u, speed);
 }
 
 [[nodiscard]] bool DevCommandWantsJson(StrView rest) noexcept {
@@ -100,7 +101,7 @@ void PrepareFrameInput(Command& cmd, Media& media) {
 }
 
 [[nodiscard]] sim::DevCommandResult MakeRewindDevResult(usize applied, usize remaining) {
-    core::json::Writer w{96u};
+    core::json::Writer w{};
     w.BeginObject()
         .Key("steps")
         .value(static_cast<u64>(applied))
@@ -115,7 +116,7 @@ void PrepareFrameInput(Command& cmd, Media& media) {
 [[nodiscard]] sim::DevCommandResult MakeReloadShadersDevResult(bool ok, usize count, StrView err_view) {
     const Str err = ok ? Str{"none"} : Str{err_view};
     const Str msg = Str{"DEV reload_shaders ok="} + (ok ? "1" : "0") + " count=" + IntToStr(count) + " err=" + err;
-    core::json::Writer w{128u};
+    core::json::Writer w{};
     w.BeginObject()
         .Key("ok")
         .value(ok)
@@ -133,7 +134,7 @@ void PrepareFrameInput(Command& cmd, Media& media) {
                     " assets=" + IntToStr(summary.total_assets) + " cooked=" + IntToStr(summary.cooked_count) +
                     " hits=" + IntToStr(summary.cache_hit_count) +
                     " elapsed_ms=" + std::format("{}", summary.elapsed_ms) + " catalog=" + catalog;
-    core::json::Writer w{256u};
+    core::json::Writer w{};
     w.BeginObject()
         .Key("warm")
         .value(summary.warm_boot_fast_path)
@@ -157,7 +158,7 @@ void PrepareFrameInput(Command& cmd, Media& media) {
                     " motifs=" + IntToStr(sweep.passed_motifs) + "/" + IntToStr(sweep.total_motifs) +
                     " anomalies=" + IntToStr(sweep.total_anomalies) +
                     " peak_particles=" + IntToStr(sweep.peak_particles);
-    core::json::Writer w{160u};
+    core::json::Writer w{};
     w.BeginObject()
         .Key("passed")
         .value(all_passed)
@@ -220,14 +221,13 @@ struct QaAttestInputs {
          .tier = "T1",
          .passed = in.driver_name != "unavailable",
          .metric_summary = Str{"driver="} + Str{in.driver_name} + " ext_packs=" + IntToStr(in.ext_pack_count)});
-    const usize passed =
-        static_cast<usize>(std::ranges::count_if(report.gates, [](const auto& g) { return g.passed; }));
+    const auto passed = static_cast<usize>(std::ranges::count_if(report.gates, [](const auto& g) { return g.passed; }));
     const Str json = core::qa::BuildAttestationStatementJson(report);
     const bool verified = core::qa::VerifyAttestationStatementJson(json);
     const bool all_passed = passed == report.gates.size();
     const Str msg = Str{"DEV qa_attest verified="} + (verified ? "1" : "0") + " gates=" + IntToStr(passed) + "/" +
                     IntToStr(report.gates.size()) + " all_passed=" + (all_passed ? "1" : "0");
-    core::json::Writer w{256u};
+    core::json::Writer w{};
     w.BeginObject()
         .Key("verified")
         .value(verified)
@@ -264,7 +264,9 @@ struct QaAttestInputs {
         }
     }
     if (!ok) return sim::DevCommandResult::Err(reply.empty() ? StrView{"game command failed"} : StrView{reply});
-    return sim::DevCommandResult::Ok(reply.empty() ? Str{} : Str{"DEV "} + reply);
+    auto result = sim::DevCommandResult::FromText(std::move(reply));
+    if (!result.message.empty()) result.message.insert(0u, "DEV ");
+    return result;
 }
 
 } // namespace
@@ -329,6 +331,7 @@ void Client::ReloadModsAndShaders() {
 // Re-syncs the rewind tick and drops presentation side effects queued by the frames just undone.
 void Client::ResetFrameAfterRewind() {
     m_sim.rewind_tick = m_sim.rewind.LatestTick().value_or(0u);
+    m_present.renderer.SeekVisualFx(static_cast<f32>(static_cast<f64>(m_sim.rewind_tick) * m_session.tick_seconds));
     m_sim.bridge.frame.audio_triggers.clear();
     m_sim.bridge.frame.audio_commands.clear();
     m_sim.bridge.frame.vfx_cues.clear();
@@ -430,18 +433,34 @@ void Client::RenderModWidgets() {
     }
 }
 
-void Client::RenderOverlay(bool interpolated) {
+void Client::ExtractGameFrame() {
+    auto& bridge = m_sim.bridge;
+    const bool paused = m_session.paused || m_sim.pie.Mode() == sim::studio::PieMode::Paused;
+    m_sim.host.RenderExtract(paused ? 1.0 : bridge.present_alpha, m_services.post_config.precise_geometry);
+    const auto& ui = bridge.frame.ui_commands;
+    if (ui.bindings.empty() && ui.show_screens.empty() && ui.hide_screens.empty() && ui.notifications.empty()) return;
+    // Modules may submit UI during extraction. The tick already advanced notification time.
+    SyncOverlayCommands(0.0f);
+    bridge.frame.ui_replaced_screens_mask = ActiveReplacedUiScreensMask();
+}
+
+void Client::RenderOverlay(ScopedOverlayDraw& draw, bool interpolated) {
     if (!OverlayEnabled()) return;
     RenderModWidgets();
     auto* host = m_present.overlay_host.get();
     if (!host || !host->HasActiveDocument()) return;
-    const auto platform = m_present.spaces.platform_res;
-    if (!interpolated) {
-        host->AdvanceClock(m_session.tick_seconds);
+    const auto rect = OverlayRect();
+    if (rect.IsEmpty()) return;
+    const UVec2 viewport{rect.w, rect.h};
+    if (m_present.overlay_viewport != viewport) {
+        m_present.overlay_viewport = viewport;
+        host->Resize(rect.w, rect.h);
         m_present.overlay_frame.InvalidateCache();
     }
-    (void)EmitOverlayFrame(*host, m_present.overlay_frame, static_cast<i32>(platform.x), static_cast<i32>(platform.y),
-                           m_present.window.HasFocus(), kDefaultOverlayLayer, m_sim.bridge.frame);
+    if (!interpolated) {
+        host->AdvanceClock(m_session.tick_seconds);
+    }
+    draw.Emit(*host, m_present.overlay_frame, viewport, m_present.window.HasFocus(), kDefaultOverlayLayer);
 }
 
 void Client::SyncRendererActiveArea() noexcept {
@@ -452,9 +471,10 @@ void Client::SyncRendererActiveArea() noexcept {
 
 void Client::PresentFrame(const Command& cmd, bool extract_game, bool take_screenshot, cstr error_msg) {
     SyncViewportForFrame();
-    if (extract_game && !m_present.media.PlayingMovie()) m_sim.host.RenderExtract(m_sim.bridge.present_alpha);
+    if (extract_game && !m_present.media.PlayingMovie()) ExtractGameFrame();
     SyncRendererActiveArea();
-    RenderOverlay();
+    ScopedOverlayDraw overlay{m_sim.bridge.frame};
+    RenderOverlay(overlay);
     if (take_screenshot) Screenshot();
     m_present.renderer.SetPostConfig(m_services.post_config);
     m_present.renderer.DrainRetiredMeshes(m_sim.bridge);
@@ -465,7 +485,8 @@ void Client::PresentFrame(const Command& cmd, bool extract_game, bool take_scree
 
 void Client::PresentSingleFrame(const Command& cmd, bool last, bool snapshot, Clock::time_point frame_start) {
     SyncRendererActiveArea();
-    RenderOverlay();
+    ScopedOverlayDraw overlay{m_sim.bridge.frame};
+    RenderOverlay(overlay);
     if (snapshot && last) Screenshot();
     m_present.renderer.SetPostConfig(m_services.post_config);
     const cstr capture_path = last && !cmd.capture.empty() ? cmd.capture.c_str() : nullptr;
@@ -562,13 +583,7 @@ void Client::HandleEditorCommand(StrView editor_cmd) {
               << " patches=" << m_sim.pie.PendingPatchCount() << '\n';
 }
 
-void Client::HandleDevCommand(const Command& cmd) {
-    StrView rest = TrimAscii(StrView{cmd.dev_command});
-    const StrView verb = sim::NextDevArg(rest);
-    if (verb.empty()) return;
-    if (!m_sim.options.dev_mode && verb != "rewind") return;
-
-    sim::DevCommandRegistry registry{};
+void Client::RegisterDevCommands(sim::DevCommandRegistry& registry) {
     (void)registry.RegisterCommand({.name = "rewind",
                                     .category = "session",
                                     .usage = "rewind [steps] [--json]",
@@ -628,7 +643,7 @@ void Client::HandleDevCommand(const Command& cmd) {
                     .vanilla = m_sim.options.vanilla,
                     .cooker_initialized = m_session.cooker_initialized,
                     .cook_summary = m_session.last_cook_summary,
-                    .ui_ok = m_sim.options.ui_backend != "document" ||
+                    .ui_ok = !m_present.document_ui_enabled ||
                              (m_present.overlay_host && m_present.overlay_host->IsInitialized()),
                     .replaced_ui_mask = ActiveReplacedUiScreensMask(),
                     .driver_name = m_present.renderer.DriverName(),
@@ -643,14 +658,26 @@ void Client::HandleDevCommand(const Command& cmd) {
              .mutates_state = true},
             [this](const sim::DevCommandContext& ctx) { return ForwardGameDevCommand(m_sim.host, ctx); });
     }
+}
 
-    if (DevCommandWantsJson(rest)) {
-        std::cerr << registry.ExecuteJson(cmd.dev_command) << '\n';
+void Client::HandleDevCommand(const Command& cmd) {
+    StrView rest = TrimAscii(StrView{cmd.dev_command});
+    const StrView verb = sim::NextDevArg(rest);
+    if (verb.empty()) return;
+    if (!m_sim.options.dev_mode && verb != "rewind") {
+        FailClientReplay(*this, "dev command requires --dev-mode");
         return;
     }
-    if (const sim::DevCommandResult result = registry.Dispatch(cmd.dev_command); !result.message.empty()) {
+
+    sim::DevCommandRegistry registry{};
+    RegisterDevCommands(registry);
+    const auto result = registry.Dispatch(cmd.dev_command);
+    if (DevCommandWantsJson(rest)) {
+        std::cerr << sim::FormatDevEnvelope(verb, result) << '\n';
+    } else if (!result.message.empty()) {
         std::cerr << result.message << '\n';
     }
+    if (!result.ok) FailClientReplay(*this, result.error.empty() ? cmd.dev_command : result.error);
 }
 
 void Client::Step(Command cmd) {
@@ -677,8 +704,9 @@ void Client::Step(Command cmd) {
     const bool snapshot = (cmd.input.pressed_mask & InputKeyScreenshot) != 0;
     const bool fast_held = (cmd.input.held_mask & InputKeyFastForward) != 0;
     constexpr bool kMultiplayerActive = false; // Wire live net session state here to lock fast-forward at 1x.
-    const u32 ff_mult = ResolveFastForwardMultiplier(m_sim.options, m_session.paused, m_present.media.PlayingMovie(),
-                                                     fast_held, kMultiplayerActive);
+    const u32 speed = m_sim.options.vanilla ? 1u : m_present.settings.gameplay.fast_forward_speed;
+    const u32 ff_mult = ResolveFastForwardMultiplier(speed, m_session.paused, m_present.media.PlayingMovie(), fast_held,
+                                                     kMultiplayerActive);
     const bool fast = ff_mult > 1u;
     constexpr u32 kHostKeys =
         InputKeyPause | InputKeyFrameStep | InputKeyFastForward | InputKeyScreenshot | InputKeyRewind;

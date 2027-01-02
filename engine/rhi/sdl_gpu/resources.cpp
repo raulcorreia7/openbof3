@@ -174,6 +174,7 @@ bool Device::UploadBuffer(BufferHandle h, ByteSpan data) {
 }
 
 TextureHandle Device::CreateTexture(const TextureDesc& desc) {
+    if (!ValidTextureMipLevels(desc)) return {};
     constexpr u32 kSampleCount1 = 1u;
     constexpr u32 kSampleCount4 = 4u;
     if (desc.width == 0u || desc.height == 0u || desc.width > m_impl->max_texture_dim ||
@@ -291,8 +292,8 @@ bool Device::UploadPixelRegion(TextureHandle h, TextureFormat format, const Text
     if (!m_impl->AppendStagingTexture(bytes, region.width, region.height, bpp, off, pixels_per_row, src_buf)) {
         return false;
     }
-    // Partial destination-offset upload must retain unchanged pixels (cycle_dst = false) and invalidate full hash.
-    InvalidateTextureContent(*rec);
+    // The full-image deduplication hash covers only level zero.
+    if (region.mip_level == 0u) InvalidateTextureContent(*rec);
     m_impl->pending_uploads.push_back(PendingUpload{.transfer_buf = src_buf,
                                                     .texture = h,
                                                     .staging_offset = off,
@@ -301,6 +302,7 @@ bool Device::UploadPixelRegion(TextureHandle h, TextureFormat format, const Text
                                                     .dst_y = region.dst_y,
                                                     .width = region.width,
                                                     .height = region.height,
+                                                    .mip_level = region.mip_level,
                                                     .pixels_per_row = pixels_per_row,
                                                     .is_texture = true,
                                                     .cycle_dst = false});

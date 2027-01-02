@@ -1,3 +1,5 @@
+#include <engine/core/blake3.hpp>
+#include <engine/core/bytes.hpp>
 #include <engine/core/cook/default_processors.hpp>
 #include <engine/core/crash_report.hpp>
 #include <engine/core/format_adapters.hpp>
@@ -12,7 +14,9 @@
 #include <engine/platform/fs/source_mount.hpp>
 #include <engine/platform/http/http_client.hpp>
 #include <engine/platform/iso/mount.hpp>
+#include <engine/platform/os.hpp>
 #include <engine/platform/zip/file_mount.hpp>
+#include <engine/sim/module/host_vfs_bridge.hpp>
 
 #include "client.hpp"
 
@@ -25,7 +29,9 @@
 #include <iostream>
 #include <limits>
 #include <mutex>
+#include <span>
 #include <stdexcept>
+#include <utility>
 #include <vector>
 
 namespace client {
@@ -40,104 +46,46 @@ using core::PathToUtf8;
 namespace fs = std::filesystem;
 
 constexpr usize kMaxOverlayDocBytes = std::numeric_limits<usize>::max();
-constexpr i32 kPrefixedModMountPriority = 200;
 constexpr i32 kCookedOverlayMountPriority = -100;
 
-// Exposes an existing read-only mount under a virtual root prefix (e.g. "mods/<pack_id>")
-// so multi-pack stacks keep each pack's scripts and manifests addressable without root shadowing.
-class PrefixedMount final : public io::Mount {
-public:
-    PrefixedMount(Str prefix, std::shared_ptr<const io::Mount> inner)
-        : m_prefix(std::move(prefix)), m_inner(std::move(inner)) {}
+void MountModuleDocuments(const GameHost& host, io::AsyncVFS& vfs, const Options& options) {
+    const bool game_settings = !options.standalone && PathFromUtf8(options.game).filename() == DEFAULT_GAME_PATH;
+    const bool module_documents =
+        contract::ModuleUsesDocumentUi(host.ModuleApi()) && !options.disc.empty() && !options.standalone;
+    if ((!game_settings && !module_documents) || vfs.Snapshot().Stat("ui/screens.toml")) return;
 
-    Expected<io::EntryInfo, io::VfsError> Stat(StrView path) const override {
-        if (!m_inner) return std::unexpected(io::VfsError::NotFound);
-        if (path == m_prefix || (m_prefix.starts_with(path) && !path.empty() && m_prefix[path.size()] == '/')) {
-            return io::EntryInfo{.size = 0u, .directory = true};
-        }
-        const auto rel = StripPrefix(path);
-        if (!rel) return std::unexpected(io::VfsError::NotFound);
-        return m_inner->Stat(*rel);
-    }
-
-    Expected<std::unique_ptr<io::ByteSource>, io::VfsError> Open(StrView path) const override {
-        if (!m_inner) return std::unexpected(io::VfsError::NotFound);
-        const auto rel = StripPrefix(path);
-        if (!rel || rel->empty()) return std::unexpected(io::VfsError::NotFound);
-        return m_inner->Open(*rel);
-    }
-
-    Expected<std::vector<io::DirEntry>, io::VfsError> List(StrView directory) const override {
-        if (!m_inner) return std::unexpected(io::VfsError::NotFound);
-        if (directory.empty()) {
-            const usize slash = m_prefix.find('/');
-            const StrView top = slash == StrView::npos ? StrView{m_prefix} : StrView{m_prefix}.substr(0u, slash);
-            return std::vector<io::DirEntry>{io::DirEntry{.name = Str{top}, .directory = true}};
-        }
-        if (directory == m_prefix) {
-            return m_inner->List("");
-        }
-        if (m_prefix.starts_with(directory) && m_prefix[directory.size()] == '/') {
-            const StrView rest = StrView{m_prefix}.substr(directory.size() + 1u);
-            const usize slash = rest.find('/');
-            const StrView child = slash == StrView::npos ? rest : rest.substr(0u, slash);
-            return std::vector<io::DirEntry>{io::DirEntry{.name = Str{child}, .directory = true}};
-        }
-        const auto rel = StripPrefix(directory);
-        if (!rel) return std::unexpected(io::VfsError::NotFound);
-        return m_inner->List(*rel);
-    }
-
-private:
-    [[nodiscard]] Opt<StrView> StripPrefix(StrView path) const noexcept {
-        if (path == m_prefix) return StrView{};
-        if (path.size() > m_prefix.size() && path.starts_with(m_prefix) && path[m_prefix.size()] == '/') {
-            return path.substr(m_prefix.size() + 1u);
-        }
-        return std::nullopt;
-    }
-
-    Str m_prefix{};
-    std::shared_ptr<const io::Mount> m_inner{};
-};
-
-void PublishPackOrderMounts(io::AsyncVFS& vfs, const modding::StagedMountStack& staged,
-                            std::vector<io::Vfs::mount_id>& out_ids, std::vector<Str>* out_mod_prefixes = nullptr) {
-    Str order_manifest;
-    if (out_mod_prefixes != nullptr) out_mod_prefixes->clear();
-    for (const modding::StagedMountEntry& entry : staged.entries) {
-        if (entry.layer_kind != modding::MountLayerKind::DeclaredPack || entry.mount == nullptr || entry.id.empty()) {
-            continue;
-        }
-        const Str prefix = Str{"mods/"} + entry.id;
-        auto wrapped = std::make_shared<PrefixedMount>(prefix, entry.mount);
-        out_ids.push_back(vfs.AddMount(std::move(wrapped), kPrefixedModMountPriority, prefix));
-        order_manifest += prefix;
-        order_manifest.push_back('\n');
-        if (out_mod_prefixes != nullptr) out_mod_prefixes->push_back(prefix);
-    }
-    if (!order_manifest.empty()) {
-        std::vector<byte> bytes(order_manifest.size());
-        for (usize i = 0u; i < order_manifest.size(); ++i) {
-            bytes[i] = static_cast<byte>(order_manifest[i]);
-        }
-        if (auto mem = io::MakeMemoryMount({io::NamedBytes{"mods/.pack_order", std::move(bytes)}}); mem) {
-            out_ids.push_back(vfs.AddMount(std::move(*mem), kPrefixedModMountPriority + 1, "mods/.pack_order"));
-        }
-    }
+    // Installed documents are a fallback for local disc launches. Keep scripts and game rules opt-in.
+    const auto bin = platform::os::ExecutableDir();
+    if (bin.empty()) return;
+    auto ui = platform::MakeDirectoryMount((PathFromUtf8(bin) / ".." / "packs/base/ui").lexically_normal());
+    if (ui) (void)vfs.AddMount(modding::MakePrefixedMount("ui", std::move(*ui)), std::numeric_limits<i32>::lowest());
 }
 
-class PngEncodeTexturePostProcessor final : public core::cook::IAssetPostProcessor {
+struct MountedChrome {
+    Str path;
+    Str encoded;
+};
+
+using ChromeImages = std::vector<MountedChrome>;
+
+class ChromeImageEncoder final : public core::cook::IAssetPostProcessor {
 public:
-    [[nodiscard]] StrView StageId() const noexcept override { return "png_encode_texture"; }
+    explicit ChromeImageEncoder(std::weak_ptr<const ChromeImages> images) : m_images(std::move(images)) {}
+
+    [[nodiscard]] StrView StageId() const noexcept override { return "chrome_image_encode"; }
     [[nodiscard]] StrView StageVersion() const noexcept override { return "1.0.0"; }
-    [[nodiscard]] Str ConfigHash() const override { return core::Sha256Hex(StrView{"png_encode_v1"}); }
+    [[nodiscard]] Str ConfigHash() const override { return core::Sha256Hex(StrView{"chrome_image_encode_v1"}); }
     [[nodiscard]] bool AppliesTo(core::cook::AssetKind kind) const noexcept override {
         return kind == core::cook::AssetKind::Texture2D;
     }
     [[nodiscard]] bool Process(const core::cook::RawExtractedAsset& input, core::cook::CookedAssetArtifact& artifact,
                                Str& err) const override {
-        if (!artifact.virtual_path.ends_with(".png")) return true;
+        if (artifact.virtual_path.ends_with(".webp")) {
+            if (input.raw_bytes == artifact.cooked_bytes && PreserveWebp(input.source_hash, artifact)) return true;
+        } else if (!artifact.virtual_path.ends_with(".png")) {
+            return true;
+        }
+        // The UI decoder sniffs the payload. Transformed pixels need a new lossless encoding.
         auto png = core::EncodePNG(input.width, input.height, ByteSpan{artifact.cooked_bytes});
         if (!png) {
             err = png.error();
@@ -147,223 +95,212 @@ public:
         artifact.output_format = "png";
         return true;
     }
+
+private:
+    [[nodiscard]] bool PreserveWebp(StrView source_hash, core::cook::CookedAssetArtifact& artifact) const {
+        const auto images = m_images.lock();
+        if (!images) return false;
+        const auto image = std::ranges::lower_bound(*images, artifact.virtual_path, {}, &MountedChrome::path);
+        if (image == images->end() || image->path != artifact.virtual_path) return false;
+        constexpr usize kRiffHeaderBytes = 8u;
+        const StrView payload = image->encoded;
+        if (payload.size() < kRiffHeaderBytes || !payload.starts_with("RIFF") ||
+            !payload.substr(kRiffHeaderBytes).starts_with("WEBP"))
+            return false;
+        // A rejected mount can share a path with a valid image from the adapter.
+        if (core::Blake3Hex(payload) != source_hash) return false;
+        const auto bytes = std::as_bytes(std::span{payload});
+        artifact.cooked_bytes.assign(bytes.begin(), bytes.end());
+        artifact.output_format = "webp";
+        return true;
+    }
+
+    // The client keeps its cooker for inspection after the startup snapshot expires.
+    std::weak_ptr<const ChromeImages> m_images;
 };
 
-[[nodiscard]] std::vector<byte> BuildBeveledFrameRgba(u32 w, u32 h) {
-    std::vector<byte> rgba(static_cast<usize>(w) * h * 4u, byte{0});
-    const auto set_px = [&](u32 x, u32 y, u8 r, u8 g, u8 b, u8 a) {
-        const usize idx = (static_cast<usize>(y) * w + x) * 4u;
-        rgba[idx] = static_cast<byte>(r);
-        rgba[idx + 1u] = static_cast<byte>(g);
-        rgba[idx + 2u] = static_cast<byte>(b);
-        rgba[idx + 3u] = static_cast<byte>(a);
+enum class ChromeShape : u8 { Frame, Pointer, Panel, Solid };
+
+struct DefaultChromeSpec {
+    StrView path;
+    u32 w;
+    u32 h;
+    ChromeShape shape;
+    u8 shade;
+    u8 alpha;
+};
+
+[[nodiscard]] std::vector<byte> BuildFallbackChrome(const DefaultChromeSpec& spec) {
+    constexpr usize kRgbaChannels = 4u;
+    constexpr u8 kOutline = 26u;
+    constexpr u8 kHighlight = 242u;
+    constexpr std::array<u8, 3> kBevel{kOutline, 180u, 132u};
+    const auto [path, w, h, shape, shade, alpha] = spec;
+    std::vector<byte> rgba(static_cast<usize>(w) * h * kRgbaChannels);
+    const auto set_px = [&](u32 x, u32 y, u8 tone) {
+        const usize idx = (static_cast<usize>(y) * w + x) * kRgbaChannels;
+        rgba[idx] = rgba[idx + 1u] = rgba[idx + 2u] = static_cast<byte>(tone);
+        rgba[idx + kRgbaChannels - 1u] = static_cast<byte>(alpha);
     };
+    if (shape == ChromeShape::Pointer) {
+        constexpr u32 kInset = 2u;
+        const u32 mid = h / 2u;
+        for (u32 y = kInset; y + kInset < h; ++y) {
+            const u32 distance = std::max(y, mid) - std::min(y, mid);
+            const u32 tip = w - std::min(w - kInset, kInset + distance * 2u);
+            for (u32 x = kInset; x <= tip; ++x) {
+                const bool edge = x == kInset || x == tip || y == kInset || y + kInset + 1u == h;
+                set_px(x, y, edge ? kOutline : shade);
+            }
+        }
+        return rgba;
+    }
     for (u32 y = 0u; y < h; ++y) {
         for (u32 x = 0u; x < w; ++x) {
             const u32 edge = std::min({x, y, w - 1u - x, h - 1u - y});
-            if (edge == 0u) {
-                set_px(x, y, 24u, 26u, 20u, 255u);
-            } else if (edge == 1u) {
-                set_px(x, y, 186u, 180u, 140u, 255u);
-            } else if (edge == 2u) {
-                set_px(x, y, 136u, 132u, 100u, 255u);
+            if (shape == ChromeShape::Frame) {
+                if (edge < kBevel.size()) set_px(x, y, kBevel[edge]);
             } else {
-                set_px(x, y, 0u, 0u, 0u, 0u);
+                set_px(x, y, shape == ChromeShape::Panel && !edge ? kHighlight : shade);
             }
         }
     }
     return rgba;
 }
 
-[[nodiscard]] std::vector<byte> BuildSolidChromeRgba(u32 w, u32 h, u8 r, u8 g, u8 b, u8 a, bool border) {
-    std::vector<byte> rgba(static_cast<usize>(w) * h * 4u, byte{0});
-    for (u32 y = 0u; y < h; ++y) {
-        for (u32 x = 0u; x < w; ++x) {
-            const bool on_edge = border && (x == 0u || y == 0u || x + 1u == w || y + 1u == h);
-            const usize idx = (static_cast<usize>(y) * w + x) * 4u;
-            rgba[idx] = static_cast<byte>(on_edge ? 236u : r);
-            rgba[idx + 1u] = static_cast<byte>(on_edge ? 242u : g);
-            rgba[idx + 2u] = static_cast<byte>(on_edge ? 255u : b);
-            rgba[idx + 3u] = static_cast<byte>(a);
-        }
-    }
-    return rgba;
+using AdapterChrome = std::vector<core::cook::RawExtractedAsset>;
+
+bool CollectAdapterChrome(void* ctx, cstr path, u32 width, u32 height, const u8* rgba, usize size) {
+    if (!ctx || !path || !*path || !rgba || size == 0u) return false;
+    auto& asset = static_cast<AdapterChrome*>(ctx)->emplace_back();
+    asset.virtual_path = path;
+    asset.kind = core::cook::AssetKind::Texture2D;
+    asset.mime_or_format = "rgba8";
+    asset.width = width;
+    asset.height = height;
+    const auto bytes = std::as_bytes(std::span{rgba, size});
+    asset.raw_bytes.assign(bytes.begin(), bytes.end());
+    core::SHA256Hasher hash;
+    hash.Update(asset.virtual_path);
+    hash.Update(StrView{"|"});
+    hash.Update(bytes);
+    asset.source_hash = hash.FinalizeHex();
+    return true;
 }
 
-[[nodiscard]] std::vector<byte> BuildPointerCursorRgba(u32 w, u32 h) {
-    std::vector<byte> rgba(static_cast<usize>(w) * h * 4u, byte{0});
-    const auto set_px = [&](u32 x, u32 y, u8 r, u8 g, u8 b, u8 a) {
-        const usize idx = (static_cast<usize>(y) * w + x) * 4u;
-        rgba[idx] = static_cast<byte>(r);
-        rgba[idx + 1u] = static_cast<byte>(g);
-        rgba[idx + 2u] = static_cast<byte>(b);
-        rgba[idx + 3u] = static_cast<byte>(a);
-    };
-    const i32 mid = static_cast<i32>(h) / 2;
-    for (u32 y = 2u; y + 2u < h; ++y) {
-        const i32 dist = std::abs(static_cast<i32>(y) - mid);
-        const i32 max_x = std::max(2, static_cast<i32>(w) - 2 - dist * 2);
-        for (i32 x = 2; x <= max_x; ++x) {
-            const bool edge = (x == 2 || x == max_x || y == 2u || y + 3u == h);
-            set_px(static_cast<u32>(x), y, edge ? 26u : 246u, edge ? 28u : 232u, edge ? 34u : 184u, 255u);
+[[nodiscard]] AdapterChrome ReadAdapterChrome(const Options& options) {
+    if (options.disc.empty() || options.standalone || options.adapter.empty()) return {};
+    Str resolved_adapter = platform::os::ResolveModulePath(options.adapter);
+    if (resolved_adapter.empty()) resolved_adapter = options.adapter;
+    platform::os::DynLib adapter;
+    if (!adapter.Open(resolved_adapter)) return {};
+    using ExtractUiFn = bool (*)(cstr, const cstr*, usize, decltype(&CollectAdapterChrome), void*, char*, usize);
+    const auto extract = reinterpret_cast<ExtractUiFn>(adapter.Symbol("engine_adapter_extract_ui_assets"));
+    if (!extract) return {};
+
+    std::vector<cstr> mods;
+    if (!options.vanilla) {
+        std::error_code ec;
+        for (const auto& mod : options.mods) {
+            if (fs::is_directory(PathFromUtf8(mod) / "emi", ec)) mods.push_back(mod.c_str());
         }
     }
-    return rgba;
+    AdapterChrome images;
+    constexpr usize kErrorCapacity = 256u;
+    char error[kErrorCapacity]{};
+    if (!extract(options.disc.c_str(), mods.empty() ? nullptr : mods.data(), mods.size(), &CollectAdapterChrome,
+                 &images, error, sizeof(error)) &&
+        error[0] != '\0') {
+        ENGINE_LOG_CH_WARN(core::LogChannel::Engine, Str{"adapter UI chrome extraction skipped: "} + Str{error});
+    }
+    return images;
+}
+
+[[nodiscard]] std::vector<Str> ListChromePaths(const io::Vfs& vfs, StrView directory) {
+    std::vector<Str> paths;
+    if (auto list = vfs.List(directory)) {
+        for (const auto& entry : *list) {
+            if (!entry.directory) paths.push_back(Str{"ui/chrome/"} + entry.name);
+        }
+    }
+    return paths;
 }
 
 class HostStartupAssetExtractor final : public core::cook::IGameAssetExtractor {
 public:
-    HostStartupAssetExtractor(const io::Vfs& vfs, const Options& options) : m_vfs(vfs), m_options(options) {}
+    // A VFS snapshot pins mounts, but a directory's contents can change between fingerprint and cook.
+    HostStartupAssetExtractor(const io::Vfs& vfs, const Options& options)
+        : m_adapter(ReadAdapterChrome(options)), m_precooked(ListChromePaths(vfs, "legacy-cooked/ui/chrome")) {
+        constexpr usize kMaxChromeBytes = 16u * 1024u * 1024u;
+        for (auto& path : ListChromePaths(vfs, "ui/chrome")) {
+            auto raw = io::ReadText(vfs, path, kMaxChromeBytes);
+            if (raw && !raw->empty()) m_mounted->push_back({std::move(path), std::move(*raw)});
+        }
+    }
 
-    [[nodiscard]] StrView ExtractorId() const noexcept override { return "host.startup_ui_chrome_v3"; }
-    [[nodiscard]] StrView PipelineVersion() const noexcept override { return "1.0.0"; }
+    [[nodiscard]] auto MakeImageEncoder() const { return std::make_unique<ChromeImageEncoder>(m_mounted); }
+
+    [[nodiscard]] StrView ExtractorId() const noexcept override { return "host.startup_ui_chrome_v4"; }
+    [[nodiscard]] StrView PipelineVersion() const noexcept override { return "1.2.5"; }
 
     [[nodiscard]] Expected<Str, Str> ComputeSourceFingerprint() const override {
-        core::SHA256Hasher hasher;
-        hasher.Update(StrView{"host_cook_v3|"});
-        hasher.Update(m_options.disc);
-        hasher.Update(StrView{"|adapter:"});
-        hasher.Update(m_options.adapter);
-        std::error_code ec;
-        if (!m_options.disc.empty()) {
-            const fs::path dp = PathFromUtf8(m_options.disc);
-            if (fs::is_regular_file(dp, ec) && !ec) {
-                const auto sz = fs::file_size(dp, ec);
-                if (!ec) hasher.Update(IntToStr(sz));
-            }
+        core::Blake3 hash;
+        const auto field = [&](StrView value) {
+            std::array<byte, sizeof(u64)> length{};
+            core::StoreLe(length.data(), static_cast<u64>(value.size()));
+            hash.Update(length);
+            hash.Update(value);
+        };
+        for (const auto& [path, encoded] : *m_mounted) {
+            field("mounted");
+            field(path);
+            field(encoded);
         }
-        for (const Str& p : m_options.packs) {
-            hasher.Update(StrView{"|pack:"});
-            hasher.Update(p);
+        for (const auto& image : m_adapter) {
+            field("adapter");
+            field(image.virtual_path);
+            field(IntToStr(image.width));
+            field(IntToStr(image.height));
+            field(image.source_hash);
         }
-        for (const Str& m : m_options.mods) {
-            hasher.Update(StrView{"|mod:"});
-            hasher.Update(m);
+        // Pre-cooked paths suppress fallbacks. Their payloads are served directly from the original mount.
+        for (const auto& path : m_precooked) {
+            field("precooked");
+            field(path);
         }
-        if (auto list = m_vfs.List("ui/chrome"); list) {
-            for (const auto& entry : *list) {
-                if (!entry.directory) {
-                    hasher.Update(StrView{"|chrome:"});
-                    hasher.Update(entry.name);
-                }
-            }
-        }
-        return hasher.FinalizeHex();
+        return hash.FinalizeHex();
     }
 
     [[nodiscard]] Expected<void, Str> ExtractAssets(const AssetCallback& on_asset,
                                                     const ProgressCallback& /*on_progress*/) const override {
-        constexpr usize kMaxChromeBytes = 16u * 1024u * 1024u;
         ankerl::unordered_dense::set<Str> emitted;
-
-        // First cook any raw UI chrome PNG/WebP assets present in mounted packs.
-        if (auto list = m_vfs.List("ui/chrome"); list) {
-            for (const auto& entry : *list) {
-                if (entry.directory) continue;
-                const Str vpath = Str{"ui/chrome/"} + entry.name;
-                auto raw = io::ReadText(m_vfs, vpath, kMaxChromeBytes);
-                if (!raw || raw->empty()) continue;
-                auto decoded = core::DecodeImage(ByteSpan{reinterpret_cast<const byte*>(raw->data()), raw->size()});
-                if (!decoded) continue;
-                core::cook::RawExtractedAsset asset{};
-                asset.virtual_path = vpath;
-                asset.kind = core::cook::AssetKind::Texture2D;
-                asset.mime_or_format = "rgba8";
-                asset.width = decoded->width;
-                asset.height = decoded->height;
-                asset.raw_bytes = std::move(decoded->rgba8);
-                asset.source_hash = core::Sha256Hex(asset.raw_bytes);
-                emitted.insert(vpath);
-                if (auto res = on_asset(std::move(asset)); !res) return res;
-            }
+        for (const auto& [path, encoded] : *m_mounted) {
+            auto decoded = core::DecodeImage(std::as_bytes(std::span{encoded}));
+            if (!decoded) continue;
+            core::cook::RawExtractedAsset asset{};
+            asset.virtual_path = path;
+            asset.kind = core::cook::AssetKind::Texture2D;
+            asset.mime_or_format = "rgba8";
+            asset.width = decoded->width;
+            asset.height = decoded->height;
+            asset.raw_bytes = std::move(decoded->rgba8);
+            asset.source_hash = path.ends_with(".webp") ? core::Blake3Hex(encoded) : core::Sha256Hex(asset.raw_bytes);
+            emitted.insert(path);
+            if (auto result = on_asset(std::move(asset)); !result) return result;
         }
-
-        // Extract real disc UI chrome and portrait textures via the optional content adapter C11 hook.
-        if (!m_options.disc.empty() && !m_options.standalone && !m_options.adapter.empty()) {
-            Str resolved_adapter = platform::os::ResolveModulePath(m_options.adapter);
-            if (resolved_adapter.empty()) resolved_adapter = m_options.adapter;
-            platform::os::DynLib adapter_lib;
-            if (adapter_lib.Open(resolved_adapter)) {
-                using ExtractUiFn = bool (*)(cstr, const cstr*, usize,
-                                             bool (*)(void*, cstr, u32, u32, const u8*, usize), void*, char*, usize);
-                if (const auto extract_fn =
-                        reinterpret_cast<ExtractUiFn>(adapter_lib.Symbol("engine_adapter_extract_ui_assets"));
-                    extract_fn != nullptr) {
-                    struct CallbackCtx {
-                        const AssetCallback* on_asset = nullptr;
-                        ankerl::unordered_dense::set<Str>* emitted = nullptr;
-                        Expected<void, Str> status{};
-                    } cb_ctx{&on_asset, &emitted, {}};
-                    const auto sink = [](void* raw_ctx, cstr virtual_path, u32 width, u32 height, const u8* rgba,
-                                         usize rgba_bytes) -> bool {
-                        auto* ctx = static_cast<CallbackCtx*>(raw_ctx);
-                        if (!ctx || !virtual_path || !*virtual_path || !rgba || rgba_bytes == 0u) return false;
-                        Str vpath{virtual_path};
-                        if (ctx->emitted->contains(vpath)) return true;
-                        core::cook::RawExtractedAsset asset{};
-                        asset.virtual_path = vpath;
-                        asset.kind = core::cook::AssetKind::Texture2D;
-                        asset.mime_or_format = "rgba8";
-                        asset.width = width;
-                        asset.height = height;
-                        asset.raw_bytes.resize(rgba_bytes);
-                        for (usize i = 0u; i < rgba_bytes; ++i) asset.raw_bytes[i] = static_cast<byte>(rgba[i]);
-                        core::SHA256Hasher h;
-                        h.Update(vpath);
-                        h.Update(StrView{"|"});
-                        h.Update(asset.raw_bytes);
-                        asset.source_hash = h.FinalizeHex();
-                        ctx->emitted->insert(std::move(vpath));
-                        ctx->status = (*ctx->on_asset)(std::move(asset));
-                        return ctx->status.has_value();
-                    };
-                    std::vector<cstr> mod_ptrs;
-                    if (!m_options.vanilla) {
-                        std::error_code ec;
-                        for (const auto& m : m_options.mods) {
-                            if (fs::is_directory(PathFromUtf8(m) / "emi", ec) && !ec) mod_ptrs.push_back(m.c_str());
-                        }
-                    }
-                    constexpr usize kErrBuf = 256u;
-                    char err_buf[kErrBuf]{};
-                    const bool ok = extract_fn(m_options.disc.c_str(), mod_ptrs.empty() ? nullptr : mod_ptrs.data(),
-                                               mod_ptrs.size(), sink, &cb_ctx, err_buf, sizeof(err_buf));
-                    if (!cb_ctx.status) return cb_ctx.status;
-                    if (!ok && err_buf[0] != '\0') {
-                        ENGINE_LOG_CH_WARN(core::LogChannel::Engine,
-                                           Str{"adapter UI chrome extraction skipped: "} + Str{err_buf});
-                    }
-                }
-            }
+        for (const auto& image : m_adapter) {
+            if (!emitted.insert(image.virtual_path).second) continue;
+            if (auto result = on_asset(image); !result) return result;
         }
+        emitted.insert(m_precooked.begin(), m_precooked.end());
 
-        // Skip synthetic fallbacks for any real disc-extracted textures already mounted in legacy-cooked/ui/chrome/.
-        if (auto cooked_list = m_vfs.List("legacy-cooked/ui/chrome"); cooked_list) {
-            for (const auto& entry : *cooked_list) {
-                if (!entry.directory) emitted.insert(Str{"ui/chrome/"} + entry.name);
-            }
-        }
-
-        // Supply clean pixel-faithful beveled UI chrome defaults for any missing spritesheet targets.
-        struct DefaultChromeSpec {
-            StrView path;
-            u32 w;
-            u32 h;
-            bool beveled;
-            bool pointer;
-            u8 r;
-            u8 g;
-            u8 b;
-            u8 a;
-            bool border;
-        };
         constexpr std::array<DefaultChromeSpec, 6u> kDefaults{{
-            {"ui/chrome/window_frame_9slice.png", 40u, 40u, true, false, 28u, 30u, 24u, 242u, true},
-            {"ui/chrome/corner_ornaments.png", 32u, 32u, false, false, 186u, 180u, 140u, 235u, true},
-            {"ui/chrome/icons_8x8.png", 16u, 16u, false, false, 243u, 221u, 94u, 255u, true},
-            {"ui/chrome/cursor_hand.png", 16u, 16u, false, true, 246u, 232u, 184u, 255u, true},
-            {"ui/chrome/hp_ap_gauge.png", 16u, 12u, false, false, 14u, 16u, 12u, 235u, true},
-            {"ui/chrome/dividers.png", 16u, 4u, false, false, 136u, 132u, 100u, 255u, false},
+            {"ui/chrome/window_frame_9slice.png", 40u, 40u, ChromeShape::Frame, 0u, 255u},
+            {"ui/chrome/corner_ornaments.png", 32u, 32u, ChromeShape::Panel, 180u, 235u},
+            {"ui/chrome/icons_8x8.png", 16u, 16u, ChromeShape::Panel, 220u, 255u},
+            {"ui/chrome/cursor_hand.png", 16u, 16u, ChromeShape::Pointer, 232u, 255u},
+            {"ui/chrome/hp_ap_gauge.png", 16u, 12u, ChromeShape::Panel, 16u, 235u},
+            {"ui/chrome/dividers.png", 16u, 4u, ChromeShape::Solid, 132u, 255u},
         }};
         for (const auto& spec : kDefaults) {
             const Str path_str{spec.path};
@@ -374,10 +311,7 @@ public:
             asset.mime_or_format = "rgba8";
             asset.width = spec.w;
             asset.height = spec.h;
-            asset.raw_bytes = spec.beveled ? BuildBeveledFrameRgba(spec.w, spec.h)
-                                           : (spec.pointer ? BuildPointerCursorRgba(spec.w, spec.h)
-                                                           : BuildSolidChromeRgba(spec.w, spec.h, spec.r, spec.g,
-                                                                                  spec.b, spec.a, spec.border));
+            asset.raw_bytes = BuildFallbackChrome(spec);
             asset.source_hash = core::Sha256Hex(asset.raw_bytes);
             if (auto res = on_asset(std::move(asset)); !res) return res;
         }
@@ -385,13 +319,15 @@ public:
     }
 
 private:
-    const io::Vfs& m_vfs;
-    const Options& m_options;
+    AdapterChrome m_adapter;
+    std::shared_ptr<ChromeImages> m_mounted = std::make_shared<ChromeImages>();
+    std::vector<Str> m_precooked;
 };
 
 struct ActiveHostMountState {
     modding::StagedMountStack staged{};
     std::vector<io::Vfs::mount_id> mount_ids{};
+    modding::ScriptPacks scripts{};
 };
 
 struct HostMountTracker {
@@ -455,8 +391,7 @@ HostMountTracker& GlobalHostMountTracker() {
     return {};
 }
 
-[[nodiscard]] Expected<std::vector<modding::MountStageInput>, Str>
-CollectHostMountInputs(const Options& options, std::vector<Str>* out_effective_mods = nullptr) {
+[[nodiscard]] Expected<std::vector<modding::MountStageInput>, Str> CollectHostMountInputs(const Options& options) {
     const bool allow_mods = !options.vanilla && options.launch_policy.allow_mods;
     const bool allow_loose = !options.vanilla && options.launch_policy.allow_loose_overrides;
     std::vector<modding::MountStageInput> inputs;
@@ -466,7 +401,7 @@ CollectHostMountInputs(const Options& options, std::vector<Str>* out_effective_m
     }
     if (!options.disc.empty() && !options.standalone) {
         if (auto source_mount = platform::MakeSourceMount(PathFromUtf8(options.disc)); source_mount) {
-            auto prefixed = std::make_shared<PrefixedMount>("disc", std::move(*source_mount));
+            auto prefixed = modding::MakePrefixedMount("disc", std::move(*source_mount));
             inputs.push_back(modding::MountStageInput{modding::MountLayerKind::Provider, "provider:source-disc",
                                                       std::move(prefixed)});
         }
@@ -512,9 +447,6 @@ CollectHostMountInputs(const Options& options, std::vector<Str>* out_effective_m
         if (auto ok = CollectPathStageInputs(effective_mods, modding::MountLayerKind::DeclaredPack, inputs); !ok) {
             return std::unexpected(std::move(ok.error()));
         }
-        if (out_effective_mods != nullptr) *out_effective_mods = std::move(effective_mods);
-    } else if (out_effective_mods != nullptr) {
-        out_effective_mods->clear();
     }
     if (allow_loose) {
         if (auto ok = CollectPathStageInputs(options.asset_dirs, modding::MountLayerKind::LooseDirectory, inputs);
@@ -535,20 +467,20 @@ bool ReadVfsTextForOverlay(void* ctx, StrView path, Str& out) {
 }
 
 [[nodiscard]] constexpr StrView HostBuildCompatToken() noexcept {
-#if defined(__clang__)
+#ifdef __clang__
   #define ENGINE_COMPAT_COMPILER "clang"
-#elif defined(__GNUC__)
+#elifdef __GNUC__
   #define ENGINE_COMPAT_COMPILER "gcc"
 #elif defined(_MSC_VER)
   #define ENGINE_COMPAT_COMPILER "msvc"
 #else
   #define ENGINE_COMPAT_COMPILER "unknown"
 #endif
-#if defined(_LIBCPP_VERSION)
+#ifdef _LIBCPP_VERSION
   #define ENGINE_COMPAT_STDLIB "libcxx"
-#elif defined(__GLIBCXX__)
+#elifdef __GLIBCXX__
   #define ENGINE_COMPAT_STDLIB "libstdcxx"
-#elif defined(_MSC_VER)
+#elifdef _MSC_VER
   #define ENGINE_COMPAT_STDLIB "msvcstl"
 #else
   #define ENGINE_COMPAT_STDLIB "unknown"
@@ -587,23 +519,26 @@ void ValidateAdapterContentSchema(const platform::os::DynLib& adapter, u64 schem
 
 } // namespace
 
-void StageAndPublishHostMounts(io::AsyncVFS& vfs, const Options& options) {
+io::Vfs StageAndPublishHostMounts(io::AsyncVFS& vfs, const Options& options) {
     auto inputs = CollectHostMountInputs(options);
     if (!inputs) {
         throw std::runtime_error(inputs.error());
     }
-    if (inputs->empty()) return;
+    if (inputs->empty()) return {};
 
     auto staged = modding::PackPlanner::StageMountStack(*inputs, modding::SemVer{1, 0, 0}, true);
     if (!staged) {
         throw std::runtime_error("pack/mod staging failed for '" + staged.error().pack_id +
                                  "': " + staged.error().detail);
     }
+    auto scripts = modding::PrepareScriptPacks(*staged, !options.vanilla && options.launch_policy.allow_scripts);
+    if (!scripts) throw std::runtime_error(scripts.error());
     std::scoped_lock lock{GlobalHostMountTracker().mutex};
     ActiveHostMountState& state = GlobalHostMountTracker().by_vfs[&vfs];
     (void)modding::PackPlanner::PublishMountStack(vfs, *staged, &state.mount_ids);
-    PublishPackOrderMounts(vfs, *staged, state.mount_ids);
+    state.scripts = std::move(*scripts);
     state.staged = std::move(*staged);
+    return modding::PublishPackOrderMounts(vfs, state.scripts, &state.mount_ids);
 }
 
 namespace {
@@ -650,9 +585,10 @@ void PersistStartupCookCache(const core::cook::StartupAssetCooker& cooker, const
 
 void RunClientStartupAssetCook(io::AsyncVFS& vfs, core::cook::StartupAssetCooker& cooker, const Options& options,
                                core::cook::CookRunSummary& out_summary) {
+    HostStartupAssetExtractor extractor{vfs.Snapshot(), options};
     cooker.ClearPostProcessors();
     cooker.AddPostProcessor(std::make_unique<core::cook::PixelFaithfulTexturePostProcessor>());
-    cooker.AddPostProcessor(std::make_unique<PngEncodeTexturePostProcessor>());
+    cooker.AddPostProcessor(extractor.MakeImageEncoder());
     cooker.AddPostProcessor(std::make_unique<core::cook::SurfaceMaterialDescriptorPostProcessor>());
     cooker.AddPostProcessor(std::make_unique<core::cook::AudioNormalizationPostProcessor>());
     cooker.AddPostProcessor(std::make_unique<core::cook::SchemaDataTablePostProcessor>());
@@ -660,8 +596,6 @@ void RunClientStartupAssetCook(io::AsyncVFS& vfs, core::cook::StartupAssetCooker
     const fs::path cache_dir = PathFromUtf8(options.profile) / "cook_cache";
     const bool cache_loaded = LoadStartupCookCache(cooker, cache_dir);
 
-    const io::Vfs snap = vfs.Snapshot();
-    HostStartupAssetExtractor extractor{snap, options};
     auto cooked = cooker.RunStartupCook(extractor);
     if (!cooked) {
         ENGINE_LOG_CH_WARN(core::LogChannel::Engine, Str{"startup asset cook failed: "} + cooked.error());
@@ -676,11 +610,10 @@ void RunClientStartupAssetCook(io::AsyncVFS& vfs, core::cook::StartupAssetCooker
 }
 
 Expected<u64, Str> ReloadHostMountsAndMods(io::AsyncVFS& vfs, sim::GameHost& host, const Options& options) {
-    if (options.vanilla || !options.launch_policy.allow_mods) {
+    if (options.vanilla || !options.launch_policy.allow_mods || !options.launch_policy.allow_scripts) {
         return std::unexpected(Str{"mod reload is disabled under --vanilla or locked launch policy"});
     }
-    std::vector<Str> effective_mods;
-    auto inputs = CollectHostMountInputs(options, &effective_mods);
+    auto inputs = CollectHostMountInputs(options);
     if (!inputs) {
         return std::unexpected(std::move(inputs.error()));
     }
@@ -690,6 +623,8 @@ Expected<u64, Str> ReloadHostMountsAndMods(io::AsyncVFS& vfs, sim::GameHost& hos
                                "': " + staged.error().detail);
     }
 
+    auto scripts = modding::PrepareScriptPacks(*staged, !options.vanilla && options.launch_policy.allow_scripts);
+    if (!scripts) return std::unexpected(std::move(scripts.error()));
     ActiveHostMountState previous{};
     std::vector<io::Vfs::mount_id> active_ids;
     {
@@ -701,41 +636,37 @@ Expected<u64, Str> ReloadHostMountsAndMods(io::AsyncVFS& vfs, sim::GameHost& hos
     }
 
     (void)modding::PackPlanner::PublishMountStack(vfs, *staged, &active_ids);
-    std::vector<Str> mod_prefixes;
-    PublishPackOrderMounts(vfs, *staged, active_ids, &mod_prefixes);
+    host.SetPackVfs(modding::PublishPackOrderMounts(vfs, *scripts, &active_ids));
 
     std::vector<StrView> mod_views;
-    const auto& selected_mods = !mod_prefixes.empty() ? mod_prefixes : effective_mods;
-    mod_views.reserve(selected_mods.size());
-    for (const Str& path : selected_mods) {
-        mod_views.emplace_back(path);
-    }
+    mod_views.reserve(scripts->packs.size());
+    for (const auto& pack : scripts->packs) mod_views.emplace_back(pack.first);
 
     if (!host.ReloadMods(mod_views)) {
         // Restore the previous mount stack so both AsyncVFS and module state remain untouched on failure.
-        for (const io::Vfs::mount_id new_id : active_ids) {
-            (void)vfs.RemoveMount(new_id);
-        }
-        std::vector<io::Vfs::mount_id> restored_ids;
-        restored_ids.reserve(previous.staged.entries.size());
-        for (const modding::StagedMountEntry& entry : previous.staged.entries) {
-            if (entry.mount != nullptr) {
-                restored_ids.push_back(vfs.AddMount(entry.mount, entry.priority, entry.id));
-            }
-        }
-        PublishPackOrderMounts(vfs, previous.staged, restored_ids);
+        (void)modding::PackPlanner::PublishMountStack(vfs, std::as_const(previous.staged), &active_ids);
+        host.SetPackVfs(modding::PublishPackOrderMounts(vfs, previous.scripts, &active_ids));
+        previous.mount_ids = std::move(active_ids);
         std::scoped_lock lock{GlobalHostMountTracker().mutex};
-        GlobalHostMountTracker().by_vfs[&vfs] =
-            ActiveHostMountState{std::move(previous.staged), std::move(restored_ids)};
+        GlobalHostMountTracker().by_vfs[&vfs] = std::move(previous);
         return std::unexpected(Str{"game module rejected mod reload"});
     }
 
     const u64 generation = staged->generation;
     {
         std::scoped_lock lock{GlobalHostMountTracker().mutex};
-        GlobalHostMountTracker().by_vfs[&vfs] = ActiveHostMountState{std::move(*staged), std::move(active_ids)};
+        GlobalHostMountTracker().by_vfs[&vfs] =
+            ActiveHostMountState{std::move(*staged), std::move(active_ids), std::move(*scripts)};
     }
     return generation;
+}
+
+void Client::ApplySettingsBodyClasses() const {
+    auto* host = m_present.overlay_host.get();
+    if (host == nullptr || !host->IsInitialized()) return;
+    host->SetBodyClass("high-contrast", m_present.settings_ui.HighContrastEnabled());
+    host->SetBodyClass("reduced-motion", m_present.settings_ui.ReducedMotionEnabled());
+    host->SetBodyClass("safe-clamp-16x9", m_present.settings_ui.SafeClamp16x9Enabled());
 }
 
 void Client::LoadPackOverlayScreens() {
@@ -792,16 +723,33 @@ void Client::LoadPackOverlayScreens() {
     ApplySettingsBodyClasses();
 }
 
+void Client::LoadSettingsTranslations() {
+    const auto& options = m_sim.options;
+    const auto& services = m_sim.host.Services();
+    if (!options.lang.empty() && (services.capability_flags & contract::kServiceCapPackVFS)) {
+        if (const auto order = sim::ReadScriptPackOrder(&services, {}); order) {
+            auto strings = sim::ReadPackTranslations(&services, *order, options.lang);
+            if (strings)
+                m_present.settings_ui.SetTranslations(std::move(*strings));
+            else
+                ENGINE_LOG_CH_WARN(core::LogChannel::Mods, strings.error());
+        }
+    }
+}
+
 void Client::OpenOverlay() {
     const auto& options = m_sim.options;
     const bool vanilla_locked = options.vanilla || m_sim.bridge.perf.vanilla_mode || options.preset == "classic";
-    m_present.document_ui_enabled =
-        !vanilla_locked && (options.ui_backend == "document" || !options.ui_document.empty());
+    const auto backend = static_cast<settings::MenuBackend>(m_present.settings.ui.menu_backend);
+    bool documents = contract::ModuleUsesDocumentUi(m_sim.host.ModuleApi());
+    if (backend != settings::MenuBackend::Auto) documents = backend == settings::MenuBackend::Modern;
+    if (!options.ui_backend.empty()) documents = options.ui_backend == "document";
+    m_present.document_ui_enabled = !vanilla_locked && (documents || !options.ui_document.empty());
     m_present.settings_ui.Initialize(&m_present.settings, m_session.window_size, m_present.document_ui_enabled,
                                      vanilla_locked);
     if (vanilla_locked || !OverlayHost::IsAvailable()) return;
-    if (!m_present.document_ui_enabled && options.ui_document.empty() && options.offscreen) return;
-
+    LoadSettingsTranslations();
+    MountModuleDocuments(m_sim.host, m_core.vfs, options);
     m_present.overlay_host = CreateOverlayHost();
     if (!m_present.overlay_host) return;
     m_present.overlay_host->SetFileLoader(OverlayFileLoader{.ctx = &m_core.vfs, .read = &ReadVfsTextForOverlay});
@@ -812,6 +760,8 @@ void Client::OpenOverlay() {
     }
     (void)m_present.overlay_host->LoadDefaultSystemFonts(options.font);
     m_present.overlay_viewport = m_session.window_size;
+    // Bind settings before parsing the pack or an explicit preview document.
+    m_present.settings_ui.SyncViewModel(*m_present.overlay_host);
     if (!options.ui_document.empty()) {
         if (m_present.overlay_host->LoadDocument(options.ui_document)) return;
         Str markup;

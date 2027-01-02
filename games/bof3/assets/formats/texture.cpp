@@ -105,6 +105,32 @@ void CheckPalette(u32 address, usize count, PaletteArena arena) {
 
 } // namespace
 
+bool DecodeDirect24Rgba(const WordGrid& image, std::span<std::byte> rgba) noexcept {
+    constexpr u32 kRgbStride = 3u;
+    constexpr u32 kRgbaStride = kRgbStride + 1u;
+    const auto width = Direct24Width(image);
+    const auto height = image.height;
+    if (!width || !height || image.words.size() != ::core::usize{image.width} * height ||
+        rgba.size() % kRgbaStride != 0u || rgba.size() / kRgbaStride != ::core::usize{width} * height)
+        return false;
+
+    for (u32 y = 0; y < height; ++y) {
+        const auto* row = image.words.data() + ::core::usize{y} * image.width;
+        const auto channel = [row](u32 offset) {
+            return static_cast<std::byte>(static_cast<u8>(
+                row[offset / kBytesPerWord] >> (std::numeric_limits<u8>::digits * (offset % kBytesPerWord))));
+        };
+        for (u32 x = 0; x < width; ++x) {
+            rgba[0] = channel(x * kRgbStride);
+            rgba[1] = channel(x * kRgbStride + 1u);
+            rgba[2] = channel(x * kRgbStride + 2u);
+            rgba[kRgbStride] = std::byte{std::numeric_limits<u8>::max()};
+            rgba = rgba.subspan(kRgbaStride);
+        }
+    }
+    return true;
+}
+
 TimImage DecodeTim(wire::Bytes bytes) {
     if (wire::Read32(bytes, 0) != kTimMagic) throw std::runtime_error("invalid TIM magic");
     auto flags = wire::Read32(bytes, kTimFlagsOffset);

@@ -1,7 +1,12 @@
 #include "games/bof3/bridge/state/native_runtime.hpp"
 
+#include <engine/core/hash.hpp>
 #include <engine/core/log/log.hpp>
+#include <engine/core/memory/small_vector.hpp>
 
+#include "compat/bus/console.h"
+#include "compat/cdrom/disc.h"
+#include "compat/compat_platform.hpp"
 #include "games/bof3/bridge/host/port.h"
 #include "gpu/gpu_tag.h"
 
@@ -9,8 +14,8 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
-#include <cstring>
 #include <format>
+#include <limits>
 #include <span>
 #include <vector>
 
@@ -43,10 +48,7 @@ extern "C" {
 #include <libgte.h>
 #include <libsnd.h>
 
-void Area_CellDrawRing(void);
-
 int SetupPartEndsStream(const u8* bytes, usize size, usize* offset);
-void Area_RunSetupRecords(u8* script);
 int NativeIsGPUTag(const void* base, unsigned long offset);
 u32* NativeEmiStepPointer(void);
 void* NativeSeqStateA(void);
@@ -196,32 +198,22 @@ void OnSlotForgetAll() {
 
 bool RunSetupParts(u8* script, usize size, std::span<const NativeStateRegion> rest) {
     usize offset = 0u;
-    std::vector<std::span<const u8>> parts;
-    const u8* bytes = script;
-    while (SetupPartEndsStream(bytes, size, &offset) == 0) {
-        if (rest.empty()) return false;
-        parts.emplace_back(bytes, size);
-        bytes = static_cast<const u8*>(rest.front().ptr);
-        size = rest.front().size;
-        rest = rest.subspan(1u);
+    if (SetupPartEndsStream(script, size, &offset) != 0) {
+        Area_RunSetupRecords(script);
+        return true;
     }
-    usize prior = 0u;
-    for (const auto& part : parts) prior += part.size();
-    std::vector<u8> joined;
-    if (prior != 0u) {
-        joined.resize(prior + size);
-        usize at = 0u;
-        for (const auto& part : parts) {
-            if (!part.empty()) {
-                std::memcpy(joined.data() + at, part.data(), part.size());
-                at += part.size();
-            }
-        }
-        if (size != 0u) std::memcpy(joined.data() + at, bytes, size);
-        script = joined.data();
+    // Validate before joining split regions. Streams larger than one sector spill to the heap.
+    for (usize i = 0u; i < rest.size(); ++i) {
+        const auto& region = rest[i];
+        if (SetupPartEndsStream(static_cast<const u8*>(region.ptr), region.size, &offset) == 0) continue;
+
+        ::core::SmallVector<u8, psx::kSectorSize> joined;
+        joined.append({script, size});
+        for (const auto& part : rest.first(i + 1u)) joined.append({static_cast<const u8*>(part.ptr), part.size});
+        Area_RunSetupRecords(joined.data());
+        return true;
     }
-    Area_RunSetupRecords(script);
-    return true;
+    return false;
 }
 
 void InvokeCallback(const LifecycleCallbacks& cb, LifecycleEvent event) noexcept {
@@ -255,6 +247,18 @@ bool FieldLeaderIsIdle() noexcept {
            (g_Game.flags & (GAME_FLAG_MENU_LOCK | GAME_FLAG_SCRIPT_ACTIVE)) == 0u &&
            (g_Game.walk_flags & blocked) == 0u &&
            (g_GameArea.request_flags & (AREA_LOAD_FLAG_WORLD_MAP | AREA_LOAD_FLAG_FISHING)) == 0u;
+}
+
+[[nodiscard]] u32 ReadRngState() noexcept {
+    // ActiveConsole creates a default console on first use. Inspection must leave it unbound.
+    if (!psx::HasActiveConsole()) return 0u;
+    const auto& events = psx::ActiveConsole()->events;
+    if (events.GetRngBackend() == psx::RngBackend::Original) return events.RandSeed();
+
+    // The modern generator advances four words independently of the original 32-bit seed.
+    auto hash = ::core::kFnv1a64OffsetBasis;
+    for (const auto word : events.XoshiroState()) hash = ::core::Fnv1a64MixU64(hash, word);
+    return static_cast<u32>(hash);
 }
 
 void ReadWorldEnemies(WorldState& world) noexcept {
@@ -298,7 +302,14 @@ void ReadWorldParty(WorldState& world, bool has_battle, bool live_battlers) noex
 void OverlayRegistry::Init(std::span<const ProgramImage> catalog, SlotHooks hooks) {
     m_catalog = catalog;
     m_hooks = hooks;
+    ResetImageTracking();
+}
+
+void OverlayRegistry::ResetImageTracking() {
     m_installed.clear();
+    // Each image has at most one installed slot, even across repeated EMI transfers.
+    m_installed.reserve(m_catalog.size());
+    m_activated.assign(m_catalog.size(), false);
     m_pending_index.reset();
 }
 
@@ -329,9 +340,16 @@ usize OverlayRegistry::ImageIndex(const ProgramImage& image) const noexcept {
     return static_cast<usize>(&image - m_catalog.data());
 }
 
+bool OverlayRegistry::WasActivated(StrView name) const noexcept {
+    const auto* image = Named(name);
+    return image && m_activated[ImageIndex(*image)];
+}
+
 void OverlayRegistry::Activate(const ProgramImage& image) {
     const usize idx = ImageIndex(image);
     if (std::ranges::find(m_installed, idx) == m_installed.end()) m_installed.push_back(idx);
+    // Image milestones survive slot eviction until a reset or snapshot restore.
+    m_activated[idx] = true;
     if (m_hooks.on_activate != nullptr) m_hooks.on_activate(image);
 }
 
@@ -347,8 +365,7 @@ void OverlayRegistry::ForgetOverlapping(u32 start, u32 end) {
 }
 
 void OverlayRegistry::ForgetAll() {
-    m_installed.clear();
-    m_pending_index.reset();
+    ResetImageTracking();
     if (m_hooks.on_forget_all != nullptr) m_hooks.on_forget_all();
 }
 
@@ -432,10 +449,10 @@ void ResetRestoredOrderingTables() noexcept {
     for (u32 layer = 0u; layer < GFX_LAYER_COUNT; ++layer) {
         g_GfxOTHeads[layer] = &g_GfxLayerLinks[cur_buf][layer];
     }
-    for (u32 row = 0u; row < AREA_CELL_GRID_ROWS; ++row) {
-        for (u32 col = 0u; col < AREA_CELL_PACKET_BANK_COUNT; ++col) {
-            g_AreaCellPacketLists[row][col].head = nullptr;
-            g_AreaCellPacketLists[row][col].tail = reinterpret_cast<P_TAG*>(&g_AreaCellPacketLists[row][col]);
+    for (auto& row : g_AreaCellPacketLists) {
+        for (auto& list : row) {
+            list.head = nullptr;
+            list.tail = reinterpret_cast<P_TAG*>(&list);
         }
     }
     // Guarantee Camera_Update rebuilds cell packets for both double-buffered display slots.
@@ -459,26 +476,45 @@ void RebuildRestoredScenePackets() noexcept {
     ApplyMatrix(&g_CameraMatrix, &view, &trans);
     g_CameraMatrix.t[0] = trans.vx + g_AreaCameraOffsetX;
     g_CameraMatrix.t[1] = trans.vy + g_AreaCameraOffsetY;
-    g_CameraMatrix.t[2] = trans.vz + g_AreaCameraOffsetZ + 0x1194;
+    constexpr i32 kFieldCameraDepth = 0x1194;
+    g_CameraMatrix.t[2] = trans.vz + g_AreaCameraOffsetZ + kFieldCameraDepth;
     SetRotMatrix(&g_CameraMatrix);
     SetTransMatrix(&g_CameraMatrix);
     Area_CellDrawRing();
 }
 
+::core::u64 HashNativeProgress(::core::u64 hash) noexcept {
+    const auto mix_bytes = [&hash](const auto& bank) {
+        hash = ::core::Fnv1a64Update(hash, std::as_bytes(std::span{bank}));
+    };
+    mix_bytes(g_SaveData.scene_flag_rows);
+    mix_bytes(g_SaveData.scene_event_flags);
+    mix_bytes(g_SaveData.chest_flags);
+    mix_bytes(g_SaveData.inventory_ids);
+    mix_bytes(g_SaveData.inventory_counts);
+    mix_bytes(g_SaveData.vital_item_ids);
+    mix_bytes(g_SaveData.ability_stock);
+    mix_bytes(g_SaveData.gene_combos);
+    return ::core::Fnv1a64MixU64(hash, g_SaveData.found_genes);
+}
+
 WorldState ReadWorldState() noexcept {
     WorldState world{};
-    world.scenario_id = g_ScenarioState.scenario_id;
-    world.scenario_step = g_ScenarioState.step;
+    constexpr u32 kScenarioBits = std::numeric_limits<u8>::digits;
+    world.scenario_id = psx::compat::SignExtend<kScenarioBits>(static_cast<u8>(g_ScenarioState.scenario_id));
+    world.scenario_step = psx::compat::SignExtend<kScenarioBits>(static_cast<u8>(g_ScenarioState.step));
     world.area_id = g_GameArea.area_id;
     world.game_mode = g_GameMode;
     world.zenny = static_cast<u32>(g_SaveData.zenny);
     world.battle_count = static_cast<u32>(g_SaveData.battle_count);
     world.frame_count = g_FrameCount;
+    world.rng_state = ReadRngState();
     const auto& clk = g_SaveData.play_clock;
-    world.play_frames = ((static_cast<u32>(clk.hours) * 3600u) + (static_cast<u32>(clk.minutes) * 60u) +
-                         static_cast<u32>(clk.seconds)) *
-                            GAME_CLOCK_THIRTIETHS_PER_SECOND +
-                        static_cast<u32>(clk.thirtieths);
+    world.play_frames =
+        ((static_cast<u32>(clk.hours) * GAME_CLOCK_MINUTES_PER_HOUR + clk.minutes) * GAME_CLOCK_SECONDS_PER_MINUTE +
+         static_cast<u32>(clk.seconds)) *
+            GAME_CLOCK_THIRTIETHS_PER_SECOND +
+        static_cast<u32>(clk.thirtieths);
     world.pos_x = g_Game.members[0].pos.x.fixed;
     world.pos_y = g_Game.members[0].pos.y.fixed;
     world.pos_z = g_Game.members[0].pos.z.fixed;
@@ -531,8 +567,11 @@ bool ReadIsLoadingTransition() noexcept {
     case GAME_MODE_ABILITY_MENU:
     case GAME_MODE_SHISU:
         return substate == 0u || substate == 2u;
-    case GAME_MODE_BATTLE:
-        return (substate == 3u || substate == 7u) && g_AreaCameraMoving == 0;
+    case GAME_MODE_BATTLE: {
+        constexpr u32 kBattleLoad = 3u;
+        constexpr u32 kFieldRestore = 7u;
+        return (substate == kBattleLoad || substate == kFieldRestore) && g_AreaCameraMoving == 0;
+    }
     default:
         return false;
     }
@@ -613,27 +652,27 @@ int SetupPartEndsStream(const u8* bytes, usize size, usize* offset) {
     return 0;
 }
 
-void Port_RunAreaSetupRecords(u8* script) {
-    const auto address = reinterpret_cast<::core::uptr>(script);
-    const auto holds_script = [address](const NativeStateRegion& region) {
+void Port_RunAreaSetupRecords(u8* cursor) {
+    const auto address = reinterpret_cast<::core::uptr>(cursor);
+    const auto holds_cursor = [address](const NativeStateRegion& region) {
         return address - reinterpret_cast<::core::uptr>(region.ptr) < region.size;
     };
     for (const NativeImage& image : std::span(native_images, static_cast<usize>(native_image_count))) {
         for (const NativeStateChunk& chunk :
              std::span(image.state_chunks, static_cast<usize>(image.state_chunk_count))) {
             const std::span records(chunk.regions, static_cast<usize>(chunk.count));
-            const auto part = std::ranges::find_if(records, holds_script);
+            const auto part = std::ranges::find_if(records, holds_cursor);
             if (part == records.end()) continue;
             const usize size = part->size - (address - reinterpret_cast<::core::uptr>(part->ptr));
             const auto next = static_cast<usize>(part - records.begin()) + 1u;
-            if (!bof3::bridge::RunSetupParts(script, size, records.subspan(next))) {
+            if (!bof3::bridge::RunSetupParts(cursor, size, records.subspan(next))) {
                 ENGINE_LOG_CH_ERROR(::core::LogChannel::Game,
                                     std::format("area setup stream has no end: {}", image.id));
             }
             return;
         }
     }
-    Area_RunSetupRecords(script);
+    Area_RunSetupRecords(cursor);
 }
 
 int NativeIsGPUTag(const void* base, unsigned long offset) {
@@ -655,7 +694,7 @@ int IsTitleLoad(u8 site) {
     return (site == HOOK_RESUME_FIRST_LOAD || site == HOOK_RESUME_GAME_LOAD || site == HOOK_RESUME_TITLE_LOAD) ? 1 : 0;
 }
 
-i32 ResumeGameLoop(void) {
+void ResumeGameLoop(void) {
     for (;;) {
         g_GameModeHandlers[g_GameMode]();
         Game_UpdateClock();

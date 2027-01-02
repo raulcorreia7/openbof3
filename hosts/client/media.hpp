@@ -47,7 +47,7 @@ public:
     void SetAudioMastering(bool studio_mastering, bool audio_ducking) noexcept;
     [[nodiscard]] bool IsAudioActive() const noexcept;
     void BindVideoProvider(sim::HostBridge& bridge, const io::AsyncVFS* vfs) noexcept;
-    void Update(sim::RenderFrameOutput& frame, f64 dt, u32 width = 1280, u32 height = 720);
+    void Update(sim::RenderFrameOutput& frame, f64 dt, u32 width = 1280, u32 height = 720, f32 volume = 1.0f);
     [[nodiscard]] AudioMeterSnapshot MeterSnapshot() const noexcept {
         return m_audio ? m_audio->MeterSnapshot() : AudioMeterSnapshot{};
     }

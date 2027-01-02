@@ -26,8 +26,13 @@ using VfxCue = ::EngineVfxCue;
 
 inline constexpr core::u32 kLightPriorityPersistentWorld = ENGINE_LIGHT_PRIORITY_PERSISTENT_WORLD;
 inline constexpr core::u32 kLightPrioritySecondaryAccent = ENGINE_LIGHT_PRIORITY_SECONDARY_ACCENT;
+inline constexpr core::u32 kLightFlagCastsShadow = ENGINE_LIGHT_FLAG_CASTS_SHADOW;
+inline constexpr core::u32 kLightFlagWorldSpace = ENGINE_LIGHT_FLAG_WORLD_SPACE;
+inline constexpr core::u32 kLightFlagViewDepth = ENGINE_LIGHT_FLAG_VIEW_DEPTH;
+inline constexpr core::u32 kVfxCueFlagHasLight = ENGINE_VFX_CUE_FLAG_HAS_LIGHT;
 inline constexpr core::u32 kShadowCasterFlagNone = ENGINE_SHADOW_CASTER_FLAG_NONE;
 inline constexpr core::u32 kShadowCasterFlagGrounded = ENGINE_SHADOW_CASTER_FLAG_GROUNDED;
+inline constexpr core::u32 kShadowCasterFlagWorldSpace = ENGINE_SHADOW_CASTER_FLAG_WORLD_SPACE;
 inline constexpr core::u8 kAudioMixQualityHardware16 = ENGINE_AUDIO_MIX_QUALITY_HARDWARE16;
 inline constexpr core::u8 kAudioMixQualityStudioFloat32 = ENGINE_AUDIO_MIX_QUALITY_STUDIO_FLOAT32;
 

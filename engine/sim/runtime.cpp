@@ -12,7 +12,12 @@
 
 namespace sim {
 
-SimRuntime::SimRuntime() = default;
+SimRuntime::SimRuntime()
+    : m_memory(core::MemoryContextConfig{
+          .frame_reserve_bytes = core::kDefaultFrameReservePerBuffer * ENGINE_SIM_ARENA_SCALE,
+          .scene_reserve_bytes = core::kDefaultAreaReserveBytes * ENGINE_SIM_ARENA_SCALE,
+      }) {}
+
 SimRuntime::~SimRuntime() = default;
 
 void SimRuntime::BeginFrame(f64 dt, bool decommit_excess) {

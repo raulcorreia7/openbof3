@@ -163,6 +163,7 @@ Hd2dPostConfig MakeHd2dPostPreset(Hd2dPresetId id) noexcept {
     Hd2dPostConfig cfg{};
     switch (id) {
     case Hd2dPresetId::ClassicCrisp:
+        cfg.precise_geometry = false;
         cfg.bloom.enabled = false;
         cfg.dof.enabled = false;
         cfg.tonemap.mode = Hd2dTonemapMode::Neutral;
@@ -286,6 +287,7 @@ Hd2dPostConfig BuildHd2dPostConfigFromSettings(const settings::VideoSettings& vi
     cfg.hide_painted_shadows = video.hide_painted_shadows;
     cfg.radiance_all_lighting = video.radiance_all_lighting;
     cfg.precise_geometry = video.precise_geometry;
+    cfg.fxaa = video.FxaaEnabled();
 
     cfg.color_grade = static_cast<u8>(std::clamp(video.color_grade, 0, settings::kMaxColorGradeMode));
     cfg.hdr_mode = static_cast<u8>(std::clamp(video.hdr_mode, 0, static_cast<core::i32>(settings::HdrMode::On)));

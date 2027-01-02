@@ -1,16 +1,12 @@
-#include <bof3/assets/formats/area.hpp>
 #include <bof3/assets/formats/encounters.hpp>
-#include <bof3/assets/formats/texture.hpp>
 #include <bof3/assets/import/retail_tables.hpp>
 #include <bof3/assets/schema/cooked_content.hpp>
-#include <bof3/assets/schema/map_geometry.hpp>
 #include <engine/core/raii/scope_exit.hpp>
 
 #include "catalog.hpp"
 #include "field_tile_bake.hpp"
 
 #include <algorithm>
-#include <ankerl/unordered_dense.h>
 #include <array>
 #include <condition_variable>
 #include <exception>
@@ -19,11 +15,6 @@
 #include <stdexcept>
 #include <utility>
 
-namespace bof3::assets::import {
-std::vector<MapQuad> DecodeMapGeometry(const bof3::assets::formats::MapLayout& map, ByteSpan executable,
-                                       std::vector<u32>& descriptors);
-} // namespace bof3::assets::import
-
 namespace {
 
 using namespace bof3::assets::import;
@@ -31,77 +22,10 @@ using namespace bof3::assets::import::field_bake;
 using namespace bof3::assets::formats;
 using bof3::FieldMap;
 
-constexpr u32 kFieldTextureType = 3u;
-constexpr usize kRgbaChannels = 4u;
-constexpr f32 kCornerHeightScale = 16.0f;
-constexpr usize kCornerBackRight = 3u;
 constexpr u8 kEmptyEncounterSlot = 255u;
 constexpr u32 kFieldLoadWorkerThreads = 0u;
 constexpr usize kLazyAreaCacheEntries = 16u;
 constexpr usize kLazyAreaCacheBytes = usize{32} * 1024u * 1024u;
-
-FieldTexture DecodeTerrain(const EmiArchive& archive, ByteSpan executable, FieldMap& area) {
-    const auto map = ParseArea(Entry(archive, kUsaAddresses.map));
-    const auto& layout = map.Layout();
-    FieldTexture texture{ParseTexture(kFieldUpload, Entry(archive, kFieldUpload, kFieldTextureType)).image,
-                         ParsePalette(kFieldPalette, Entry(archive, kFieldPalette)).colors};
-    area.width = layout.width;
-    area.height = layout.height;
-    area.decoded_cell_count = static_cast<u32>(layout.cells.size());
-    const u16 bg = layout.colors[0];
-    const f32 bg_r = static_cast<f32>(bg & 31u) / 31.0f;
-    const f32 bg_g = static_cast<f32>((bg >> 5u) & 31u) / 31.0f;
-    const f32 bg_b = static_cast<f32>((bg >> 10u) & 31u) / 31.0f;
-    area.clear_color = Vec4{bg_r, bg_g, bg_b, 1.0f};
-    auto descriptors = layout.descriptors;
-    area.geometry = DecodeMapGeometry(layout, executable, descriptors);
-    DecodeCellPatches(layout, descriptors, area);
-    const auto slots = BuildAnimatedSlots(layout, texture, descriptors, area);
-    area.atlas_width = kAtlasColumns * kTileSize;
-    area.atlas_height = static_cast<u32>((slots.size() + kAtlasColumns - 1u) / kAtlasColumns) * kTileSize;
-    area.atlas.resize(usize{area.atlas_width} * area.atlas_height * kRgbaChannels);
-    area.tile_blend.resize(slots.size(), 0u);
-    std::vector<u32> colors(slots.size());
-    for (usize i = 0u; i < colors.size(); ++i) {
-        const u32 desc = slots[i].descriptor;
-        const u8 semi = static_cast<u8>((desc >> 15u) & 1u);
-        const u8 abr = static_cast<u8>((desc >> 12u) & 3u);
-        area.tile_blend[i] = static_cast<u8>(semi | (abr << 1u));
-        colors[i] = BakeTile(layout, texture, area, i, slots[i]);
-    }
-
-    area.tiles.reserve(layout.tiles.size());
-    area.cell_codes.reserve(layout.tiles.size());
-    area.corner_heights.reserve(layout.tiles.size());
-    area.cell_flags.reserve(layout.tiles.size());
-    area.grid.reserve(layout.tiles.size());
-    area.colors.reserve(layout.tiles.size());
-    for (const auto& tile : layout.tiles) {
-        const auto flags = bof3::DecodeCellCodeFlags(tile.code);
-        area.tiles.push_back(bof3::HasFlag(flags, bof3::CellFlags::Blocked) ? 1u : 0u);
-        area.cell_codes.push_back(tile.code);
-        area.cell_flags.push_back(flags);
-        area.grid.push_back(tile.grid);
-        area.corner_heights.push_back({static_cast<f32>(tile.corners[0]) / kCornerHeightScale,
-                                       static_cast<f32>(tile.corners[1]) / kCornerHeightScale,
-                                       static_cast<f32>(tile.corners[2]) / kCornerHeightScale,
-                                       static_cast<f32>(tile.corners[kCornerBackRight]) / kCornerHeightScale});
-        area.colors.push_back(colors.at(tile.grid));
-    }
-    if (!layout.heights.empty()) {
-        area.lifted_corner_heights.reserve(layout.tiles.size());
-        for (usize i = 0u; i < layout.tiles.size(); ++i) {
-            const i32 lift = i < layout.heights.size() ? static_cast<i8>(std::to_integer<u8>(layout.heights[i])) : 0;
-            const auto& tc = layout.tiles[i].corners;
-            area.lifted_corner_heights.push_back(
-                {static_cast<f32>(static_cast<i8>(tc[0] + lift)) / kCornerHeightScale,
-                 static_cast<f32>(static_cast<i8>(tc[1] + lift)) / kCornerHeightScale,
-                 static_cast<f32>(static_cast<i8>(tc[2] + lift)) / kCornerHeightScale,
-                 static_cast<f32>(static_cast<i8>(tc[kCornerBackRight] + lift)) / kCornerHeightScale});
-        }
-    }
-    return texture;
-}
 
 void DecodeUnits(const EmiArchive& archive, ByteSpan battle, FieldMap& area) {
     const auto block = ParseEncounters(Entry(archive, kUsaAddresses.encounters));
@@ -209,7 +133,7 @@ struct LazyAreaSource {
                                                                                       kLazyAreaCacheBytes};
     mutable core::BoundedLRUCache<u32, std::shared_ptr<const std::vector<byte>>> encoded_cache{kLazyAreaCacheEntries,
                                                                                                kLazyAreaCacheBytes};
-    mutable ankerl::unordered_dense::map<u32, std::shared_ptr<InFlightDecode>> in_flight;
+    mutable std::vector<std::shared_ptr<InFlightDecode>> in_flight;
 
     [[nodiscard]] FieldMap DecodeUncached(u32 area_index) const {
         const io::Vfs* overlay_ptr = has_overlays ? &overlays : nullptr;
@@ -236,8 +160,7 @@ struct LazyAreaSource {
                     out_map = *hit;
                     return true;
                 }
-                if (const auto it = in_flight.find(area_index); it != in_flight.end()) {
-                    auto pending = it->second;
+                if (const auto pending = in_flight[area_index]) {
                     cv.wait(lock, [&] { return pending->done; });
                     if (pending->result != nullptr) {
                         out_map = pending->result;
@@ -250,43 +173,40 @@ struct LazyAreaSource {
                     cached_encoded = *enc_hit;
                 }
                 flight = std::make_shared<InFlightDecode>();
-                in_flight.emplace(area_index, flight);
+                in_flight[area_index] = flight;
             }
 
-            std::shared_ptr<const FieldMap> shared_result;
-            Str decode_error;
             auto finish_guard = core::raii::MakeScopeExit([&] {
                 {
-                    std::lock_guard lock(mutex);
-                    if (shared_result != nullptr) {
-                        const usize cost = EstimateFieldMapBytes(*shared_result);
-                        if (cost <= kLazyAreaCacheBytes) (void)decoded_cache.Put(area_index, shared_result, cost);
-                    }
-                    flight->result = shared_result;
-                    flight->error = decode_error;
+                    std::scoped_lock lock(mutex);
                     flight->done = true;
-                    in_flight.erase(area_index);
+                    in_flight[area_index].reset();
                 }
                 cv.notify_all();
             });
 
             try {
+                std::shared_ptr<const FieldMap> result;
                 if (cached_encoded != nullptr) {
                     if (auto decoded = bof3::DecodeFieldMap(*cached_encoded); decoded) {
-                        shared_result = std::make_shared<const FieldMap>(std::move(*decoded));
-                        out_map = shared_result;
-                        return true;
+                        result = std::make_shared<const FieldMap>(std::move(*decoded));
                     }
                 }
-                shared_result = std::make_shared<const FieldMap>(DecodeUncached(area_index));
-                out_map = shared_result;
+                if (!result) result = std::make_shared<const FieldMap>(DecodeUncached(area_index));
+                const usize cost = EstimateFieldMapBytes(*result);
+                if (cost <= kLazyAreaCacheBytes) {
+                    std::scoped_lock lock(mutex);
+                    (void)decoded_cache.Put(area_index, result, cost);
+                }
+                flight->result = result;
+                out_map = std::move(result);
                 return true;
             } catch (const std::exception& e) {
-                decode_error = e.what();
+                flight->error = e.what();
             } catch (...) {
-                decode_error = "unknown error decoding area";
+                flight->error = "unknown error decoding area";
             }
-            if (error != nullptr) *error = decode_error;
+            if (error != nullptr) *error = flight->error;
             return false;
         } catch (const std::exception& e) {
             if (error != nullptr) *error = e.what();
@@ -310,7 +230,7 @@ struct LazyAreaSource {
             return false;
         }
         {
-            std::lock_guard lock(mutex);
+            std::scoped_lock lock(mutex);
             if (auto* hit = encoded_cache.find(area_index); hit != nullptr && *hit != nullptr) {
                 out_bytes = *hit;
                 return true;
@@ -323,7 +243,7 @@ struct LazyAreaSource {
             const usize cost = encoded.size();
             auto shared = std::make_shared<const std::vector<byte>>(std::move(encoded));
             if (cost <= kLazyAreaCacheBytes) {
-                std::lock_guard lock(mutex);
+                std::scoped_lock lock(mutex);
                 (void)encoded_cache.Put(area_index, shared, cost);
             }
             out_bytes = std::move(shared);
@@ -381,6 +301,7 @@ void BindLazyAreaLoader(const io::Vfs& files, Span<const DiscFileEntry> index, c
         content.area_manifest.push_back(
             {std::filesystem::path(area_files[i].path).stem().string(), area_files[i].path, static_cast<u32>(i)});
     }
+    state->in_flight.resize(area_files.size());
     state->area_files = std::move(area_files);
     content.area_source_ctx = state.get();
     content.load_area_fn = &DecodeLazyAreaThunk;

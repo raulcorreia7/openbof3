@@ -103,6 +103,7 @@ public:
 
     void SetScriptEntries(Span<const CatalogEntry> entries);
     [[nodiscard]] Expected<void, Str> ApplyModToml(StrView data);
+    void SetModStrings(StringTable strings);
     [[nodiscard]] Expected<void, Str> ApplyLocalToml(StrView data);
     [[nodiscard]] Expected<void, Str> RegisterLocaleToml(const LocaleId& locale, StrView data);
     [[nodiscard]] Expected<void, Str> SetFallbackToml(StrView data);
@@ -127,6 +128,10 @@ private:
         StringTable strings{};
     };
 
+    using Layer = StringTable CatalogSnapshot::*;
+    void PublishContentLocked(std::shared_ptr<CatalogSnapshot> next);
+    void ReplaceLayer(Layer layer, StringTable strings);
+    [[nodiscard]] Expected<void, Str> ApplyLayerToml(Layer layer, StrView data);
     void RebuildLocaleChainLocked(CatalogSnapshot& next) const;
 
     mutable std::shared_mutex m_mutex{};

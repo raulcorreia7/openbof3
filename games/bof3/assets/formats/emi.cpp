@@ -122,6 +122,32 @@ EmiArchive ParseEmiToc(std::span<const std::byte> header_sector, u64 file_size) 
     return archive;
 }
 
+std::optional<std::span<const std::byte>> SliceEmiEntry(std::span<const std::byte> archive, u32 ram_ptr,
+                                                        u16 file_type) {
+    if (archive.size() < kEmiSectorSize) return std::nullopt;
+    const auto toc = ParseEmiToc(archive.first(kEmiSectorSize), archive.size());
+    for (const auto& entry : toc.entries) {
+        if (entry.file_type == file_type && entry.ram_ptr == ram_ptr) {
+            return archive.subspan(static_cast<usize>(entry.offset), entry.size);
+        }
+    }
+    return std::nullopt;
+}
+
+std::span<const std::byte> FindEntry(const EmiArchive& archive, u32 address, u16 type) noexcept {
+    for (const auto& file : archive.entries) {
+        if (file.file_type == type && file.ram_ptr == address) return file.payload;
+    }
+    return {};
+}
+
+std::span<const std::byte> Entry(const EmiArchive& archive, u32 address, u16 type) {
+    for (const auto& file : archive.entries) {
+        if (file.file_type == type && file.ram_ptr == address) return file.payload;
+    }
+    throw std::runtime_error("missing catalog archive entry");
+}
+
 EmiArchive ParseEmi(std::span<const std::byte> bytes) {
     EmiArchive archive = ParseEmiToc(bytes, bytes.size());
     const auto table_end =

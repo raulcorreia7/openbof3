@@ -13,13 +13,6 @@ import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-CAMPAIGN_PACKS = (
-    "base",
-    "vanilla_caps",
-    "enhanced_modern",
-    "escape_rule",
-    "menu_labels",
-)
 
 
 def copy_file(source: Path, destination: Path) -> None:
@@ -57,35 +50,18 @@ def build_examples(stage: Path) -> None:
 
 def stage_files(build: Path, stage: Path, include_game: bool) -> None:
     # One build tree supplies the module, host and runtime.
-    subprocess.run(
-        ["cmake", "--install", build, "--component", "GameSDK", "--prefix", stage],
-        check=True,
-    )
+    components = ("GameSDK", "GameRuntime") if include_game else ("GameSDK",)
+    for component in components:
+        subprocess.run(
+            ["cmake", "--install", build, "--component", component, "--prefix", stage],
+            check=True,
+        )
     for name in ("CMakeLists.txt", "game.c", "game.cpp", "pack.toml"):
         copy_file(ROOT / "sdk/tests/external" / name, stage / "example" / name)
     if include_game:
         build_examples(stage)
     for notice in sorted((ROOT / "docs/notices").glob("*.txt")):
         copy_file(notice, stage / "notices" / notice.name)
-    if not include_game:
-        return
-    for target in (
-        "bin/openbof",
-        "bin/openbof-launcher",
-        "lib/game.so",
-        "lib/bof3_importer.so",
-    ):
-        copy_file(build / target, stage / target)
-    for library in sorted((build / "lib").glob("libengine*.so*")):
-        destination = stage / "lib" / library.name
-        if not destination.exists():
-            copy_file(library, destination)
-    for pack in CAMPAIGN_PACKS:
-        source = ROOT / "games/bof3/packs" / pack
-        dest = stage / "packs" / pack
-        for item in sorted(source.rglob("*")):
-            if item.is_file():
-                copy_file(item, dest / item.relative_to(source))
 
 
 def relocate(stage: Path) -> list[str]:
@@ -162,9 +138,19 @@ def split_symbols(stage: Path) -> None:
 
 
 def write_metadata(stage: Path, include_game: bool, libraries: list[str]) -> None:
-    text = """OpenBOF Linux development build
+    text = "OpenBOF for Linux\n"
+    if include_game:
+        text += """
+Set BOF3_DISC to your retail disc image. From the unpacked directory, run
+  bin/openbof --disc "$BOF3_DISC"
 
-Run these commands from the unpacked directory.
+Press F10 to open settings with the default keyboard layout.
+
+To try the included gameplay mods, run
+  bin/openbof --disc "$BOF3_DISC" --mod packs/world_tier --mod packs/true_hit_2rn
+"""
+    text += """
+Build the SDK example from the unpacked directory.
   cmake -S example -B example-build -DCMAKE_PREFIX_PATH="$PWD"
   cmake --build example-build
   bin/host_headless --pack example --game "$(cat example-build/module.txt)"
@@ -181,14 +167,13 @@ Play the included SDK examples without building anything.
 The C example moves a marker with the arrows. Confirm centers it.
 The C++ example is a paddle match. Move with Up and Down. First to seven
 wins. Confirm restarts the match. F7 reloads the C++ module and restores play.
-
-  bin/openbof --disc "$BOF3_DISC" --profile "$HOME/.local/share/openbof-test"
-  bin/openbof --disc "$BOF3_DISC" --mod packs/enhanced_modern --mod packs/escape_rule
 """
     text += "\nSystem library requirements\n" + "\n".join(libraries) + "\n"
     (stage / "README.txt").write_text(text)
     files = []
     for path in sorted(stage.rglob("*")):
+        if path.is_symlink():
+            raise ValueError(f"unexpected staged symlink {path}")
         if path.is_dir():
             continue
         with path.open("rb") as source:
@@ -214,6 +199,11 @@ wins. Confirm restarts the match. F7 reloads the C++ module and restores play.
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("build", type=Path, help="configured Linux preset directory")
+    parser.add_argument(
+        "--prebuilt",
+        action="store_true",
+        help="stage the existing build without running a nested build",
+    )
     parser.add_argument("--jobs", type=int, default=4, help="parallel build jobs")
     parser.add_argument(
         "output", type=Path, help="new directory outside the build tree"
@@ -237,23 +227,22 @@ def main() -> None:
     if output.is_relative_to(args.build.resolve()):
         parser.error("output must be outside the input directories")
     try:
-        targets = ["host_headless"]
-        if args.game:
-            targets.extend(
-                ["host_desktop", "host_launcher", "bof3_game", "bof3_importer"]
+        if not args.prebuilt:
+            targets = ["host_headless"]
+            if args.game:
+                targets.extend(["host_desktop", "host_launcher", "bof3_modules"])
+            subprocess.run(
+                [
+                    "cmake",
+                    "--build",
+                    args.build,
+                    "--parallel",
+                    str(args.jobs),
+                    "--target",
+                    *targets,
+                ],
+                check=True,
             )
-        subprocess.run(
-            [
-                "cmake",
-                "--build",
-                args.build,
-                "--parallel",
-                str(args.jobs),
-                "--target",
-                *targets,
-            ],
-            check=True,
-        )
         output.parent.mkdir(exist_ok=True, parents=True)
         with tempfile.TemporaryDirectory(dir=output.parent) as temp:
             stage = Path(temp) / "openbof"

@@ -29,9 +29,13 @@ if(BUILD_TESTING)
 			list(APPEND consumer_platform "-D${key}=${${key}}")
 		endif()
 	endforeach()
-	set(_sdk_asan OFF)
-	if(CMAKE_C_FLAGS MATCHES "fsanitize=address" OR CMAKE_CXX_FLAGS MATCHES "fsanitize=address")
-		set(_sdk_asan ON)
+	# Match the sanitizer runtime in the installed libraries, including dynamically loaded games.
+	string(REGEX MATCH "-fsanitize=[^ ]+" sanitizer_flag "${CMAKE_C_FLAGS} ${CMAKE_CXX_FLAGS}")
+	if(sanitizer_flag)
+		foreach(lang IN ITEMS C CXX)
+			list(APPEND consumer_platform "-DCMAKE_${lang}_COMPILER=${CMAKE_${lang}_COMPILER}"
+				"-DCMAKE_${lang}_FLAGS=${sanitizer_flag}")
+		endforeach()
 	endif()
 	add_test(NAME sdk_external_c_game
 		COMMAND "${CMAKE_COMMAND}"
@@ -45,7 +49,6 @@ if(BUILD_TESTING)
 			"-DROOT=${PROJECT_BINARY_DIR}"
 			"-DREQUIRE_HOST=$<TARGET_EXISTS:Engine::Headless>"
 			"-DHAS_EDITOR_FFI=$<TARGET_EXISTS:engine_editor_ffi>"
-			"-DENABLE_ASAN=${_sdk_asan}"
 			"-DCONFIG=$<CONFIG>"
 			-P "${CMAKE_CURRENT_SOURCE_DIR}/tests/external.cmake"
 	)
@@ -115,6 +118,7 @@ engine_library(engine_editor_ffi
 		"${_editor_ffi_staged_inc}/sdk/editor_ffi.h"
 	PRIVATE_LIBS
 		engine::sim
+		engine::modding
 		engine::core
 		engine::platform
 		engine::io
@@ -123,6 +127,10 @@ engine_library(engine_editor_ffi
 	PRIVATE_DEFS
 		ENGINE_EDITOR_FFI_BUILD=1
 )
+if(TARGET engine_client AND ENGINE_RHI_BACKEND STREQUAL "sdl_gpu")
+	target_link_libraries(engine_editor_ffi PRIVATE engine::client)
+	target_compile_definitions(engine_editor_ffi PRIVATE ENGINE_EDITOR_NATIVE_RENDERER=1)
+endif()
 set_target_properties(engine_editor_ffi PROPERTIES
 	EXPORT_NAME EditorFFI
 	INTERFACE_COMPILE_FEATURES ""
@@ -133,19 +141,28 @@ set_target_properties(engine_editor_ffi PROPERTIES
 	LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/lib"
 	RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/lib"
 )
-target_link_options(engine_editor_ffi PRIVATE
-	$<$<AND:$<PLATFORM_ID:Linux>,$<CXX_COMPILER_ID:GNU,Clang>>:-Wl,--exclude-libs,ALL>
-)
+if(UNIX AND NOT APPLE AND NOT EMSCRIPTEN)
+	set(editor_exports "${CMAKE_CURRENT_BINARY_DIR}/editor_ffi.ver")
+	file(GENERATE OUTPUT "${editor_exports}" CONTENT "{ global: engine_editor_*; local: *; };\n")
+	set_property(TARGET engine_editor_ffi APPEND PROPERTY LINK_DEPENDS "${editor_exports}")
+	target_link_options(engine_editor_ffi PRIVATE "-Wl,--version-script=${editor_exports}")
+endif()
 
 set(ENGINE_EDITOR_FFI_VERSION "1.0.0")
 set(ENGINE_EDITOR_FFI_PC_PREFIX_REL "../..")
+if(NOT WIN32)
+	set(ENGINE_EDITOR_FFI_PC_RPATH " -Wl,-rpath,\${libdir}")
+endif()
 configure_file(
 	"${CMAKE_CURRENT_SOURCE_DIR}/cmake/engine_editor_ffi.pc.in"
 	"${CMAKE_CURRENT_BINARY_DIR}/engine_editor_ffi.pc"
 	@ONLY
 )
 
-install(TARGETS engine_editor_ffi
+if(PROJECT_IS_TOP_LEVEL AND MINGW AND CMAKE_CROSSCOMPILING)
+	set(editor_runtime_deps RUNTIME_DEPENDENCY_SET EditorFFI)
+endif()
+install(TARGETS engine_editor_ffi ${editor_runtime_deps}
 	FILE_SET HEADERS DESTINATION include COMPONENT EditorFFI
 	LIBRARY DESTINATION lib COMPONENT EditorFFI
 	ARCHIVE DESTINATION lib COMPONENT EditorFFI
@@ -180,6 +197,9 @@ if(BUILD_TESTING)
 		NO_WARNINGS
 	)
 	add_dependencies(sdk_editor_ffi_c_test test_editor_ffi_starter_game)
+	if(TARGET engine_client AND ENGINE_RHI_BACKEND STREQUAL "sdl_gpu")
+		target_compile_definitions(sdk_editor_ffi_c_test PRIVATE EDITOR_FFI_TEST_GPU=1)
+	endif()
 	set_target_properties(sdk_editor_ffi_c_test PROPERTIES
 		C_STANDARD 11
 		C_STANDARD_REQUIRED ON

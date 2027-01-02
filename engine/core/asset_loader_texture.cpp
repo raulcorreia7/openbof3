@@ -10,27 +10,26 @@
 #include <cmath>
 #include <utility>
 
-namespace core {} // namespace core
-
-namespace core::detail {
+namespace core {
 
 Expected<DecodedTextureAsset, SemanticError> DecodeTextureBytes(ByteSpan bytes, StrView path, StrView pack_id,
                                                                 StrView extension) {
     DecodedTextureAsset out{};
     out.path = Str(path);
     out.pack_id = Str(pack_id);
-    if (EqualsIgnoreCaseAscii(extension, ".ktx2") || EndsWithIgnoreCaseAscii(path, ".ktx2")) {
-        auto ktx = DecodeKtx2(bytes);
-        if (!ktx || !ktx->custom) return std::unexpected(SemanticError::ParseFailed);
-        const auto hdr = std::static_pointer_cast<const DecodedKTX2Header>(ktx->custom);
+    if (EqualsIgnoreCaseAscii(extension, ".ktx2") || detail::EndsWithIgnoreCaseAscii(path, ".ktx2")) {
+        auto hdr = detail::DecodeKtx2Levels(bytes);
+        if (!hdr) return std::unexpected(SemanticError::ParseFailed);
+        if (hdr->rgba8_level0.empty()) return std::unexpected(SemanticError::UnsupportedCapability);
         out.width = hdr->pixel_width;
         out.height = hdr->pixel_height;
         out.channels = kRgbaChannels;
         out.mip_count = std::max(1u, hdr->level_count);
         out.vk_format = hdr->vk_format;
+        out.source_rg = hdr->source_rg;
         out.from_ktx2 = true;
-        out.rgba8 = hdr->rgba8_level0;
-        out.additional_mips = hdr->additional_mips;
+        out.rgba8 = std::move(hdr->rgba8_level0);
+        out.additional_mips = std::move(hdr->additional_mips);
         return out;
     }
 
@@ -44,10 +43,6 @@ Expected<DecodedTextureAsset, SemanticError> DecodeTextureBytes(ByteSpan bytes, 
     out.rgba8 = std::move(img->rgba8);
     return out;
 }
-
-} // namespace core::detail
-
-namespace core {
 
 namespace {
 
@@ -132,7 +127,7 @@ Expected<DecodedTextureAsset, SemanticError> LoadSemanticTexture(const SemanticV
     if (!res) return std::unexpected(res.error());
     auto bytes = vfs.ReadPrimary(*res);
     if (!bytes) return std::unexpected(bytes.error());
-    return detail::DecodeTextureBytes(ByteSpan{*bytes}, res->path, res->pack_id, res->extension);
+    return DecodeTextureBytes(ByteSpan{*bytes}, res->path, res->pack_id, res->extension);
 }
 
 Expected<SpriteMeta, SemanticError> ParseSpriteMetaToml(StrView toml_text, u32 albedo_width, u32 albedo_height) {
@@ -181,7 +176,7 @@ Expected<DecodedSpriteAsset, SemanticError> LoadSemanticSprite(const SemanticVfs
     if (!res) return std::unexpected(res.error());
     auto bytes = vfs.ReadPrimary(*res);
     if (!bytes) return std::unexpected(bytes.error());
-    auto albedo = detail::DecodeTextureBytes(ByteSpan{*bytes}, res->path, res->pack_id, res->extension);
+    auto albedo = DecodeTextureBytes(ByteSpan{*bytes}, res->path, res->pack_id, res->extension);
     if (!albedo) return std::unexpected(albedo.error());
 
     DecodedSpriteAsset out{};
@@ -206,7 +201,7 @@ Expected<DecodedSpriteAsset, SemanticError> LoadSemanticSprite(const SemanticVfs
     if (!parsed_meta->brightmap.empty()) {
         auto bm_bytes = vfs.ReadConfinedSibling(*res, parsed_meta->brightmap, detail::kMaxSpriteAssetBytes);
         if (!bm_bytes) return std::unexpected(bm_bytes.error());
-        auto bm = detail::DecodeTextureBytes(ByteSpan{*bm_bytes}, parsed_meta->brightmap, res->pack_id, {});
+        auto bm = DecodeTextureBytes(ByteSpan{*bm_bytes}, parsed_meta->brightmap, res->pack_id, {});
         if (!bm || bm->width != out.albedo.width || bm->height != out.albedo.height) {
             return std::unexpected(SemanticError::ValidationFailed);
         }

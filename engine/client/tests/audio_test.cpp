@@ -1,5 +1,6 @@
 #include <engine/client/audio/audio.hpp>
 #include <engine/core/audio_resampler.hpp>
+#include <engine/core/profile.hpp>
 
 #include <algorithm>
 #include <array>
@@ -15,7 +16,7 @@
 #include <thread>
 #include <vector>
 
-#if !defined(__SANITIZE_ADDRESS__) && !defined(__SANITIZE_THREAD__)
+#ifndef ENGINE_SANITIZER_ALLOCATOR
 namespace {
 thread_local bool g_in_rt_audio = false;
 std::atomic<core::u64> g_rt_allocs{0};
@@ -45,18 +46,18 @@ using namespace client;
 
 struct RtAllocGuard {
     RtAllocGuard() {
-#if !defined(__SANITIZE_ADDRESS__) && !defined(__SANITIZE_THREAD__)
+#ifndef ENGINE_SANITIZER_ALLOCATOR
         g_rt_allocs.store(0, std::memory_order_release);
         g_in_rt_audio = true;
 #endif
     }
     ~RtAllocGuard() {
-#if !defined(__SANITIZE_ADDRESS__) && !defined(__SANITIZE_THREAD__)
+#ifndef ENGINE_SANITIZER_ALLOCATOR
         g_in_rt_audio = false;
 #endif
     }
     static void AssertZero(const char* msg = "RT audio thread performed heap allocations!") {
-#if !defined(__SANITIZE_ADDRESS__) && !defined(__SANITIZE_THREAD__)
+#ifndef ENGINE_SANITIZER_ALLOCATOR
         g_in_rt_audio = false;
         REQUIRE_MESSAGE(g_rt_allocs.load(std::memory_order_acquire) == 0u, msg);
 #else
@@ -197,7 +198,8 @@ TEST_CASE("audio_test: wav_decode, zero_alloc_rt_mix, autovol_autopan_reverb, an
     const AudioClip burst = MakeConstClip(256u, 1.0f);
     const VoiceHandle bh = rev_on.PlayVoice(&burst, Vec3{0.0f}, 1.0f, false);
     REQUIRE(bh.Valid());
-    std::vector<f32> dry(256u * 2u), tail(1024u * 2u);
+    std::vector<f32> dry(256u * 2u);
+    std::vector<f32> tail(1024u * 2u);
     rev_on.RenderAudioFrames(dry.data(), 256u, 2u);
     rev_on.RenderAudioFrames(tail.data(), 1024u, 2u);
     (void)rev_on.StopVoice(bh);
@@ -218,7 +220,10 @@ TEST_CASE("audio_test: wav_decode, zero_alloc_rt_mix, autovol_autopan_reverb, an
 TEST_CASE("audio_test: simd_mix_scale_downmix, multi_bus_synth, stop_all, and trace_ring") {
     REQUIRE(AudioSimdTargetName() != nullptr);
     for (const usize frames : {usize{0u}, usize{1u}, usize{7u}, usize{16u}, usize{33u}, usize{256u}}) {
-        std::vector<f32> src(frames * 2u, 0.4f), simd(frames * 2u, 0.1f), ref(frames * 2u, 0.1f), mono(frames, 0.5f);
+        std::vector<f32> src(frames * 2u, 0.4f);
+        std::vector<f32> simd(frames * 2u, 0.1f);
+        std::vector<f32> ref(frames * 2u, 0.1f);
+        std::vector<f32> mono(frames, 0.5f);
         MixAddStereoSimd(simd.data(), src.data(), frames, 0.65f, 0.35f);
         MixAddMonoToStereoSimd(simd.data(), mono.data(), frames, 0.72f, 0.28f);
         ScaleBufferSimd(simd.data(), frames * 2u, 0.5f);
@@ -235,7 +240,8 @@ TEST_CASE("audio_test: simd_mix_scale_downmix, multi_bus_synth, stop_all, and tr
 
     // Multi-bus synth mixing + StopAll + RT trace ring overflow.
     SoundWorld eng{48000u, 2u, 16u, 256u};
-    ConstSynthState m{0.10f, 0.05f}, pl{0.20f, 0.15f};
+    ConstSynthState m{0.10f, 0.05f};
+    ConstSynthState pl{0.20f, 0.15f};
     const SynthBusHandle mb = eng.AttachSynthBus(MakeSynthNode("movie", &m, &ConstSynthRender));
     const SynthBusHandle pb = eng.AttachSynthBus(MakeSynthNode("playlist", &pl, &ConstSynthRender));
     REQUIRE((mb.Valid() && pb.Valid() && eng.SetSynthBusGain(pb, 0.5f)));
@@ -268,10 +274,13 @@ TEST_CASE("AudioDsp: -1.313 dBTP limiter, ImpactDucker hysteresis, and 0-LSB van
 
     StereoLookaheadLimiter limiter{};
     limiter.Configure(48000.0f);
-    std::vector<f32> out_l(320u), out_r(320u);
+    std::vector<f32> out_l(320u);
+    std::vector<f32> out_r(320u);
     for (usize i = 0u; i < 320u; ++i) {
-        const f32 hot = (i < 160u) ? (((i / 2u) % 2u == 0u) ? 2.0f : -2.0f) : 0.0f;
-        f32 l = hot, r = hot;
+        const f32 pulse = (i / 2u) % 2u == 0u ? 2.0f : -2.0f;
+        const f32 hot = i < 160u ? pulse : 0.0f;
+        f32 l = hot;
+        f32 r = hot;
         limiter.ProcessFrame(l, r);
         out_l[i] = l;
         out_r[i] = r;
@@ -294,11 +303,14 @@ TEST_CASE("AudioDsp: -1.313 dBTP limiter, ImpactDucker hysteresis, and 0-LSB van
     CHECK(gain < 0.72f);
 
     // 0-LSB vanilla parity when mastering disabled + 0 RT allocs when enabled.
-    SoundWorld base{48000u, 2u, 16u, 512u}, tested{48000u, 2u, 16u, 512u};
-    PhaseSynthState s1{}, s2{};
+    SoundWorld base{48000u, 2u, 16u, 512u};
+    SoundWorld tested{48000u, 2u, 16u, 512u};
+    PhaseSynthState s1{};
+    PhaseSynthState s2{};
     REQUIRE((base.AttachSynthNode(MakeSynthNode("p", &s1, &PhaseSynthRender)) &&
              tested.AttachSynthNode(MakeSynthNode("p", &s2, &PhaseSynthRender))));
-    std::vector<f32> b1(512u * 2u), b2(512u * 2u);
+    std::vector<f32> b1(512u * 2u);
+    std::vector<f32> b2(512u * 2u);
     base.RenderAudioFrames(b1.data(), 512u, 2u);
     tested.RenderAudioFrames(b2.data(), 512u, 2u);
     CHECK(std::memcmp(b1.data(), b2.data(), b1.size() * sizeof(f32)) == 0);

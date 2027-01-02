@@ -40,6 +40,12 @@ struct PaletteData {
     const PaletteArena arena = kUsaAddresses.palettes;
 };
 
+// Direct24 stores RGB triplets in little-endian VRAM words. Each row starts on a word boundary.
+[[nodiscard]] constexpr u32 Direct24Width(const WordGrid& image) noexcept {
+    return static_cast<u32>(image.width) * 2u / 3u;
+}
+[[nodiscard]] bool DecodeDirect24Rgba(const WordGrid& image, std::span<std::byte> rgba) noexcept;
+
 TimImage DecodeTim(std::span<const std::byte> bytes);
 std::vector<std::byte> EncodeTim(const TimImage& tim);
 

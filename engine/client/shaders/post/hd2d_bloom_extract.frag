@@ -7,7 +7,7 @@ layout(std140, set = 3, binding = 0) uniform BloomExtractUniforms {
 layout(location = 0) in vec2 uv;
 layout(location = 0) out vec4 out_bloom;
 
-#include "common/bloom.glsl"
+#include "common/color.glsl"
 
 void main() {
     // Threshold before averaging so subpixel highlights contribute their actual energy.

@@ -4,6 +4,7 @@
 
 #include "compat/bus/arena.h"
 #include "compat/cdrom/cd.h"
+#include "compat/cdrom/movie.h"
 #include "compat/cdrom/xa_decoder.h"
 #include "compat/kernel/vsync.h"
 #include "compat/memcard/memcard.h"
@@ -21,6 +22,7 @@ struct Console {
     SPU spu{};
     XaDecoder xa{};
     CdDrive cd{};
+    MoviePlayback movie{};
     MemoryCards memcards{};
     EventKernel events{};
     MemoryArenas arenas{};

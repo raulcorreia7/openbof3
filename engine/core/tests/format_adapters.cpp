@@ -1,6 +1,7 @@
 #include <engine/core/bytes.hpp>
 #include <engine/core/format_adapters.hpp>
 #include <engine/core/memory/arena.hpp>
+#include <engine/core/vfs/async_vfs.hpp>
 #include <engine/core/vfs/source.hpp>
 
 #include <algorithm>
@@ -9,6 +10,8 @@
 #include <doctest/doctest.h>
 #include <fixtures/test_helpers.hpp>
 #include <limits>
+#include <numeric>
+#include <stdexcept>
 #include <vector>
 
 namespace {
@@ -73,7 +76,8 @@ std::vector<byte> MakePng(u32 w, u32 h, bool with_idat, u8 r = 0x12u) {
             const auto* ptr = reinterpret_cast<const byte*>(raw.data() + off);
             z.insert(z.end(), ptr, ptr + chunk);
         }
-        u32 s1 = 1u, s2 = 0u;
+        u32 s1 = 1u;
+        u32 s2 = 0u;
         for (u8 v : raw) {
             s1 = (s1 + v) % 65521u;
             s2 = (s2 + s1) % 65521u;
@@ -85,27 +89,39 @@ std::vector<byte> MakePng(u32 w, u32 h, bool with_idat, u8 r = 0x12u) {
     return out;
 }
 
-std::vector<byte> MakeKtx2(u32 vk_fmt, u32 w, u32 h, u32 levels, const std::vector<std::vector<u8>>& mips,
-                           u32 supercomp = 0u) {
-    static constexpr u8 kMagic[12] = {0xAB, 0x4B, 0x54, 0x58, 0x20, 0x32, 0x30, 0xBB, 0x0D, 0x0A, 0x1A, 0x0A};
+struct Ktx2MipChain {
+    fixtures::Ktx2Extent extent;
+    std::vector<std::vector<u8>> mips;
+
+    [[nodiscard]] std::vector<byte> Encode(u32 vk_fmt, u32 supercomp = 0u, fixtures::Ktx2Metadata metadata = {}) const;
+};
+
+std::vector<byte> Ktx2MipChain::Encode(u32 vk_fmt, u32 supercomp, fixtures::Ktx2Metadata metadata) const {
+    const auto [w, h, levels] = extent;
     const u32 n = levels == 0u ? 1u : levels;
-    const usize tbl_end = 80u + static_cast<usize>(n) * 24u;
-    std::vector<byte> out(tbl_end, byte{0});
-    std::memcpy(out.data(), kMagic, 12u);
-    fixtures::PutLe32(out, 12u, vk_fmt);
-    fixtures::PutLe32(out, 20u, w);
-    fixtures::PutLe32(out, 24u, h);
-    fixtures::PutLe32(out, 40u, levels);
-    fixtures::PutLe32(out, 44u, supercomp);
-    usize off = tbl_end;
-    for (u32 i = 0u; i < n; ++i) {
+    REQUIRE((w > 0u && h > 0u && mips.size() == n));
+    auto out = fixtures::Ktx2Header(vk_fmt, extent, supercomp, metadata);
+    // The index starts at level zero, but payloads start at the smallest mip.
+    const usize texel_size = mips.front().size() / (static_cast<usize>(w) * h);
+    if (!texel_size) throw std::invalid_argument("empty KTX2 texel");
+    const usize alignment = supercomp == 0u ? std::lcm(texel_size, usize{4}) : 1u;
+    for (u32 remaining = n; remaining > 0u; --remaining) {
+        const u32 i = remaining - 1u;
         const auto& d = mips[i];
         const usize e = 80u + static_cast<usize>(i) * 24u;
+        const usize off = (out.size() + alignment - 1u) / alignment * alignment;
+        out.resize(off);
         StoreLe(out.data() + e, static_cast<u64>(off));
-        StoreLe(out.data() + e + 8u, static_cast<u64>(d.size()));
         StoreLe(out.data() + e + 16u, static_cast<u64>(d.size()));
-        for (u8 v : d) out.push_back(static_cast<byte>(v));
-        off += d.size();
+        const auto raw = std::as_bytes(std::span{d});
+        if (supercomp == 2u) {
+            const auto compressed = io::ZstdCompress(raw);
+            REQUIRE(compressed);
+            out.insert(out.end(), compressed->begin(), compressed->end());
+        } else {
+            out.insert(out.end(), raw.begin(), raw.end());
+        }
+        StoreLe(out.data() + e + 8u, static_cast<u64>(out.size() - off));
     }
     return out;
 }
@@ -157,7 +173,7 @@ std::vector<byte> MakeTriangleGlb() {
     return glb;
 }
 
-TEST_CASE("format_adapters: standard adapters, image bomb limits, and KTX2 validation") {
+TEST_CASE("format_adapters: standard image and CSV adapters with bounded image decoding") {
     void* hp = HeapAlloc(1024u, 64u);
     REQUIRE((hp != nullptr && (reinterpret_cast<uptr>(hp) % 64u) == 0u));
     HeapFree(hp);
@@ -200,38 +216,107 @@ TEST_CASE("format_adapters: standard adapters, image bomb limits, and KTX2 valid
     CHECK(DecodeImage(wide_png).error() == AssetError::DecodeFailed);
     const auto acc = DecodeImage(wide_png, ImageDecodeLimits::Unbounded());
     REQUIRE((acc && acc->width == 20000u && acc->rgba8[0] == byte{0x12}));
+}
 
-    // KTX2 channel swap (BGR vs RGB), mip bounds, and supercompression.
-    const auto bgr_res = reg.Decode(kFormatKtx2, MakeKtx2(44u, 1u, 1u, 1u, {{0x10, 0x20, 0x30, 0xFF}}));
+TEST_CASE("format_adapters: KTX2 preserves channels and every mip across raw and Zstd storage") {
+    FormatRegistry reg;
+    RegisterStandardFormatAdapters(reg);
+    const Ktx2MipChain pixel{{}, {{0x10, 0x20, 0x30, 0x40}}};
+    const auto bgr_res = reg.Decode(kFormatKtx2, pixel.Encode(44u));
     REQUIRE(bgr_res);
+    CHECK(bgr_res->bytes.empty());
     const auto bgr = std::static_pointer_cast<const DecodedKTX2Header>(bgr_res->custom);
-    CHECK((bgr->rgba8_level0[0] == byte{0x30} && bgr->rgba8_level0[2] == byte{0x10}));
+    REQUIRE(bgr);
+    CHECK(bgr->rgba8_level0 == std::vector<byte>{byte{0x30}, byte{0x20}, byte{0x10}, byte{0x40}});
 
-    const std::vector<std::vector<u8>> mips = {{0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11}, {0xAA, 0xBB, 0xCC}};
-    const auto ktx2 = MakeKtx2(23u, 2u, 2u, 2u, mips);
-    REQUIRE(reg.Decode(kFormatKtx2, ktx2).has_value());
+    const Ktx2MipChain runtime_mips{{1u, 1u, 0u}, {{0xA0, 0x72}}};
+    const auto normal = DecodeTextureBytes(runtime_mips.Encode(16u, 2u), "normal.ktx2");
+    REQUIRE((normal && normal->vk_format == 16u && normal->mip_count == 1u && normal->source_rg));
+    CHECK(normal->rgba8 == std::vector<byte>{byte{0xA0}, byte{0x72}, byte{0x00}, byte{0xFF}});
+
+    const Ktx2MipChain mips{{2u, 2u, 2u}, {{0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11}, {0xAA, 0xBB, 0xCC}}};
+    const auto ktx2 = mips.Encode(23u);
+    auto compressed = mips.Encode(23u, 2u);
+    for (const ByteSpan encoded : {ByteSpan{ktx2}, ByteSpan{compressed}}) {
+        const auto asset = reg.Decode(kFormatKtx2, encoded);
+        REQUIRE(asset);
+        const auto header = std::static_pointer_cast<const DecodedKTX2Header>(asset->custom);
+        REQUIRE((header && header->additional_mips.size() == 1u));
+        const auto pixels = DecodeTextureBytes(encoded, "orm.KTX2");
+        REQUIRE((pixels && pixels->vk_format == 23u && pixels->additional_mips.size() == 1u));
+        CHECK(pixels->rgba8 == std::vector<byte>{byte{0}, byte{1}, byte{2}, byte{255}, byte{3}, byte{4}, byte{5},
+                                                 byte{255}, byte{6}, byte{7}, byte{8}, byte{255}, byte{9}, byte{10},
+                                                 byte{11}, byte{255}});
+        CHECK(pixels->rgba8 == header->rgba8_level0);
+        const auto& last = pixels->additional_mips.front();
+        CHECK(last.rgba8 == std::vector<byte>{byte{0xAA}, byte{0xBB}, byte{0xCC}, byte{0xFF}});
+        CHECK(last.rgba8 == header->additional_mips.front().rgba8);
+    }
+
+    constexpr usize kSecondLevel = 80u + 24u;
+    compressed[static_cast<usize>(LoadLe<u64>(compressed.data() + kSecondLevel))] ^= byte{1};
+    CHECK_FALSE(reg.Decode(kFormatKtx2, compressed));
+    CHECK_FALSE(DecodeTextureBytes(compressed, "orm.ktx2"));
     auto mut = [&](usize off, u64 val) {
         auto b = ktx2;
         StoreLe(b.data() + off, val);
         return b;
     };
     CHECK_FALSE(reg.Decode(kFormatKtx2, ByteSpan{ktx2}.first(80u)));
-    CHECK_FALSE(reg.Decode(kFormatKtx2, mut(80u, 96u)));                             // overlaps table
-    CHECK_FALSE(reg.Decode(kFormatKtx2, mut(80u, std::numeric_limits<u64>::max()))); // overflow
-    CHECK_FALSE(reg.Decode(kFormatKtx2, mut(80u + 24u, 80u + 48u)));                 // overlapping mips
-    const auto sc_res = reg.Decode(kFormatKtx2, MakeKtx2(0u, 1u, 1u, 1u, {{0x10, 0x20, 0x30, 0x40}}, 1u));
+    CHECK_FALSE(reg.Decode(kFormatKtx2, mut(80u, 96u)));                                     // overlaps table
+    CHECK_FALSE(reg.Decode(kFormatKtx2, mut(80u, std::numeric_limits<u64>::max())));         // overflow
+    CHECK_FALSE(reg.Decode(kFormatKtx2, mut(kSecondLevel, LoadLe<u64>(ktx2.data() + 80u)))); // overlapping mips
+    const auto opaque = pixel.Encode(0u, 1u);
+    const auto sc_res = reg.Decode(kFormatKtx2, opaque);
     REQUIRE(sc_res);
+    CHECK(sc_res->bytes == opaque);
+    const auto unsupported = DecodeTextureBytes(opaque, "tile.ktx2");
+    REQUIRE_FALSE(unsupported);
+    CHECK(unsupported.error() == SemanticError::UnsupportedCapability);
     CHECK(std::static_pointer_cast<const DecodedKTX2Header>(sc_res->custom)->supercompression_scheme == 1u);
 }
 
-#if defined(ENGINE_HAS_AV1)
+TEST_CASE("format_adapters: KTX2 maps channels and normalizes each mip to a top-left origin") {
+    const Ktx2MipChain mips{{2u, 2u, 2u}, {{1, 2, 3, 4, 5, 6, 7, 8}, {9, 10}}};
+    for (const u32 scheme : {0u, 2u}) {
+        const auto encoded =
+            mips.Encode(16u, scheme, {{"KTXorientation", "lu"}, {"KTXswizzle", "1gr0"}, {"author", "test"}});
+        const auto tex = DecodeTextureBytes(encoded, "material.ktx2");
+        REQUIRE((tex && !tex->source_rg && tex->vk_format == 16u && tex->additional_mips.size() == 1u));
+        CHECK(tex->rgba8 == std::vector<byte>{byte{255}, byte{8}, byte{7}, byte{0}, byte{255}, byte{6}, byte{5},
+                                              byte{0}, byte{255}, byte{4}, byte{3}, byte{0}, byte{255}, byte{2},
+                                              byte{1}, byte{0}});
+        CHECK(tex->additional_mips.front().rgba8 == std::vector<byte>{byte{255}, byte{10}, byte{9}, byte{0}});
+    }
+    const Ktx2MipChain normal{{}, {{160, 114}}};
+    auto decode = [&](fixtures::Ktx2Metadata metadata) {
+        return DecodeTextureBytes(normal.Encode(16u, 0u, metadata), "normal.ktx2");
+    };
+    const auto implicit = decode({{"KTXorientation", "rd"}, {"KTXswizzle", "rgba"}});
+    const auto authored = decode({{"KTXswizzle", "rg01"}});
+    REQUIRE((implicit && authored && implicit->rgba8 == authored->rgba8));
+    CHECK((implicit->source_rg && !authored->source_rg));
+    CHECK_FALSE(decode({{"KTXswizzle", "rgxa"}}));
+    CHECK_FALSE(decode({{"KTXswizzle", "rgb"}}));
+    CHECK_FALSE(decode({{"KTXswizzle", "rgba"}, {"KTXswizzle", "bgra"}}));
+    CHECK_FALSE(decode({{"KTXorientation", "ri"}}));
+    auto broken = mips.Encode(16u, 0u, {{"KTXswizzle", "rgba"}});
+    const auto offset = LoadLe<u32>(broken.data() + 56u);
+    fixtures::PutLe32(broken, 60u, 24u); // overlaps the smallest mip
+    CHECK_FALSE(DecodeTextureBytes(broken, "normal.ktx2"));
+    fixtures::PutLe32(broken, 60u, 20u);
+    fixtures::PutLe32(broken, offset, std::numeric_limits<u32>::max());
+    CHECK_FALSE(DecodeTextureBytes(broken, "normal.ktx2"));
+}
+
+#ifdef ENGINE_HAS_AV1
 TEST_CASE("format_adapters: webm bounds rejection and 80 MiB streaming bounded window") {
     static constexpr u8 kBad[] = {0x1A, 0x45, 0xDF, 0xA3, 0x01, 0xFF, 0xFF, 0xFF, 0xFF,
                                   0xFF, 0xFF, 0xFE, 0x18, 0x53, 0x80, 0x67, 0xFF, 0x00};
     CHECK_FALSE(OpenWebmAv1Movie(AsSpan(kBad)).has_value());
     auto wmv = OpenWebmAv1Movie(AsSpan(kMinimalWebm));
     REQUIRE((wmv && (*wmv)->Width() == 320u && (*wmv)->Height() == 240u && (*wmv)->AudioSampleRate() == 48000u &&
-             (*wmv)->Codec() == (*wmv)->Codec()));
+             (*wmv)->Codec() == MovieCodec::Av1Webm));
 
     class StreamSrc final : public io::ByteSource {
     public:
@@ -278,8 +363,9 @@ TEST_CASE("semantic_vfs: winning-mount precedence, cross-mount confinement, and 
                               "http://example.invalid/x.png", "sub/%2e%2e/x.png"})
         CHECK_FALSE(IsSafeConfinedRelativeRef(bad));
 
-    const auto ktx_b =
-        MakeKtx2(37u, 5u, 3u, 3u, {std::vector<u8>(60u, 0x11), std::vector<u8>(8u, 0x55), std::vector<u8>(4u, 0x22)});
+    const Ktx2MipChain levels{{5u, 3u, 3u},
+                              {std::vector<u8>(60u, 0x11), std::vector<u8>(8u, 0x55), std::vector<u8>(4u, 0x22)}};
+    const auto ktx_b = levels.Encode(37u);
     const std::vector<byte> png_b(reinterpret_cast<const byte*>(kRed1x1Png),
                                   reinterpret_cast<const byte*>(kRed1x1Png) + sizeof(kRed1x1Png));
     auto ma = io::MakeMemoryMount({{"assets/textures/hero.ktx2", ktx_b}, {"assets/textures/only_base.ktx2", ktx_b}});
@@ -300,6 +386,11 @@ TEST_CASE("semantic_vfs: winning-mount precedence, cross-mount confinement, and 
     const auto& last = lb->additional_mips.back();
     CHECK((half.width == 2u && half.height == 1u && half.rgba8 == std::vector<byte>(8u, byte{0x55})));
     CHECK((last.width == 1u && last.height == 1u && last.rgba8 == std::vector<byte>(4u, byte{0x22})));
+    const auto compressed = DecodeTextureBytes(levels.Encode(43u, 2u), "panel.ktx2");
+    REQUIRE((compressed && compressed->additional_mips.size() == 2u));
+    CHECK(compressed->rgba8 == lb->rgba8);
+    CHECK(compressed->additional_mips.front().rgba8 == half.rgba8);
+    CHECK(compressed->additional_mips.back().rgba8 == last.rgba8);
     CHECK((svfs.BumpGeneration(idb) && svfs.PublishedGeneration() > 0u &&
            svfs.ReadPrimary(*hero).error() == SemanticError::CrossMountEscape));
     (void)svfs.AddMount(*mr, 10, "pack.rival");

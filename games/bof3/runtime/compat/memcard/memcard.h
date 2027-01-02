@@ -192,6 +192,7 @@ private:
         Str pattern;
     };
 
+    void LoadStore(ICardStore* store);
     void CloseFiles(i32 port_filter = -1) noexcept;
     bool PersistCard(i32 port);
     bool TryLoadCardFromStore(i32 port, CardImage& card, bool& card_exists) const;

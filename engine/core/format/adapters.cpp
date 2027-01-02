@@ -55,6 +55,18 @@ Expected<AssetPayload, AssetError> DecodeTextPassthrough(StrID fmt, ByteSpan raw
     return out;
 }
 
+Expected<AssetPayload, AssetError> DecodeKtx2(ByteSpan raw) {
+    auto header = detail::DecodeKtx2Levels(raw);
+    if (!header) return std::unexpected(header.error());
+
+    AssetPayload out{};
+    out.format = kFormatKtx2;
+    // Keep the original container only when no CPU-readable pixels are available.
+    if (header->rgba8_level0.empty()) out.bytes.assign(raw.begin(), raw.end());
+    out.custom = std::make_shared<DecodedKTX2Header>(std::move(*header));
+    return out;
+}
+
 template <class Target> void RegisterStandardAdaptersImpl(Target& target) {
     target.RegisterAdapter(kFormatPng, &detail::DecodePng);
     target.RegisterAdapter(kFormatJpeg, [](ByteSpan raw) { return detail::DecodeImagePayload(kFormatJpeg, raw); });
@@ -65,7 +77,7 @@ template <class Target> void RegisterStandardAdaptersImpl(Target& target) {
     target.RegisterAdapter(kFormatWebp, [](ByteSpan raw) { return detail::DecodeImagePayload(kFormatWebp, raw); });
     target.RegisterAdapter(kFormatQoi, [](ByteSpan raw) { return detail::DecodeImagePayload(kFormatQoi, raw); });
     target.RegisterAdapter(kFormatImage, [](ByteSpan raw) { return detail::DecodeImagePayload(kFormatImage, raw); });
-    target.RegisterAdapter(kFormatKtx2, &detail::DecodeKtx2);
+    target.RegisterAdapter(kFormatKtx2, &DecodeKtx2);
     target.RegisterAdapter(kFormatWebm, &detail::DecodeWebmContainer);
     target.RegisterAdapter(kFormatToml, [](ByteSpan raw) { return DecodeTextPassthrough(kFormatToml, raw); });
     target.RegisterAdapter(kFormatJson, [](ByteSpan raw) { return DecodeTextPassthrough(kFormatJson, raw); });

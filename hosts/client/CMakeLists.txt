@@ -30,6 +30,7 @@ if(BUILD_TESTING)
 			media_playback.cpp
 			media/movie.cpp
 			media/playlist.cpp
+			app/client_mounts.cpp
 			app/options.cpp
 			app/command.cpp
 			app/dev_script_runner.cpp
@@ -39,6 +40,7 @@ if(BUILD_TESTING)
 			engine::sim
 			engine::core
 			engine::platform
+			engine::modding
 			engine::paths
 		DEFS
 			DEFAULT_GAME_PATH=""

@@ -4,6 +4,7 @@ set(_games_root "${CMAKE_CURRENT_SOURCE_DIR}/../..")
 add_library(bof3_data STATIC
 	prototype_schema.cpp
 	disc_content_compiler.cpp
+	area_content_compiler.cpp
 )
 add_library(bof3::data ALIAS bof3_data)
 target_compile_features(bof3_data PUBLIC cxx_std_23)

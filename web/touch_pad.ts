@@ -1,137 +1,142 @@
-// Multi-touch gamepad overlay with continuous 8-way pointermove D-pad.
-import { dpadMaskFromVector, INPUT_BITS, type InputName } from "./input.ts";
+import { DPAD_DIRECTION_MASK, dpadMaskFromVector, INPUT_BITS, type InputName } from "./input.ts";
 
 export interface TouchPadController {
-  setVisible(visible: boolean): void;
+  setVisible(visible: boolean | "paused"): void;
   isVisible(): boolean;
   mask(): number;
+  consume(): number;
   releaseAll(): void;
 }
 
-const DPAD_DEADZONE_RATIO = 0.18;
+// Keep taps that start and finish between worker frames. A cancelled contact never becomes a tap.
+export class TouchInput {
+  private contacts = new Map<number, { bits: number; sampled: boolean }>();
+  private taps = 0;
 
-function tryCapture(el: HTMLElement, pointerId: number): void {
-  try {
-    el.setPointerCapture(pointerId);
-  } catch {
-    // Synthetic events or unsupported environments may reject pointer capture.
+  press(id: number, bits: number): void {
+    if (this.contacts.get(id)?.bits === bits) return;
+    if (bits & DPAD_DIRECTION_MASK) this.taps &= ~DPAD_DIRECTION_MASK;
+    this.contacts.set(id, { bits, sampled: false });
+  }
+
+  release(id: number, cancelled: boolean): void {
+    const contact = this.contacts.get(id);
+    if (!contact) return;
+    if (!cancelled && !contact.sampled) this.taps |= contact.bits;
+    this.contacts.delete(id);
+  }
+
+  mask(): number {
+    let mask = 0;
+    for (const contact of this.contacts.values()) mask |= contact.bits;
+    return mask;
+  }
+
+  consume(): number {
+    const mask = this.taps | this.mask();
+    this.taps = 0;
+    for (const contact of this.contacts.values()) contact.sampled = true;
+    return mask;
+  }
+
+  clear(): void {
+    this.contacts.clear();
+    this.taps = 0;
   }
 }
 
-function readInputBit(el: HTMLElement): number {
+function buttonBit(el: HTMLElement): number {
   const name = el.dataset.pad as InputName | undefined;
   return name ? INPUT_BITS[name] ?? 0 : 0;
 }
 
-function dpadMaskAtPoint(dpadEl: HTMLElement, clientX: number, clientY: number): number {
-  const rect = dpadEl.getBoundingClientRect();
-  const cx = rect.left + rect.width / 2;
-  const cy = rect.top + rect.height / 2;
-  const radius = Math.max(1, Math.min(rect.width, rect.height) / 2);
-  return dpadMaskFromVector(clientX - cx, clientY - cy, radius * DPAD_DEADZONE_RATIO);
+const DPAD_DEADZONE_RATIO = 0.18;
+
+function direction(pad: HTMLElement, event: PointerEvent): number {
+  const rect = pad.getBoundingClientRect();
+  const dx = event.clientX - rect.left - rect.width / 2;
+  const dy = event.clientY - rect.top - rect.height / 2;
+  return dpadMaskFromVector(dx, dy, Math.min(rect.width, rect.height) * DPAD_DEADZONE_RATIO / 2);
 }
 
-interface PadState {
-  readonly pointers: Map<number, number>;
-  readonly dpadPointers: Set<number>;
-  readonly buttons: HTMLElement[];
-  currentMask: number;
-  visible: boolean;
-}
+function wirePointers(root: HTMLElement, input: TouchInput, sync: () => void): () => void {
+  const dpad = root.querySelector<HTMLElement>(".touch-dpad");
+  let directionId: number | undefined;
 
-function syncPad(state: PadState, onChange?: (mask: number) => void): void {
-  let mask = 0;
-  for (const bits of state.pointers.values()) mask |= bits;
-  state.currentMask = mask;
-  for (const btn of state.buttons) {
-    const bit = readInputBit(btn);
-    btn.classList.toggle("pressed", Boolean(bit && (mask & bit)));
+  root.addEventListener("pointerdown", (event) => {
+    if (root.inert || event.button !== 0 || !(event.target instanceof Element)) return;
+    const target = event.target.closest<HTMLElement>("[data-pad], .touch-dpad");
+    if (!target) return;
+    event.preventDefault();
+    let bits = buttonBit(target);
+    if (dpad?.contains(target)) {
+      if (directionId !== undefined) return;
+      directionId = event.pointerId;
+      bits = direction(dpad, event);
+    }
+    // A contact can end before capture. Never latch a tap for an expired pointer.
+    try {
+      root.setPointerCapture?.(event.pointerId);
+    } catch (error) {
+      if (event.pointerId === directionId) directionId = undefined;
+      if (error instanceof DOMException && error.name === "NotFoundError") return;
+      throw error;
+    }
+    input.press(event.pointerId, bits);
+    sync();
+  });
+
+  root.addEventListener("pointermove", (event) => {
+    if (!dpad || event.pointerId !== directionId) return;
+    const bits = direction(dpad, event);
+    input.press(event.pointerId, bits);
+    sync();
+  });
+
+  function release(event: PointerEvent): void {
+    if (event.pointerId === directionId) directionId = undefined;
+    input.release(event.pointerId, event.type !== "pointerup");
+    sync();
   }
-  onChange?.(mask);
-}
 
-function releasePointer(state: PadState, pointerId: number, onChange?: (mask: number) => void): void {
-  const removedDpad = state.dpadPointers.delete(pointerId);
-  const removedPointer = state.pointers.delete(pointerId);
-  if (removedDpad || removedPointer) syncPad(state, onChange);
-}
-
-function wireDpad(dpadEl: HTMLElement, state: PadState, onChange?: (mask: number) => void): void {
-  const update = (event: PointerEvent): void => {
-    state.pointers.set(event.pointerId, dpadMaskAtPoint(dpadEl, event.clientX, event.clientY));
-    syncPad(state, onChange);
-  };
-  dpadEl.addEventListener("pointerdown", (event) => {
-    event.preventDefault();
-    tryCapture(dpadEl, event.pointerId);
-    state.dpadPointers.add(event.pointerId);
-    update(event);
+  window.addEventListener("pointerup", release, true);
+  window.addEventListener("pointercancel", release, true);
+  root.addEventListener("lostpointercapture", (event) => {
+    if (event.target === root) release(event);
   });
-  dpadEl.addEventListener("pointermove", (event) => {
-    if (!state.dpadPointers.has(event.pointerId)) return;
-    event.preventDefault();
-    update(event);
-  });
-  const end = (event: PointerEvent): void => {
-    if (!state.dpadPointers.has(event.pointerId)) return;
-    event.preventDefault();
-    releasePointer(state, event.pointerId, onChange);
+  root.addEventListener("contextmenu", (event) => event.preventDefault());
+  return () => {
+    directionId = undefined;
+    input.clear();
+    sync();
   };
-  dpadEl.addEventListener("pointerup", end);
-  dpadEl.addEventListener("pointercancel", end);
-  dpadEl.addEventListener("lostpointercapture", end);
-}
-
-function wireButton(btn: HTMLElement, bit: number, state: PadState, onChange?: (mask: number) => void): void {
-  btn.addEventListener("pointerdown", (event) => {
-    event.preventDefault();
-    tryCapture(btn, event.pointerId);
-    state.pointers.set(event.pointerId, bit);
-    syncPad(state, onChange);
-  });
-  const end = (event: PointerEvent): void => {
-    event.preventDefault();
-    releasePointer(state, event.pointerId, onChange);
-  };
-  btn.addEventListener("pointerup", end);
-  btn.addEventListener("pointercancel", end);
-  btn.addEventListener("lostpointercapture", end);
 }
 
 export function createTouchPad(root: HTMLElement, onChange?: (mask: number) => void): TouchPadController {
-  const state: PadState = {
-    pointers: new Map(),
-    dpadPointers: new Set(),
-    buttons: Array.from(root.querySelectorAll<HTMLElement>("[data-pad]")),
-    currentMask: 0,
-    visible: false,
-  };
-  const dpadEl = root.querySelector<HTMLElement>(".touch-dpad");
-  if (dpadEl) wireDpad(dpadEl, state, onChange);
-
-  for (const btn of state.buttons) {
-    if (dpadEl?.contains(btn)) continue;
-    const bit = readInputBit(btn);
-    if (bit) wireButton(btn, bit, state, onChange);
-  }
-
-  const releaseAll = (): void => {
-    if (state.pointers.size === 0 && state.dpadPointers.size === 0) return;
-    state.pointers.clear();
-    state.dpadPointers.clear();
-    syncPad(state, onChange);
-  };
+  const input = new TouchInput();
+  const buttons = Array.from(root.querySelectorAll<HTMLElement>("[data-pad]"));
+  let shown = 0;
+  const releaseAll = wirePointers(root, input, () => {
+    const mask = input.mask();
+    if (mask === shown) return;
+    shown = mask;
+    for (const button of buttons) button.classList.toggle("pressed", Boolean(mask & buttonBit(button)));
+    onChange?.(mask);
+  });
   window.addEventListener("blur", releaseAll);
+  window.addEventListener("pagehide", releaseAll);
+  window.addEventListener("resize", releaseAll);
+  document.addEventListener("visibilitychange", () => { if (document.hidden) releaseAll(); });
 
   return {
-    setVisible(visible: boolean): void {
-      state.visible = visible;
+    setVisible(visible) {
       root.classList.toggle("hidden", !visible);
-      root.toggleAttribute("inert", !visible);
-      if (!visible) releaseAll();
+      root.inert = visible !== true;
+      if (root.inert) releaseAll();
     },
-    isVisible: () => state.visible,
-    mask: () => state.currentMask,
+    isVisible: () => !root.classList.contains("hidden"),
+    mask: () => input.mask(),
+    consume: () => input.consume(),
     releaseAll,
   };
 }

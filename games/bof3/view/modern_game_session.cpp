@@ -1,16 +1,21 @@
+#include <bof3/sim/battle/spell_pipeline.hpp>
+#include <bof3/systems/core/rule_pipelines.hpp>
 #include <bof3/view/modern_game_session.hpp>
+#include <bof3/view/spell_visuals.hpp>
+#include <engine/core/memory/small_vector.hpp>
+#include <engine/sim/module/host_vfs_bridge.hpp>
 
 #include <algorithm>
 #include <bit>
 #include <cstring>
 #include <format>
+#include <utility>
 
 namespace bof3::view {
 
 namespace {
 
 inline constexpr u32 kTitleMenuOptionCount = 3u;
-inline constexpr u32 kCampMenuOptionCount = 5u;
 inline constexpr u32 kBattleCommandCount = 4u;
 inline constexpr u16 kSeCursor = 1u;
 inline constexpr u16 kSeConfirm = 2u;
@@ -25,7 +30,7 @@ inline constexpr u16 kBgmVictoryFanfare = 42u;
 inline constexpr u16 kBgmEndingTheme = 60u;
 
 void HashU64(::core::SHA256Hasher& h, u64 value) noexcept {
-    ::core::byte buf[8u]{};
+    ::core::byte buf[sizeof(value)]{};
     std::memcpy(buf, &value, sizeof(buf));
     h.Update(::core::Span<const ::core::byte>{buf, sizeof(buf)});
 }
@@ -59,8 +64,25 @@ void HashPartyAndWorld(::core::SHA256Hasher& h, const sim_party::PartySimulation
     }
     HashScalars(h, ws.current_area_id, ws.x_fixed, ws.y_fixed, ws.compass_heading, static_cast<u64>(ws.travel_mode),
                 field.CurrentAreaId(), field.Sequencer().State().scenario_id);
+    const auto& camera = field.Camera().State();
+    if (field.GameFlags() & sim_field::kGameFlagScriptActive) {
+        const auto& sc = field.Sequencer().State();
+        HashScalars(h, sc.step, sc.sub_step, sc.timer, camera.cam_x, camera.cam_y, camera.height, camera.offset_z);
+    }
+    for (const auto& a : field.Actors().Values()) {
+        if (a.route)
+            HashScalars(h, a.route->setup_index, a.route->pose_ticks, a.script_index, a.script_cursor, a.script_steps,
+                        a.timer, a.direction, a.x_fixed, a.y_fixed, a.z_fixed, a.vel_x, a.vel_y, a.vel_z);
+    }
+    if (const auto& p = camera.pan; p.active) {
+        HashScalars(h, camera.angle.vx, camera.angle.vy, camera.angle.vz, camera.offset_z, p.with_zoom,
+                    p.remaining_frames, p.origin_x_fixed, p.origin_y_fixed, p.origin_z_fixed, p.step_x_fixed,
+                    p.step_y_fixed, p.step_z_fixed, p.target_angle.vx, p.target_angle.vy, p.target_angle.vz,
+                    p.target_offset_z, p.zoom_vel_fixed);
+    }
     if (const auto* leader = field.Leader(); leader != nullptr) {
-        HashScalars(h, leader->x_fixed, leader->y_fixed, leader->z_fixed, leader->facing);
+        HashScalars(h, leader->x_fixed, leader->y_fixed, leader->z_fixed, leader->facing, leader->timer,
+                    leader->speed_index, static_cast<u8>(leader->motion_mode));
     }
 }
 
@@ -123,6 +145,51 @@ void FillPhaseUiTelemetry(UiProjectionInput& uin, const PhaseUiStateRefs& s) noe
     uin.ending_credits_complete = s.ending.credits_complete;
 }
 
+void PreparePartyWalk(sim_field::FieldEngine& field, sim_field::FieldPartyMember& leader) {
+    using sim_field::MemberMotionMode;
+    // Walk plans are in 30 Hz frames. Split each velocity across the two 60 Hz session ticks.
+    const auto ticks = static_cast<u8>(leader.timer * 2u);
+    if (!ticks) return;
+    leader.timer = ticks;
+    leader.vel_x /= 2;
+    leader.vel_y /= 2;
+    for (usize i = 1u; i < field.PartyMembers().size(); ++i) {
+        auto& follower = field.PartyMembers()[i];
+        const auto before = follower;
+        if (!field.StepFollowerFollow(i) || follower.motion_mode != MemberMotionMode::Walking) continue;
+        follower.timer = ticks;
+        follower.vel_x = (follower.x_fixed - before.x_fixed) / ticks;
+        follower.vel_y = (follower.y_fixed - before.y_fixed) / ticks;
+        follower.vel_z = 2 * (follower.PosZInt() - before.PosZInt()) / ticks;
+        follower.x_fixed = before.x_fixed;
+        follower.y_fixed = before.y_fixed;
+        follower.z_fixed = before.z_fixed;
+    }
+}
+
+void AdvancePartyWalk(sim_field::FieldEngine& field) {
+    using sim_field::MemberMotionMode;
+    for (auto& pm : field.PartyMembers()) {
+        if (pm.motion_mode != MemberMotionMode::Walking || !pm.timer) continue;
+        pm.x_fixed += pm.vel_x;
+        pm.y_fixed += pm.vel_y;
+        pm.z_fixed += pm.vel_z * (sim_field::kCoordOne / 2);
+        if (--pm.timer == 0u && !field.Map().Empty())
+            pm.SetPosZInt(field.Map().SampleHeight(pm.x_fixed, pm.y_fixed, pm.height_offset_enabled));
+    }
+}
+
+[[nodiscard]] sim_world::GamePhase ScenePhase(const sim_world::PhaseStack& phases, u32 field_area) noexcept {
+    using sim_world::GamePhase;
+    const auto& top = phases.Top();
+    const auto stack = phases.Entries();
+    // Opening the field menu keeps its scene. Travelling to a campsite from the map loads a different area.
+    if (top.phase == GamePhase::Camp && top.context_id == field_area && stack.size() > 1u &&
+        stack[stack.size() - 2u].phase == GamePhase::Field)
+        return GamePhase::Field;
+    return top.phase;
+}
+
 [[nodiscard]] i8 ResolveMenuDelta(const SessionInput& input) noexcept {
     if (input.menu_delta != 0) return input.menu_delta;
     if (!input.move_active) return 0;
@@ -138,33 +205,293 @@ void FillPhaseUiTelemetry(UiProjectionInput& uin, const PhaseUiStateRefs& s) noe
     return static_cast<u32>(next < 0 ? (next + static_cast<i64>(count)) : next);
 }
 
-[[nodiscard]] const data::ShopPrototype* ResolveShopProto(const data::PrototypeCatalog& catalog, u32 shop_id) noexcept {
-    const data::ShopPrototype* fallback = nullptr;
-    for (const auto& s : catalog.Shops().All()) {
-        if (!s.active) continue;
-        if (s.retail_index == shop_id) return &s;
-        if (fallback == nullptr && shop_id == 0u) fallback = &s;
+[[nodiscard]] u32 MoveCampCursor(u32 slot, i8 delta) noexcept {
+    const auto row =
+        static_cast<u32>(std::ranges::lower_bound(kCampCommands, slot, {}, &CampCommand::slot) - kCampCommands.begin());
+    // Older saves can start between two commands. The first step reaches the nearest one in that direction.
+    if (delta > 0 && (row == kCampCommands.size() || kCampCommands[row].slot != slot)) --delta;
+    return kCampCommands[WrapCursor(row, delta, kCampCommands.size())].slot;
+}
+
+[[nodiscard]] sim_battle::TargetSpec DefaultSpellTarget(const sim_battle::SpellPipelineRunner& spells, u32 ability,
+                                                        const sim_battle::Combatant& caster, u32 opponent) {
+    using namespace sim_battle;
+    const auto spec = spells.ResolveSpec(ability);
+    if (!spec) return TargetSpec::SingleSlot(opponent);
+    const auto flags = spec->targeting_flags;
+    const bool offense = (flags & kAbilityTargetOpponent) != 0u;
+    if ((flags & kAbilityTargetAll) == 0u)
+        return offense ? TargetSpec::SingleSlot(opponent) : TargetSpec::SelfTarget(caster.slot);
+    if ((flags & kAbilityTargetBothSides) != 0u && (flags & kAbilityTargetSelect) == 0u) return TargetSpec::Everyone();
+    return offense ? TargetSpec::AllEnemies() : TargetSpec::AllParty();
+}
+
+[[nodiscard]] sim_battle::BattleAction PartyCommand(const sim_battle::Combatant& actor, const SessionInput& input,
+                                                    u32 cursor, Opt<u32> target,
+                                                    const sim_battle::SpellPipelineRunner& spells) {
+    using sim_battle::BattleCommandType;
+    using sim_battle::TargetSpec;
+    const auto self = TargetSpec::SelfTarget(actor.slot);
+    constexpr u32 kEscapeSlot = 3u;
+    if (input.battle_escape || cursor == kEscapeSlot) return {actor.slot, BattleCommandType::Escape, self};
+    if (input.battle_defend || cursor == 2u) return {actor.slot, BattleCommandType::Defend, self};
+    if (!target) return {actor.slot, BattleCommandType::Attack, self};
+    u32 ability = input.battle_ability_id;
+    if (!ability && cursor == 1u && !actor.known_abilities.empty()) ability = actor.known_abilities.front();
+    if (!ability) return {actor.slot, BattleCommandType::Attack, TargetSpec::SingleSlot(*target)};
+    const auto aim = input.battle_target_slot >= 0 ? TargetSpec::SingleSlot(*target)
+                                                   : DefaultSpellTarget(spells, ability, actor, *target);
+    return {actor.slot, BattleCommandType::Ability, aim, ability};
+}
+
+[[nodiscard]] Opt<u32> BattleTarget(const sim_battle::BattleState& state, i32 selected) {
+    const auto enemy =
+        std::ranges::find_if(state.combatants, [](const auto& c) { return !c.IsPlayer() && c.IsAlive(); });
+    if (enemy == state.combatants.end()) return {};
+    const auto requested = static_cast<u32>(selected);
+    return selected >= 0 && state.FindCombatant(requested) ? requested : enemy->slot;
+}
+
+void AdvanceSpellPresentation(SceneActorStateSnapshot& current, SceneActorStateSnapshot& previous, bool same_round,
+                              std::vector<SpellImpact>&& hits) {
+    if (!hits.empty()) {
+        current.spells.start_tick = current.tick;
+        current.spells.hits = std::move(hits);
+        if (std::ranges::any_of(current.actors, [](const auto& actor) { return !actor.visible; }))
+            current.spells.prior_actors = previous.actors;
+        return;
     }
-    return fallback;
+    auto& prior = previous.spells;
+    if (!same_round || prior.hits.empty()) return;
+    const auto age = current.tick - prior.start_tick;
+    std::erase_if(prior.hits, [age](const SpellImpact& hit) {
+        const auto& recipes = visuals::kSpellVisualRecipes;
+        return hit.ability_id >= recipes.size() || age >= recipes[hit.ability_id].active_ticks;
+    });
+    if (!prior.hits.empty()) current.spells = std::move(prior);
+}
+
+void AppendSpellImpacts(const sim_battle::BattleTurnResult& turn, std::vector<SpellImpact>& impacts) {
+    if (!turn.executed || turn.command != sim_battle::BattleCommandType::Ability) return;
+    for (const auto& hit : turn.hits) {
+        if (hit.hit_landed) impacts.push_back({turn.resolved_ability_id, turn.actor_slot, hit.target_slot});
+    }
+}
+
+[[nodiscard]] bool ResolveBattleRound(sim_battle::BattleMachine& battle, const SessionInput& input, u32 cursor,
+                                      std::vector<SpellImpact>& impacts) {
+    if (!input.confirm && !input.battle_defend && !input.battle_escape && !input.battle_ability_id) return false;
+    const auto& state = battle.State();
+    const auto target = BattleTarget(state, input.battle_target_slot);
+    constexpr usize kInlinePartyCommands = 3u;
+    ::core::SmallVector<sim_battle::BattleAction, kInlinePartyCommands> actions;
+    for (const auto& actor : state.combatants) {
+        if (actor.IsPlayer() && actor.CanAct())
+            actions.push_back(PartyCommand(actor, input, cursor, target, battle.Spells()));
+    }
+    // Immobilized parties still need enemy turns and round-end status recovery.
+    if (actions.empty() && state.living_party_count == 0u) return false;
+    for (const auto& turn : battle.RunFullRound(actions)) AppendSpellImpacts(turn, impacts);
+    return true;
 }
 
 void AdvancePlayClock(sim_party::PartySimulationState& party) noexcept {
+    constexpr u32 kSecondsPerMinute = 60u;
+    constexpr u32 kMinutesPerHour = 60u;
+    constexpr u32 kMaxPlayHours = 9999u;
     ++party.play_frames;
-    if (party.play_frames >= 60u) {
+    if (party.play_frames >= kSimulationHz) {
         party.play_frames = 0u;
         ++party.play_seconds;
-        if (party.play_seconds >= 60u) {
+        if (party.play_seconds >= kSecondsPerMinute) {
             party.play_seconds = 0u;
             ++party.play_minutes;
-            if (party.play_minutes >= 60u) {
+            if (party.play_minutes >= kMinutesPerHour) {
                 party.play_minutes = 0u;
-                if (party.play_hours < 9999u) ++party.play_hours;
+                if (party.play_hours < kMaxPlayHours) ++party.play_hours;
             }
         }
     }
 }
 
+void AppendAudioFrame(const AudioProjectionResult& audio, sim::RenderFrameOutput& out) {
+    using Kind = sim::AudioCommand::Kind;
+    out.audio_mix_quality = audio.mix_quality;
+    out.audio_sfx_ducking = audio.sfx_ducking_enabled ? 1u : 0u;
+    out.audio_commands.reserve(1u + audio.music_commands.size() + audio.sounds.size());
+    out.audio_commands.push_back({.kind = Kind::SetReverb, .param = audio.reverb_preset, .mode = audio.reverb_mode});
+    for (const auto& music : audio.music_commands) {
+        if (music.kind == MusicCommandKind::Play) {
+            out.audio_commands.push_back({
+                .kind = Kind::PlayMusic,
+                .id = music.track_id,
+                .gain = music.gain,
+                .param = music.fade_ms,
+                .loop = music.loop,
+            });
+        } else {
+            out.audio_commands.push_back({.kind = Kind::StopMusic, .param = music.fade_ms});
+        }
+    }
+    for (const auto& sound : audio.sounds) {
+        out.audio_commands.push_back({
+            .kind = Kind::PlaySound,
+            .id = sound.sound_id,
+            .gain = sound.gain,
+            .pitch = sound.pitch,
+            .pan = sound.pan,
+            .position = {sound.position.x, sound.position.y, sound.position.z},
+            .spatial = sound.spatial,
+        });
+    }
+}
+
+void AppendUiFrame(UiViewSnapshot&& ui, sim::RenderFrameOutput& out) {
+    // A standalone frame has no record of the destination's previous document.
+    out.active_mode = std::move(ui.phase_name);
+    const StrView document = ui.Document();
+    out.ui_commands.hide_screens.reserve(UiViewSnapshot::ManagedScreens().size());
+    for (const StrView id : UiViewSnapshot::ManagedScreens()) {
+        if (id != document) out.ui_commands.hide_screens.emplace_back(id);
+    }
+    if (!document.empty()) {
+        out.ui_commands.show_screens.push_back(std::move(ui.active_screen_id));
+    } else {
+        const f32 width = static_cast<f32>(ui.viewport_width);
+        const f32 height = static_cast<f32>(ui.viewport_height);
+        constexpr auto kShadow = UiTextCommand::kShadowColor;
+        for (auto& text : ui.text_commands) {
+            out.labels.push_back({
+                .x = text.x / width,
+                .y = text.y / height,
+                .height = UiTextCommand::kLineHeight * text.font_scale / height,
+                .text = std::move(text.utf8),
+                .rgba = {text.color.r, text.color.g, text.color.b, text.color.a},
+                .layer = text.layer,
+                .has_explicit_shadow = true,
+                .shadow_enabled = true,
+                .shadow_rgba = {kShadow.r, kShadow.g, kShadow.b, kShadow.a},
+            });
+        }
+    }
+    out.ui_commands.bindings.reserve(ui.bindings.size());
+    for (auto& b : ui.bindings) {
+        auto& upd = out.ui_commands.bindings.emplace_back();
+        upd.key = std::move(b.key);
+        if (b.kind == sdk::kUIBool) {
+            upd.kind = sim::UIBindingUpdate::Kind::Bool;
+            upd.flag = b.flag_val;
+        } else if (b.kind == sdk::kUIInt) {
+            upd.kind = sim::UIBindingUpdate::Kind::Int;
+            upd.integer = b.int_val;
+        } else if (b.kind == sdk::kUIFloat) {
+            upd.kind = sim::UIBindingUpdate::Kind::Float;
+            upd.number = b.float_val;
+        } else {
+            upd.kind = sim::UIBindingUpdate::Kind::Text;
+            upd.text = std::move(b.text_val);
+        }
+    }
+}
+
+constexpr u8 kMinePanFrames = 144u;
+constexpr i16 kZoomStep = 8;
+constexpr u16 kZoomTicks = 2u * (kMinePanFrames + 1u);
+constexpr i32 kMineStartX = MineEntrance::kX * sim_field::kCoordOne;
+constexpr i32 kMineStartY = MineEntrance::kY * sim_field::kCoordOne;
+
+i32 ScrollFrames(const assets::import::ScrollRamp& route) {
+    if (route.mode >= sim_field::kRouteSpeedScaleCount || route.facing >= sim_field::kFacingCount) return 0;
+    const auto offset = sim_field::kFacingOffsets[route.facing];
+    const i32 speed = std::max(std::abs(offset.x), std::abs(offset.y)) * sim_field::kRouteSpeedScale[route.mode];
+    return speed ? (sim_field::kCoordOne / 2 / speed) * route.steps : 0;
+}
+
+// Game_ChangeArea runs the field during the 16-frame fade (0x7fff at -0x800 per frame).
+// Scene_RunWhelpAwakening starts the zoom only after that wait. Timers here are 60 Hz session ticks.
+void AdvanceMineCamera(sim_field::FieldEngine& field, const assets::import::ScrollRamp& route) {
+    auto& sc = field.Sequencer().State();
+    constexpr u8 kAwaitEvent = 3u;
+    --sc.timer;
+    if (sc.timer % 2u != 0u) return;
+    auto& camera = field.Camera();
+    auto& cam = camera.State();
+    const auto duration = ScrollFrames(route);
+    const i32 elapsed = (MineEntrance::kFadeTicks + (sc.sub_step ? kZoomTicks : 0) - sc.timer) / 2;
+    if (elapsed > 0 && elapsed <= duration) {
+        // F3 interpolates the scroll actor in signed 16.16, including fractions lost by integer height_delta.
+        const i64 origin = field.Map().SampleHeight(kMineStartX, kMineStartY);
+        const i64 velocity = (route.height - origin) * sim_field::kCoordOne / duration;
+        const i64 height = origin * sim_field::kCoordOne + velocity * elapsed;
+        camera.AdvanceScrollHeight(
+            static_cast<i16>(static_cast<u32>(height) >> static_cast<u32>(sim_field::kCoordShift)));
+    }
+    (void)camera.Step();
+    if (!sc.sub_step && !sc.timer) {
+        sc.sub_step = 1u;
+        sc.timer = kZoomTicks;
+    } else if (sc.sub_step) {
+        cam.offset_z = static_cast<i16>(sc.timer / 2 * kZoomStep);
+        if (!sc.timer) sc.sub_step = kAwaitEvent;
+    }
+}
+
+void AdvanceFieldRoutes(sim_field::FieldEngine& field, const CachedEmiAreaAsset& area, bool first) {
+    auto& pool = field.Actors();
+    sim_field::ScriptRuntimeContext ctx{.map = &field.Map(), .actors = &pool};
+    for (const auto& live : pool.Values()) {
+        if (!live.route || live.route->setup_index >= area.setup.size()) continue;
+        const auto& entry = area.setup[live.route->setup_index];
+        if (entry.actor.script_index != live.script_index || entry.actor.scene_record_id != live.scene_record_id)
+            continue;
+        auto& actor = *pool.FindBySlot(live.slot_index);
+        auto& ticks = actor.route->pose_ticks;
+        if (!first && ++ticks % 2u != 0u) continue;
+        const auto old = actor.direction;
+        sim_field::ActorScriptVm::AdvanceRoute(actor, entry.route, ctx);
+        if (!first && actor.direction != old) {
+            // Script_Request retains the current step on a reflection and restarts a different clip.
+            constexpr u8 kMirroredWalkSum = 3u * sim_field::kFacingCount;
+            ticks = old + actor.direction == kMirroredWalkSum ? ticks - 2u : 0u;
+        }
+    }
+}
+
+bool StepMineEntrance(sim_field::FieldEngine& field, const SceneProjector& scene) {
+    const auto& sc = field.Sequencer().State();
+    if (!(field.GameFlags() & sim_field::kGameFlagScriptActive) || field.CurrentAreaId() != MineEntrance::kArea ||
+        sc.scenario_id || sc.step != MineEntrance::kStep || !sc.timer || sc.sub_step > 1u)
+        return false;
+    const auto route = scene.EntryScroll(MineEntrance::kArea);
+    if (!route) return false;
+    AdvanceMineCamera(field, *route);
+    return true;
+}
+
 } // namespace
+
+Opt<sim_field::FieldCamera> MineEntrance::Camera(const sim_field::FieldMapGrid& map, const SceneProjector& scene) {
+    const auto route = scene.EntryScroll(kArea);
+    if (!route || map.Width() <= kX || map.Height() <= kY) return {};
+    const i32 frames = ScrollFrames(*route);
+    if (frames <= 0 || frames > (kFadeTicks + kZoomTicks) / 2) return {};
+    const auto offset = sim_field::kFacingOffsets[route->facing];
+    const auto scale = sim_field::kRouteSpeedScale[route->mode];
+    sim_field::FieldCamera camera;
+    camera.Reset(kMineStartX, kMineStartY, map.SampleHeight(kMineStartX, kMineStartY));
+    camera.ConfigureWalkScroll(kMineStartX, kMineStartY, offset.x * scale, offset.y * scale, 0, static_cast<u8>(frames),
+                               route->facing, route->mode);
+    auto& cam = camera.State();
+    if (cam.scroll_x_fixed < 0 || cam.scroll_y_fixed < 0 || cam.scroll_x_fixed >= map.Width() * sim_field::kCoordOne ||
+        cam.scroll_y_fixed >= map.Height() * sim_field::kCoordOne)
+        return {};
+    constexpr i16 kInitialYaw = 848;
+    cam.moving = true;
+    cam.angle.vz = kInitialYaw;
+    cam.offset_z = kMinePanFrames * kZoomStep;
+    camera.BeginPanAngle({cam.angle.vx, cam.angle.vy, sim_field::kCameraRestYaw}, kMinePanFrames);
+    return camera;
+}
 
 ModernGameSession::ModernGameSession(EnhancementPolicy policy, u32 rng_seed)
     : m_policy(policy), m_runtime(), m_luau(m_runtime),
@@ -228,23 +555,79 @@ void ModernGameSession::LoadCatalog(data::PrototypeCatalog catalog) {
     BindInternalServices();
 }
 
+::core::Expected<void, Str> ModernGameSession::LoadCatalogWithMods(data::PrototypeCatalog catalog,
+                                                                   const sdk::HostServiceTable* services) {
+    if (m_policy.i18n) {
+        if (const char* locale = sdk::ActiveLocale(services); locale && *locale)
+            (void)m_i18n_catalog.SetActiveLocaleTag(locale);
+    }
+    // Character patches must land before the initial roster is seeded.
+    if (m_policy.mod_hooks && sdk::SupportsVFS(services) && (services->capability_flags & sdk::kServiceCapPackVFS)) {
+        if (auto result = ApplyScriptPacks(catalog, services, {}); !result) return result;
+    }
+    LoadCatalog(std::move(catalog));
+    return {};
+}
+
+::core::Expected<void, Str> ModernGameSession::ApplyScriptPacks(data::PrototypeCatalog& catalog,
+                                                                const sdk::HostServiceTable* services,
+                                                                ::core::Span<const sdk::StrView> requested) {
+    const auto entries = sim::ReadScriptPackOrder(services, requested);
+    if (!entries) return std::unexpected(entries.error());
+    const auto locale = m_policy.i18n ? m_i18n_catalog.ActiveLocaleTag() : Str{};
+    auto strings = sim::ReadPackTranslations(services, *entries, locale);
+    if (!strings) return std::unexpected(strings.error());
+    SceneProjector staged;
+    if (auto result = staged.AttachFieldPacks(services, *entries); !result) return result;
+    // A data-only pack must leave the typed disc catalog and its digest untouched.
+    // Once scripts have been activated an empty selection must still remove their hooks.
+    const auto has_scripts = [&](const Str& prefix) {
+        sdk::FileStat info{};
+        const auto path = prefix + "/scripts";
+        return !sdk::HostServices{services}.VFS().StatFile(path.c_str(), &info) || info.exists;
+    };
+    if (m_pack_base || std::ranges::any_of(*entries, has_scripts)) {
+        if (!m_pack_base) {
+            bof3::core::RegisterLuauRulePipelines(m_runtime.Rules());
+            sim_battle::RegisterBattleScriptRulePipelines(m_runtime.Rules());
+            catalog.ExportToPrototypeDb(m_luau.Prototypes(), "disc_compiler");
+        }
+        if (auto result = sim::ActivateScriptPacks(services, *entries, m_luau, m_pack_base); !result) return result;
+        catalog.SyncFromPrototypeDb(m_luau.Prototypes());
+    }
+    if (m_policy.i18n) m_i18n_catalog.SetModStrings(std::move(*strings));
+    m_scene_projector.ReplaceFieldMaterials(std::move(staged));
+    return {};
+}
+
+::core::Expected<void, Str> ModernGameSession::ReloadMods(const sdk::HostServiceTable* services,
+                                                          ::core::Span<const sdk::StrView> requested) {
+    if (!m_policy.mod_hooks) return std::unexpected(Str{"Script reload is disabled"});
+    if (auto result = ApplyScriptPacks(m_catalog, services, requested); !result) return result;
+    // Keep progress and the active field. Only derived catalog metadata needs refreshing.
+    m_fishing.SyncCatalogMetadata();
+    return {};
+}
+
 void ModernGameSession::RefreshActorSnapshot() noexcept {
     ActorCaptureContext ctx{};
-    ctx.field = &m_field;
+    // The modern battle formation is centered at its own origin, independent of field scroll.
+    ctx.field = m_policy.hd_lighting && m_phases.Current() == sim_world::GamePhase::Battle ? nullptr : &m_field;
     ctx.battle = &m_battle.State();
     ctx.fishing = &m_fishing.State();
     ctx.party = &m_party;
     ctx.world_nav = &m_world.State();
     ctx.fairy_village = &m_fairy_village.State();
     ctx.catalog = &m_catalog;
-    ctx.phase = m_phases.Current();
+    ctx.phase = ScenePhase(m_phases, m_field.CurrentAreaId());
     ctx.tick = m_tick_count;
-    ctx.cut_epoch = m_cut_epoch;
-    m_curr_actors = SceneProjector::CaptureActors(ctx);
+    ctx.cut_epoch = m_curr_actors.cut_epoch;
+    SceneProjector::RefreshActors(ctx, m_curr_actors);
 }
 
 void ModernGameSession::NotifyCameraCut() noexcept {
     ++m_cut_epoch;
+    ++m_curr_actors.cut_epoch;
     RefreshActorSnapshot();
     m_prev_actors = m_curr_actors;
 }
@@ -252,6 +635,8 @@ void ModernGameSession::NotifyCameraCut() noexcept {
 bool ModernGameSession::TransitionPhase(const sim_world::PhaseTransitionRequest& req) {
     const auto delta = m_phases.Execute(req);
     if (!delta.executed) return false;
+    if (delta.current_phase == sim_world::GamePhase::Battle && delta.op != sim_world::PhaseTransitionOp::Pop)
+        m_battle_state = {};
     NotifyCameraCut();
     return true;
 }
@@ -262,12 +647,12 @@ sim_party::ActionDelta ModernGameSession::ExecutePartyAction(sim_party::ActionPa
         .catalog = &m_catalog,
         .rules = &m_rules,
     };
-    sim_party::GameAction action{ctx, std::move(payload)};
+    sim_party::GameAction action{ctx, payload};
     return action.Execute();
 }
 
 sim_field::FieldDelta ModernGameSession::ExecuteFieldAction(sim_field::FieldActionPayload payload) {
-    sim_field::FieldAction action{&m_field, std::move(payload)};
+    sim_field::FieldAction action{&m_field, payload};
     auto delta = action.Execute();
     for (const auto& cue : delta.events.audio_cues) {
         m_pending_field_audio.push_back(cue);
@@ -298,6 +683,56 @@ void ModernGameSession::StepTitle(const SessionInput& input) {
     }
 }
 
+void ModernGameSession::StepFieldWalk(const SessionInput& input) {
+    using sim_field::MemberMotionMode;
+    auto* leader = m_field.Leader();
+    if (!leader) return;
+    if (leader->motion_mode != MemberMotionMode::Walking || leader->timer == 0u) {
+        const bool continuing = leader->motion_mode == MemberMotionMode::Walking && input.move_facing == leader->facing;
+        for (auto& pm : m_field.PartyMembers()) {
+            if (pm.motion_mode == MemberMotionMode::Walking) pm.motion_mode = MemberMotionMode::Idle;
+        }
+        const sim_field::WalkFieldPayload walk{
+            .facing = input.move_facing,
+            .dash = input.dash,
+            .advance_full_step = false,
+        };
+        if (!input.move_active || !ExecuteFieldAction(walk).executed) {
+            if (input.move_active) {
+                leader->facing = input.move_facing % sim_field::kFacingCount;
+                m_world.State().facing = leader->facing;
+            }
+            m_walk_ticks = 0u;
+            return;
+        }
+        if (!continuing) m_walk_ticks = 0u;
+        PreparePartyWalk(m_field, *leader);
+    }
+
+    // Dash advances the animation twice per retail frame. A direction change starts a fresh script.
+    m_walk_ticks += leader->speed_index >= sim_field::kWalkSpeedDash ? 2u : 1u;
+    AdvancePartyWalk(m_field);
+    auto& world = m_world.State();
+    world.current_area_id = m_field.CurrentAreaId();
+    world.x_fixed = leader->x_fixed;
+    world.y_fixed = leader->y_fixed;
+    world.facing = leader->facing;
+    if (leader->timer == 0u) {
+        sim_field::FieldEventBatch events;
+        m_field.EvaluateFloorAndStatusStep(0u, events);
+        m_pending_field_audio.insert(m_pending_field_audio.end(), events.audio_cues.begin(), events.audio_cues.end());
+    }
+}
+
+void ModernGameSession::StartFieldRoutes() {
+    const auto* area = m_scene_projector.AttachedArea(m_field.CurrentAreaId());
+    if (!area) return;
+    const SceneProjectionInput input{.field = &m_field, .party = &m_party};
+    for (auto actor : area->EntryRoutes(input)) (void)m_field.Actors().Spawn(actor);
+    // Area_RunFrame dispatches actors before the first projected camera update.
+    AdvanceFieldRoutes(m_field, *area, true);
+}
+
 void ModernGameSession::StepField(const SessionInput& input) {
     AdvancePlayClock(m_party);
     if (input.open_menu) {
@@ -311,25 +746,13 @@ void ModernGameSession::StepField(const SessionInput& input) {
         (void)TransitionPhase({sim_world::PhaseTransitionOp::Replace, sim_world::GamePhase::WorldMap, wm_area, 0u});
         return;
     }
+    if (const auto* area = m_scene_projector.AttachedArea(m_field.CurrentAreaId()))
+        AdvanceFieldRoutes(m_field, *area, false);
+    if (StepMineEntrance(m_field, m_scene_projector)) return;
     if (input.jump) {
         (void)ExecuteFieldAction(sim_field::JumpFieldPayload{.facing = input.move_facing});
-    } else if (input.move_active) {
-        const auto walk = ExecuteFieldAction(sim_field::WalkFieldPayload{
-            .facing = input.move_facing,
-            .dash = input.dash,
-            .advance_full_step = true,
-        });
-        if (walk.executed) {
-            for (usize i = 1u; i < m_field.PartyMembers().size(); ++i) {
-                (void)m_field.StepFollowerFollow(i);
-            }
-            if (const auto* leader = m_field.Leader(); leader != nullptr) {
-                m_world.State().current_area_id = m_field.CurrentAreaId();
-                m_world.State().x_fixed = leader->x_fixed;
-                m_world.State().y_fixed = leader->y_fixed;
-                m_world.State().facing = leader->facing;
-            }
-        }
+    } else {
+        StepFieldWalk(input);
     }
     if (input.interact) {
         (void)ExecuteFieldAction(sim_field::InteractFieldPayload{.search_cell = true});
@@ -344,6 +767,8 @@ void ModernGameSession::StepField(const SessionInput& input) {
             }
         }
     }
+    const auto* leader = m_field.Leader();
+    if (leader && leader->motion_mode == sim_field::MemberMotionMode::Walking && leader->timer % 2u != 0u) return;
     (void)m_field.Camera().Step();
 }
 
@@ -378,7 +803,7 @@ void ModernGameSession::StepCamp(const SessionInput& input) {
     ++m_camp_state.elapsed_ticks;
     const i8 delta = ResolveMenuDelta(input);
     if (delta != 0) {
-        m_camp_state.menu_cursor = WrapCursor(m_camp_state.menu_cursor, delta, kCampMenuOptionCount);
+        m_camp_state.menu_cursor = MoveCampCursor(m_camp_state.menu_cursor, delta);
         EmitFieldAudioCue(sim_field::AudioCue{.kind = sim_field::AudioCueKind::PlaySe, .cue_id = kSeCursor});
     }
     auto leave_camp = [this]() {
@@ -399,8 +824,9 @@ void ModernGameSession::StepCamp(const SessionInput& input) {
     }
     if (!input.confirm) return;
 
+    constexpr std::array<u32, 2> kUnusedCampSlots{2u, 3u};
     switch (m_camp_state.menu_cursor) {
-    case 0u: {
+    case kCampRest.slot: {
         const auto rest = ExecutePartyAction(sim_party::CampRestPayload{.is_inn = false});
         if (rest.executed) {
             ++m_camp_state.rest_count;
@@ -408,17 +834,17 @@ void ModernGameSession::StepCamp(const SessionInput& input) {
         }
         break;
     }
-    case 1u: {
+    case kCampFormation.slot: {
         const u8 next_form = static_cast<u8>((m_party.formation + 1u) % 6u);
         (void)ExecutePartyAction(sim_party::SetFormationPayload{.formation = next_form});
         EmitFieldAudioCue(sim_field::AudioCue{.kind = sim_field::AudioCueKind::PlaySe, .cue_id = kSeConfirm});
         break;
     }
-    case 2u:
-    case 3u:
+    case kUnusedCampSlots.front():
+    case kUnusedCampSlots.back():
         EmitFieldAudioCue(sim_field::AudioCue{.kind = sim_field::AudioCueKind::PlaySe, .cue_id = kSeConfirm});
         break;
-    case 4u:
+    case kCampLeave.slot:
         leave_camp();
         break;
     default:
@@ -430,7 +856,7 @@ void ModernGameSession::StepShop(const SessionInput& input) {
     ++m_shop_state.elapsed_ticks;
     m_shop_state.sell_mode = input.shop_sell_mode;
 
-    const data::ShopPrototype* shop = ResolveShopProto(m_catalog, m_active_shop_id);
+    const data::ShopPrototype* shop = ResolveShopPrototype(&m_catalog, m_active_shop_id);
     const u32 stock_count = shop != nullptr ? static_cast<u32>(shop->stock.size()) : 0u;
     const i8 delta = ResolveMenuDelta(input);
     if (delta != 0 && stock_count > 0u) {
@@ -470,7 +896,7 @@ void ModernGameSession::StepShop(const SessionInput& input) {
     }
 }
 
-void ModernGameSession::StepBattle(const SessionInput& input) {
+std::vector<SpellImpact> ModernGameSession::StepBattle(const SessionInput& input) {
     ++m_battle_state.elapsed_ticks;
     const i8 delta = ResolveMenuDelta(input);
     if (delta != 0) {
@@ -483,7 +909,7 @@ void ModernGameSession::StepBattle(const SessionInput& input) {
         if (input.cancel && m_phases.Depth() > 1u) {
             (void)TransitionPhase({sim_world::PhaseTransitionOp::Pop});
         }
-        return;
+        return {};
     }
 
     if (bs.outcome != sim_battle::BattleOutcome::InProgress) {
@@ -499,72 +925,21 @@ void ModernGameSession::StepBattle(const SessionInput& input) {
                     {sim_world::PhaseTransitionOp::Replace, sim_world::GamePhase::Field, m_field.CurrentAreaId(), 0u});
             }
         }
-        return;
+        return {};
     }
 
-    const bool trigger_round =
-        input.confirm || input.battle_defend || input.battle_escape || input.battle_ability_id != 0u;
-    if (!trigger_round) return;
-
-    u32 default_enemy_slot = 0u;
-    bool has_enemy = false;
-    for (const auto& c : bs.combatants) {
-        if (!c.IsPlayer() && c.IsAlive()) {
-            default_enemy_slot = c.slot;
-            has_enemy = true;
-            break;
+    std::vector<SpellImpact> impacts;
+    if (!ResolveBattleRound(m_battle, input, m_battle_state.command_cursor, impacts)) return {};
+    ++m_battle_state.rounds_stepped;
+    EmitFieldAudioCue(sim_field::AudioCue{.kind = sim_field::AudioCueKind::PlaySe, .cue_id = kSeBattleAction});
+    if (m_battle.State().outcome == sim_battle::BattleOutcome::Victory) {
+        ++m_party.battle_count;
+        if (m_battle.State().reward_zenny > 0) {
+            (void)ExecutePartyAction(sim_party::AddZennyPayload{.amount = m_battle.State().reward_zenny});
         }
+        EmitFieldAudioCue(sim_field::AudioCue{.kind = sim_field::AudioCueKind::PlayBgm, .cue_id = kBgmVictoryFanfare});
     }
-    const u32 target_slot =
-        (input.battle_target_slot >= 0 && bs.FindCombatant(static_cast<u32>(input.battle_target_slot)) != nullptr)
-            ? static_cast<u32>(input.battle_target_slot)
-            : default_enemy_slot;
-
-    std::vector<sim_battle::BattleAction> party_actions;
-    for (const auto& c : bs.combatants) {
-        if (!c.IsPlayer() || !c.CanAct()) continue;
-        sim_battle::BattleAction act{};
-        act.actor_slot = c.slot;
-        if (input.battle_escape || m_battle_state.command_cursor == 3u) {
-            act.command = sim_battle::BattleCommandType::Escape;
-            act.target = sim_battle::TargetSpec::SelfTarget(c.slot);
-        } else if (input.battle_defend || m_battle_state.command_cursor == 2u) {
-            act.command = sim_battle::BattleCommandType::Defend;
-            act.target = sim_battle::TargetSpec::SelfTarget(c.slot);
-        } else if (input.battle_ability_id != 0u || m_battle_state.command_cursor == 1u) {
-            const u32 ab_id = input.battle_ability_id != 0u
-                                  ? input.battle_ability_id
-                                  : (!c.known_abilities.empty() ? c.known_abilities.front() : 0u);
-            if (ab_id != 0u && has_enemy) {
-                act.command = sim_battle::BattleCommandType::Ability;
-                act.ability_id = ab_id;
-                act.target = sim_battle::TargetSpec::SingleSlot(target_slot);
-            } else {
-                act.command = sim_battle::BattleCommandType::Attack;
-                act.target = has_enemy ? sim_battle::TargetSpec::SingleSlot(target_slot)
-                                       : sim_battle::TargetSpec::SelfTarget(c.slot);
-            }
-        } else {
-            act.command = sim_battle::BattleCommandType::Attack;
-            act.target = has_enemy ? sim_battle::TargetSpec::SingleSlot(target_slot)
-                                   : sim_battle::TargetSpec::SelfTarget(c.slot);
-        }
-        party_actions.push_back(std::move(act));
-    }
-
-    if (!party_actions.empty()) {
-        (void)m_battle.RunFullRound(party_actions);
-        ++m_battle_state.rounds_stepped;
-        EmitFieldAudioCue(sim_field::AudioCue{.kind = sim_field::AudioCueKind::PlaySe, .cue_id = kSeBattleAction});
-        if (m_battle.State().outcome == sim_battle::BattleOutcome::Victory) {
-            ++m_party.battle_count;
-            if (m_battle.State().reward_zenny > 0) {
-                (void)ExecutePartyAction(sim_party::AddZennyPayload{.amount = m_battle.State().reward_zenny});
-            }
-            EmitFieldAudioCue(
-                sim_field::AudioCue{.kind = sim_field::AudioCueKind::PlayBgm, .cue_id = kBgmVictoryFanfare});
-        }
-    }
+    return impacts;
 }
 
 void ModernGameSession::StepWorldMap(const SessionInput& input) {
@@ -622,15 +997,10 @@ void ModernGameSession::StepWorldMap(const SessionInput& input) {
         return;
     }
     if (input.move_active || input.confirm) {
-        i32 dx = 0;
-        i32 dy = 0;
-        if (input.move_active) {
-            const auto step = sim_field::kFacingCellSteps[input.move_facing & 7u];
-            dx = step.x;
-            dy = step.y;
-        }
+        const auto step = input.move_active ? sim_field::kFacingCellSteps[input.move_facing % sim_field::kFacingCount]
+                                            : sim_field::Step2I8{};
         ++m_world_map_state.field_counter;
-        const auto res = m_world.StepWorld(dx, dy, m_world_map_state.field_counter, input.confirm, holy_mantle,
+        const auto res = m_world.StepWorld(step.x, step.y, m_world_map_state.field_counter, input.confirm, holy_mantle,
                                            bell_collar, m_rng, &m_phases);
         if (res.moved) {
             ++m_world_map_state.steps_taken;
@@ -642,7 +1012,9 @@ void ModernGameSession::StepWorldMap(const SessionInput& input) {
                 (void)TransitionPhase({sim_world::PhaseTransitionOp::Push, sim_world::GamePhase::Fishing,
                                        res.standing_landmark->target_area_id, 0u});
             } else if (res.standing_landmark->target_area_id != 0u) {
-                (void)m_world.EnterArea(res.standing_landmark->target_area_id, 4, 4, 0u, &m_catalog, &m_phases);
+                constexpr sim_field::Offset2I32 kLandmarkEntry{4, 4};
+                (void)m_world.EnterArea(res.standing_landmark->target_area_id, kLandmarkEntry.x, kLandmarkEntry.y, 0u,
+                                        &m_catalog, &m_phases);
                 NotifyCameraCut();
             }
         }
@@ -764,15 +1136,13 @@ void ModernGameSession::StepEnding(const SessionInput& input) {
 }
 
 void ModernGameSession::Step(const SessionInput& input) {
-    const auto active_phase = m_phases.Current();
-    if (m_tick_count == 0u && m_curr_actors.actors.empty()) {
-        RefreshActorSnapshot();
-    }
-    m_prev_actors = m_curr_actors;
+    if (m_tick_count == 0u && m_curr_actors.actors.empty()) RefreshActorSnapshot();
+    const auto round = m_battle_state.rounds_stepped;
     m_pending_field_audio.clear();
     m_pending_fishing_audio.clear();
 
-    switch (active_phase) {
+    std::vector<SpellImpact> impacts;
+    switch (m_phases.Current()) {
     case sim_world::GamePhase::Title:
         StepTitle(input);
         break;
@@ -789,7 +1159,7 @@ void ModernGameSession::Step(const SessionInput& input) {
         StepShop(input);
         break;
     case sim_world::GamePhase::Battle:
-        StepBattle(input);
+        impacts = StepBattle(input);
         break;
     case sim_world::GamePhase::WorldMap:
         StepWorldMap(input);
@@ -810,7 +1180,11 @@ void ModernGameSession::Step(const SessionInput& input) {
 
     ++m_tick_count;
     m_runtime.Events().Flush();
+    std::swap(m_prev_actors, m_curr_actors);
     RefreshActorSnapshot();
+    if (m_policy.hd_lighting && m_phases.Current() == sim_world::GamePhase::Battle)
+        AdvanceSpellPresentation(m_curr_actors, m_prev_actors, round == m_battle_state.rounds_stepped,
+                                 std::move(impacts));
 
     if (m_attestation_hook) {
         SessionTickAttestation att{};
@@ -834,11 +1208,19 @@ f64 ModernGameSession::AdvanceTime(f64 frame_dt_sec, const SessionInput& input) 
 }
 
 ModernRenderFrame ModernGameSession::Render(f64 alpha, u32 viewport_width, u32 viewport_height) const {
+    auto frame = RenderVisuals(alpha, viewport_width, viewport_height);
+    frame.audio = ProjectAudio();
+    return frame;
+}
+
+ModernRenderFrame ModernGameSession::RenderVisuals(f64 alpha, u32 viewport_width, u32 viewport_height,
+                                                   PreviewCamera preview_camera) const {
     ModernRenderFrame frame{};
     const auto active_phase = m_phases.Current();
 
     SceneProjectionInput sin{};
-    sin.phase = active_phase;
+    sin.phase = ScenePhase(m_phases, m_field.CurrentAreaId());
+    if (sin.phase != active_phase) sin.overlay_phase = active_phase;
     sin.catalog = &m_catalog;
     sin.field = &m_field;
     sin.battle = &m_battle.State();
@@ -849,6 +1231,7 @@ ModernRenderFrame ModernGameSession::Render(f64 alpha, u32 viewport_width, u32 v
     sin.chrysm_props = m_chrysm_props;
     sin.dragon_gene_props = m_dragon_gene_props;
     sin.alpha = alpha;
+    sin.party_walk_ticks = m_walk_ticks;
     sin.anim_time_sec = static_cast<f64>(m_tick_count) * kFixedTickSecondsF64 + alpha * kFixedTickSecondsF64;
     sin.viewport_width = viewport_width;
     sin.viewport_height = viewport_height;
@@ -858,13 +1241,13 @@ ModernRenderFrame ModernGameSession::Render(f64 alpha, u32 viewport_width, u32 v
     sin.world_nav = &m_world.State();
     sin.fairy_village = &m_fairy_village.State();
 
+    sin.preview_camera = preview_camera;
     frame.scene = m_scene_projector.Project(sin, m_policy);
-    frame.shadows = m_shadow_projector.Project(frame.scene, active_phase, m_policy);
-    frame.audio =
-        m_audio_ui_projector.ProjectAudio(m_pending_field_audio, m_pending_fishing_audio, active_phase, m_policy);
+    frame.shadows = m_shadow_projector.Project(frame.scene, sin.phase, m_policy);
 
     UiProjectionInput uin{};
     uin.tick = m_tick_count;
+    uin.area_id = frame.scene.area_id;
     uin.viewport_width = viewport_width;
     uin.viewport_height = viewport_height;
     uin.catalog = &m_catalog;
@@ -882,66 +1265,24 @@ ModernRenderFrame ModernGameSession::Render(f64 alpha, u32 viewport_width, u32 v
                          PhaseUiStateRefs{m_title_state, m_camp_state, m_shop_state, m_battle_state, m_world_map_state,
                                           m_fairy_village_state, m_cutscene_state, m_ending_state, m_field});
 
-    frame.ui = m_audio_ui_projector.ProjectUi(uin, m_policy);
+    frame.ui = AudioUiProjector::ProjectUi(uin, m_policy);
     return frame;
 }
 
 sim::RenderFrameOutput ModernGameSession::BuildRenderFrameOutput(f64 alpha, u32 viewport_width,
                                                                  u32 viewport_height) const {
-    const ModernRenderFrame frame = Render(alpha, viewport_width, viewport_height);
+    auto frame = Render(alpha, viewport_width, viewport_height);
     sim::RenderFrameOutput out{};
-    m_scene_projector.PopulateRenderFrameOutput(frame.scene, out);
-
-    out.shadow_casters.insert(out.shadow_casters.end(), frame.shadows.capsule_casters.begin(),
-                              frame.shadows.capsule_casters.end());
-    out.audio_mix_quality = frame.audio.mix_quality;
-    out.audio_sfx_ducking = frame.audio.sfx_ducking_enabled ? 1u : 0u;
-    for (const auto& mc : frame.audio.music_commands) {
-        sim::AudioCommand cmd{};
-        cmd.kind = (mc.kind == MusicCommandKind::Play) ? sim::AudioCommand::Kind::PlayMusic
-                                                       : sim::AudioCommand::Kind::StopMusic;
-        cmd.id = mc.track_id;
-        cmd.gain = mc.gain;
-        cmd.param = mc.fade_ms;
-        cmd.loop = mc.loop;
-        out.audio_commands.push_back(cmd);
-    }
-    for (const auto& sc : frame.audio.sounds) {
-        sim::AudioCommand cmd{};
-        cmd.kind = sim::AudioCommand::Kind::PlaySound;
-        cmd.id = sc.sound_id;
-        cmd.gain = sc.gain;
-        cmd.pitch = sc.pitch;
-        cmd.spatial = sc.spatial;
-        out.audio_commands.push_back(cmd);
-    }
-
-    if (frame.ui.rmlui_overlay_enabled && !frame.ui.active_screen_id.empty()) {
-        out.ui_commands.show_screens.push_back(frame.ui.active_screen_id);
-    }
-    for (const auto& b : frame.ui.bindings) {
-        sim::UIBindingUpdate upd{};
-        upd.key = b.key;
-        if (b.kind == sdk::kUIBool) {
-            upd.kind = sim::UIBindingUpdate::Kind::Bool;
-            upd.flag = b.flag_val;
-        } else if (b.kind == sdk::kUIInt) {
-            upd.kind = sim::UIBindingUpdate::Kind::Int;
-            upd.integer = b.int_val;
-        } else if (b.kind == sdk::kUIFloat) {
-            upd.kind = sim::UIBindingUpdate::Kind::Float;
-            upd.number = b.float_val;
-        } else {
-            upd.kind = sim::UIBindingUpdate::Kind::Text;
-            upd.text = b.text_val;
-        }
-        out.ui_commands.bindings.push_back(std::move(upd));
-    }
-
-    out.active_mode = frame.ui.phase_name;
-    out.position = Vec3{frame.scene.camera.target.x, frame.scene.camera.target.y, frame.scene.camera.target.z};
+    const u32 area_id = frame.scene.area_id;
+    SceneProjector::PopulateRenderFrameOutput(std::move(frame.scene), out);
+    out.shadow_casters = std::move(frame.shadows.capsule_casters);
+    AppendAudioFrame(frame.audio, out);
+    AppendUiFrame(std::move(frame.ui), out);
+    out.position = out.camera.target;
+    constexpr usize kCounterCount = 6u;
+    out.counters.reserve(kCounterCount);
     out.counters.emplace_back("ticks", static_cast<usize>(m_tick_count));
-    out.counters.emplace_back("area_id", static_cast<usize>(frame.scene.area_id));
+    out.counters.emplace_back("area_id", static_cast<usize>(area_id));
     out.counters.emplace_back("meshes", out.world_meshes.size());
     out.counters.emplace_back("sprites", out.world_sprites.size());
     out.counters.emplace_back("palettes", out.palettes.size());
@@ -950,20 +1291,27 @@ sim::RenderFrameOutput ModernGameSession::BuildRenderFrameOutput(f64 alpha, u32 
     return out;
 }
 
-bool ModernGameSession::SubmitFrame(const sdk::HostServiceTable& services,
-                                    const ModernRenderFrame& frame) const noexcept {
+AudioProjectionResult ModernGameSession::ProjectAudio() const {
+    return AudioUiProjector::ProjectAudio(m_pending_field_audio, m_pending_fishing_audio, m_phases.Current(), m_policy);
+}
+
+bool ModernGameSession::SubmitVisuals(const sdk::HostServiceTable& services,
+                                      const ModernRenderFrame& frame) const noexcept {
     bool ok = true;
     if (sdk::SupportsRender(&services)) {
-        ok = m_scene_projector.SubmitToRender(services, frame.scene) && ok;
-        ok = m_shadow_projector.SubmitToRender(services, frame.shadows) && ok;
-    }
-    if (sdk::SupportsAudio(&services)) {
-        ok = m_audio_ui_projector.SubmitToAudio(services, frame.audio) && ok;
+        ok = SceneProjector::SubmitToRender(services, frame.scene) && ok;
+        ok = ShadowProjector::SubmitToRender(services, frame.shadows) && ok;
     }
     if (sdk::SupportsUI(&services)) {
         ok = m_audio_ui_projector.SubmitToUi(services, frame.ui) && ok;
     }
     return ok;
+}
+
+bool ModernGameSession::SubmitFrame(const sdk::HostServiceTable& services,
+                                    const ModernRenderFrame& frame) const noexcept {
+    const bool submitted = SubmitVisuals(services, frame);
+    return (!sdk::SupportsAudio(&services) || AudioUiProjector::SubmitToAudio(services, frame.audio)) && submitted;
 }
 
 void ModernGameSession::ExportSaveImage(sim_party::SaveBlockImage& out) const {
@@ -1008,6 +1356,7 @@ SessionTickDigest ModernGameSession::ComputeStateDigest() const {
                 m_cutscene_state.steps_executed, m_ending_state.credits_tick, m_ending_state.credits_complete);
 
     HashPartyAndWorld(h, m_party, m_world.State(), m_field);
+    HashScalars(h, m_walk_ticks);
     HashBattleAndSubsystems(h, m_battle.State(), m_fishing.State(), m_fairy_village.State(), m_dialogue);
 
     SessionTickDigest out{};

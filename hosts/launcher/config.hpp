@@ -17,7 +17,7 @@ struct LauncherConfig {
     core::Str preset{};
     core::Str difficulty{};
     core::Str vsync{"adaptive"};
-    core::Str ui_backend{"overlay"};
+    core::Str ui_backend;
     core::i32 dragon_tier = -1;
     core::i32 party_limit = -1;
     core::i32 encounter_rate = -1;

@@ -4,6 +4,8 @@
 // runtime and the BOF3 video/scene bridge (zero C89 translation units include
 // this header; FieldEnvironment stays trivially copyable for snapshot I/O).
 
+#include "games/bof3/data/field_atlas.hpp"
+
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -40,33 +42,6 @@ enum {
     SceneEnvFlagStandard4x3Scene = 1 << 5,
     SceneEnvFlagBoundedStage = 1 << 6,
     SceneEnvFlagLeftStage = 1 << 7
-};
-
-// Field atlases share texture pages, palettes and cell coordinates. The
-// active family selects native sources without granting light to other maps.
-enum {
-    SceneAtlasCommon = 0,
-    SceneAtlasCamp = 1,
-    SceneAtlasManor = 2,
-    SceneAtlasHearth = 3,
-    SceneAtlasMagma = 4,
-    SceneAtlasStation = 5,
-    SceneAtlasDream = 6,
-    SceneAtlasWhelp = 7,
-    SceneAtlasVolcano = 8,
-    SceneAtlasMarket = 9,
-    SceneAtlasLock = 10,
-    SceneAtlasBridge = 11,
-    SceneAtlasTidal = 12,
-    SceneAtlasSanctuary = 13,
-    SceneAtlasPlant = 14,
-    SceneAtlasWyndia = 15,
-    SceneAtlasTableLights = 16,
-    SceneAtlasRelay = 17,
-    SceneAtlasOilLamp = 18,
-    SceneAtlasForge = 19,
-    SceneAtlasAngelTower = 20,
-    SceneAtlasCount
 };
 
 inline constexpr std::size_t kSceneMaxBattleCombatants = 11u;

@@ -53,6 +53,7 @@ struct PipelineRecord {
 
 struct SamplerRecord {
     SamplerDesc desc;
+    u32 gl_id = 0u;
 };
 
 struct CommandListRecord {
@@ -244,7 +245,7 @@ template <class TextureRecordT, class ImplT, class OnCreate = NoOpCallback>
 [[nodiscard]] inline TextureHandle SoftwareCreateTexture(ImplT& impl, const TextureDesc& desc,
                                                          OnCreate&& on_create = {}) {
     if (desc.width == 0u || desc.height == 0u || desc.width > kDefaultMaxTextureDim ||
-        desc.height > kDefaultMaxTextureDim) {
+        desc.height > kDefaultMaxTextureDim || !ValidTextureMipLevels(desc)) {
         return {};
     }
     if (!IsDepthTextureFormat(desc.format) && desc.sampled && desc.storage_read) {
@@ -291,46 +292,28 @@ template <class TextureRecordT, class ImplT, class OnUpload = NoOpCallback>
     const u32 bpp = format == TextureFormat::R8Unorm ? kR8BytesPerPixel : kRgbaBytesPerPixel;
     if (!ValidTextureRegion(rec->desc, region, bpp, bytes.size())) return false;
 
-    const usize total_size = static_cast<usize>(rec->desc.width) * rec->desc.height * bpp;
-    if (rec->pixels.size() != total_size) {
-        rec->pixels.assign(total_size, byte{0});
+    // CPU readback mirrors level zero only. The backend receives every level.
+    if (region.mip_level == 0u) {
+        const usize total_size = static_cast<usize>(rec->desc.width) * rec->desc.height * bpp;
+        if (rec->pixels.size() != total_size) {
+            rec->pixels.assign(total_size, byte{0});
+        }
+        const usize dst_row_stride = static_cast<usize>(rec->desc.width) * bpp;
+        const usize src_row_stride = static_cast<usize>(region.width) * bpp;
+        for (u32 y = 0u; y < region.height; ++y) {
+            const usize dst_off =
+                (static_cast<usize>(region.dst_y + y) * dst_row_stride) + (static_cast<usize>(region.dst_x) * bpp);
+            std::memcpy(rec->pixels.data() + dst_off, bytes.data() + (static_cast<usize>(y) * src_row_stride),
+                        src_row_stride);
+        }
+        rec->has_content = false;
+        rec->content_hash = 0u;
     }
-    const usize dst_row_stride = static_cast<usize>(rec->desc.width) * bpp;
-    const usize src_row_stride = static_cast<usize>(region.width) * bpp;
-    for (u32 y = 0u; y < region.height; ++y) {
-        const usize dst_off =
-            (static_cast<usize>(region.dst_y + y) * dst_row_stride) + (static_cast<usize>(region.dst_x) * bpp);
-        std::memcpy(rec->pixels.data() + dst_off, bytes.data() + (static_cast<usize>(y) * src_row_stride),
-                    src_row_stride);
-    }
-    rec->has_content = false;
-    rec->content_hash = 0u;
     on_upload(*rec, format, region, bytes);
     ++impl.upload_stats.texture_uploads;
     impl.upload_stats.bytes_uploaded += bytes.size();
     impl.RecordUploadSubmit();
     return true;
-}
-
-template <class TextureRecordT, class ImplT>
-[[nodiscard]] inline bool SoftwareDownloadTextureRgba8(const ImplT& impl, TextureHandle h,
-                                                       std::vector<byte>& out_rgba) {
-    const auto* rec = impl.textures.get(typename ResourcePool<TextureRecordT>::HandleType{h.index, h.generation});
-    if (rec == nullptr || rec->desc.format != TextureFormat::RGBA8Unorm) return false;
-    const usize expected = static_cast<usize>(rec->desc.width) * rec->desc.height * kRgbaBytesPerPixel;
-    if (rec->pixels.size() == expected) {
-        out_rgba = rec->pixels;
-    } else {
-        out_rgba.assign(expected, byte{0});
-    }
-    return true;
-}
-
-template <class SamplerRecordT, class ImplT>
-[[nodiscard]] inline SamplerHandle SoftwareCreateSampler(ImplT& impl, const SamplerDesc& desc) {
-    const SamplerDesc resolved = ResolveSamplerDesc(desc, impl.cached_caps.supports_anisotropy);
-    const auto raw = impl.samplers.Create(SamplerRecordT{resolved});
-    return SamplerHandle{raw.index, raw.generation};
 }
 
 template <class SamplerRecordT, class ImplT>
@@ -441,24 +424,6 @@ inline void SoftwareBindPipeline(ImplT& impl, CommandListHandle cmd, PipelineHan
         FnvMixU64(cl->stats.frame_hash, rec->cache_key);
         on_bind(*rec);
     }
-}
-
-template <class CommandListRecordT, class TextureRecordT, class SamplerRecordT, class ImplT>
-[[nodiscard]] inline bool SoftwareBindFragmentSampler(const ImplT& impl, CommandListHandle cmd, TextureHandle texture,
-                                                      SamplerHandle sampler, u32 slot, u32 max_samplers) noexcept {
-    auto* cl = const_cast<ImplT&>(impl).cmd_lists.get(
-        typename ResourcePool<CommandListRecordT>::HandleType{cmd.index, cmd.generation});
-    const bool valid_tex =
-        impl.textures.Alive(typename ResourcePool<TextureRecordT>::HandleType{texture.index, texture.generation});
-    const bool valid_sampler =
-        impl.samplers.Alive(typename ResourcePool<SamplerRecordT>::HandleType{sampler.index, sampler.generation});
-    if (cl == nullptr || !cl->in_pass || slot >= max_samplers || !valid_tex || !valid_sampler) {
-        return false;
-    }
-    FnvMixU64(cl->stats.frame_hash, texture.Packed());
-    FnvMixU64(cl->stats.frame_hash, sampler.Packed());
-    FnvMixU64(cl->stats.frame_hash, slot);
-    return true;
 }
 
 template <class CommandListRecordT, class ImplT, class OnDraw = NoOpCallback>
@@ -572,6 +537,9 @@ struct SoftwareDeviceState {
     isize gl_ctx = 0;
     u32 gl_program = 0u;
     u32 gl_vao = 0u;
+    i32 gl_texture_mode = -1;
+    i32 gl_fragment_uniform = -1;
+    i32 gl_has_occluders = -1;
     bool has_gl = false;
     bool ray_queries_supported = false;
     u64 async_fence_value = 0u;
@@ -587,6 +555,20 @@ struct SoftwareDeviceState {
     bool upload_batch_active = false;
     u32 batch_pending_ops = 0u;
     UploadStats upload_stats{};
+
+    [[nodiscard]] bool DownloadTextureRgba8(TextureHandle h, auto& out_rgba) const {
+        const auto* rec = textures.get({h.index, h.generation});
+        if (rec == nullptr || rec->desc.format != TextureFormat::RGBA8Unorm) return false;
+        const usize expected = static_cast<usize>(rec->desc.width) * rec->desc.height * kRgbaBytesPerPixel;
+        if constexpr (requires { out_rgba.resize(expected); }) out_rgba.resize(expected);
+        if (out_rgba.size() != expected) return false;
+        if (rec->pixels.size() == expected) {
+            std::memcpy(out_rgba.data(), rec->pixels.data(), expected);
+        } else {
+            std::memset(out_rgba.data(), 0, expected);
+        }
+        return true;
+    }
 
     void RecordUploadSubmit() noexcept {
         if (upload_batch_active) {
@@ -612,6 +594,11 @@ struct SoftwareBackendHooks {
                              ByteSpan data) = nullptr;
     void (*on_upload_pixel_region)(SoftwareDeviceState& impl, const TextureRecord& rec, TextureFormat fmt,
                                    const TextureRegionUpload& region, ByteSpan data) = nullptr;
+    void (*on_create_sampler)(SoftwareDeviceState& impl, SamplerRecord& rec) noexcept = nullptr;
+    void (*on_destroy_sampler)(SoftwareDeviceState& impl, const SamplerRecord& rec) noexcept = nullptr;
+    void (*on_bind_fragment_sampler)(SoftwareDeviceState& impl, const TextureRecord& texture,
+                                     const SamplerRecord& sampler, u32 slot) noexcept = nullptr;
+    void (*on_push_fragment_uniform)(SoftwareDeviceState& impl, u32 slot, ByteSpan bytes) noexcept = nullptr;
     void (*on_begin_pass)(SoftwareDeviceState& impl, const RenderPassDesc& desc) = nullptr;
     void (*on_set_viewport)(SoftwareDeviceState& impl, const Viewport& vp) noexcept = nullptr;
     void (*on_set_scissor)(SoftwareDeviceState& impl, const ScissorRect& sc) noexcept = nullptr;

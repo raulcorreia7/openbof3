@@ -216,7 +216,121 @@ Opt<usize> ResolveRouteProgram(ByteSpan row, ByteSpan module, ByteSpan header) n
     return program;
 }
 
+Opt<FieldRoutePoint> AttachmentOffset(ByteSpan module, ByteSpan header, ByteSpan row) {
+    constexpr usize kRoutePointsHeaderOffset = 12u;
+    constexpr u32 kAttached = 2u;
+    constexpr u32 kAttachedFixed = 5u;
+    constexpr usize kPointSize = 3u * sizeof(i16);
+    const auto family = Octet(row, 0u) >> kFamilyShiftBits;
+    if (family != kAttached && family != kAttachedFixed) return {};
+    const auto table = core::LoadLe<u32>(header.data() + kRoutePointsHeaderOffset);
+    if (table < kOverlayBase) return {};
+    const auto at = usize{table - kOverlayBase} + std::to_integer<usize>(row.back()) * kPointSize;
+    if (at + kPointSize > module.size()) return {};
+    return FieldRoutePoint{
+        static_cast<i16>(actors::Little(module, at)),
+        static_cast<i16>(actors::Little(module, at + sizeof(i16))),
+        static_cast<i16>(actors::Little(module, at + 2u * sizeof(i16))),
+    };
+}
+
+using SpawnActors = std::array<Opt<u16>, formats::kEncounterEnemySlots>;
+constexpr u32 kFamilyDirectSprite = 6u;
+constexpr u32 kFamilyScriptedSpawn = 7u;
+constexpr usize kSpawnSlotOffset = 16u;
+constexpr usize kDuelPosOffset = 4u;
+constexpr usize kDuelActorPosOffset = 6u;
+constexpr usize kGarrDuelAreaIndex = 85u;
+constexpr u32 kByteBits = 8u;
+constexpr u16 kNoActorId = 0xffffu;
+constexpr u8 kEmptySlot = 255u;
+constexpr usize kScriptFlagOffset = 3u;
+constexpr u16 kVariantReadyEnemyId = 1125u;
+constexpr u16 kDragonLordEnemyId = 425u;
+constexpr u32 kDragonLordEventOffset = 0x28d4u;
+constexpr u32 kDragonLordSignature = 0xa10bda52u;
+constexpr byte kDragonLordOpcode{0xcb};
+constexpr usize kDragonLordMinExtra = 7u;
+constexpr usize kDragonLordOpcodeOffset = 4u;
+constexpr usize kDragonLordActorOffset = 5u;
+
+SpawnActors ScriptedActors(const formats::EmiArchive& archive, ByteSpan executable, usize index) {
+    SpawnActors result{};
+    if (executable.empty() || index >= field::kAreaCount) return result;
+    const auto module = formats::Entry(archive, kOverlayBase);
+    const auto header = actors::Region(module, actors::HeaderOffset(executable, index), actors::kFieldHeaderBytes);
+    Opt<u32> duel_position;
+    actors::WalkActors(module, header, [&](usize, ByteSpan row, const FieldGuard&) {
+        const auto family = Octet(row, 0u) >> kFamilyShiftBits;
+        // The Garr duel replaces the party sprite at the same coordinates with a local battle actor.
+        if (index == kGarrDuelAreaIndex && family == kFamilyDirectSprite && Octet(row, 1u) == 2u) {
+            duel_position = core::LoadLe<u32>(row.data() + kDuelPosOffset);
+        }
+        if (family == 0u && duel_position && *duel_position == core::LoadLe<u32>(row.data() + kDuelActorPosOffset)) {
+            result[0] = actors::Big(row, 1u);
+        }
+        if (family != kFamilyScriptedSpawn) return;
+        const auto slot = Octet(row, kSpawnSlotOffset);
+        if (slot < result.size() && !result[slot]) result[slot] = actors::Big(row, 1u);
+    });
+    return result;
+}
+
+Opt<u16> ActorId(const formats::EncounterBlock& block, usize local, const SpawnActors& spawns) {
+    // At 0x16 ordinary opponents reference an actor in this area's script.
+    const auto& enemy = block.enemies.at(local);
+    const auto id = static_cast<u16>(enemy.unknown_15[1] | (u32{enemy.unknown_15[2]} << kByteBits));
+    if (id != kNoActorId) return id;
+
+    // Scripted fights store formation positions on the spawn rows. Read the
+    // uncompressed encounter slots because leading 0xff gaps are significant.
+    for (const auto& group : block.encounters) {
+        if (group.rate) continue;
+        for (usize i = 0; i < group.enemies.size(); ++i)
+            if (group.enemies[i] == local && spawns[i]) return spawns[i];
+    }
+    // Both halves of the paired Ammonite use the same event handler and actor.
+    for (const auto& group : block.encounters) {
+        if (group.rate) continue;
+        for (usize i = 0; i < group.enemies.size(); ++i) {
+            const auto other = group.enemies[i];
+            if (other != kEmptySlot && spawns[i] &&
+                block.enemies.at(other).unknown_81[kScriptFlagOffset] == enemy.unknown_81[kScriptFlagOffset])
+                return spawns[i];
+        }
+    }
+    return std::nullopt;
+}
+
+// AREA172 selects Teepo and changes his sprite before the fight.
+u16 DragonLordActor(const formats::EmiArchive& archive) {
+    const auto module = FindEntry(archive, formats::kUsaAddresses.modules[6]);
+    if (module.size() < kDragonLordEventOffset + kDragonLordMinExtra ||
+        core::ReadBe<u32>(module, kDragonLordEventOffset) != kDragonLordSignature ||
+        module[kDragonLordEventOffset + kDragonLordOpcodeOffset] != kDragonLordOpcode) {
+        throw std::runtime_error("invalid Dragon Lord transformation");
+    }
+    return core::LoadBe<u16>(module.data() + kDragonLordEventOffset + kDragonLordActorOffset);
+}
+
 } // namespace
+
+EnemySpritesBySlot ResolveEnemySprites(const formats::EncounterBlock& block, const formats::EmiArchive& archive,
+                                       ByteSpan executable, usize area) {
+    const auto spawns = ScriptedActors(archive, executable, area);
+    EnemySpritesBySlot result{};
+    for (usize local = 0u; local < block.enemies.size(); ++local) {
+        const auto& enemy = block.enemies[local];
+        if (!enemy.hp) continue;
+        const auto actor =
+            enemy.id == kDragonLordEnemyId ? Opt<u16>{DragonLordActor(archive)} : ActorId(block, local, spawns);
+        if (!actor) continue;
+        const bool variant = enemy.id == kVariantReadyEnemyId;
+        result[local] = EnemySpriteBinding{enemy.id, *actor, static_cast<u16>(variant),
+                                           enemy.unknown_15[1] != kEmptySlot || variant};
+    }
+    return result;
+}
 
 namespace actors {
 
@@ -249,10 +363,14 @@ void DecodeSetupLists(FieldMap& area, ByteSpan module, ByteSpan header, usize hd
 }
 
 std::vector<u8> ExtractActorScriptBytes(u32 family, ByteSpan row, ByteSpan module, ByteSpan header, usize hdr_off) {
-    if (family == 1u || family > kMaxRouteFamily || row.size() <= kScriptIndexRowOffset) return {};
+    constexpr usize kPanelScriptIndexOffset = 10u;
+    const bool panel = family == kFamilyPanelMin || family == kFamilyPanelMax;
+    if (!panel && (family == 1u || family > kMaxRouteFamily)) return {};
+    const usize index_offset = panel ? kPanelScriptIndexOffset : kScriptIndexRowOffset;
+    if (row.size() <= index_offset) return {};
     const usize dir_off = OffsetOf(header, kScriptDirHeaderOffset);
     if (dir_off == 0u) return {};
-    const usize entry_off = dir_off + kPtrSizeBytes * Octet(row, kScriptIndexRowOffset);
+    const usize entry_off = dir_off + kPtrSizeBytes * Octet(row, index_offset);
     if (entry_off + kPtrSizeBytes > module.size()) return {};
     const u32 prog_addr = core::LoadLe<u32>(module.data() + entry_off);
     if (prog_addr < kOverlayBase || prog_addr - kOverlayBase >= module.size()) return {};
@@ -267,6 +385,34 @@ std::vector<u8> ExtractActorScriptBytes(u32 family, ByteSpan row, ByteSpan modul
 }
 
 } // namespace actors
+
+std::vector<FieldSetupRow> FieldSetupRows(const formats::EmiArchive& archive, ByteSpan executable, usize index) {
+    std::vector<FieldSetupRow> rows;
+    const auto module = formats::FindEntry(archive, kOverlayBase, 0u);
+    if (module.empty() || executable.empty()) return rows;
+    const auto header_offset = actors::HeaderOffset(executable, index);
+    const auto header = actors::Region(module, header_offset, actors::kFieldHeaderBytes);
+    actors::WalkActors(module, header, [&](usize, ByteSpan row, const FieldGuard& guard) {
+        Span<const u8> route;
+        // Never allow a live route to run into the next actor's program. Family four stores an action.
+        if ((Octet(row, 0u) >> kFamilyShiftBits) < kMaxRouteFamily) {
+            if (const auto start = ResolveRouteProgram(row, module, header)) {
+                const auto directory = actors::OffsetOf(header, kScriptDirHeaderOffset);
+                const auto end = NextScriptBoundary(module, header, header_offset, directory, *start);
+                if (end)
+                    route = {reinterpret_cast<const u8*>(module.data() + *start),
+                             std::min(*end - *start, kMaxScriptProgramBytes)};
+            }
+        }
+        rows.push_back({
+            {reinterpret_cast<const u8*>(row.data()), row.size()},
+            guard,
+            route,
+            AttachmentOffset(module, header, row),
+        });
+    });
+    return rows;
+}
 
 void DecodeRoute(Placement& npc, ByteSpan row, ByteSpan module, ByteSpan header, ByteSpan executable) {
     const auto program = ResolveRouteProgram(row, module, header);

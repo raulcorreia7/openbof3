@@ -1,10 +1,10 @@
+#include <engine/core/strings.hpp>
 #include <engine/core/vfs/path.hpp>
 
 #include "field_animation.hpp"
 #include "field_grid.hpp"
 #include "virtual_emi_internal.hpp"
 
-#include <charconv>
 #include <exception>
 
 namespace bof3::assets::import {
@@ -22,14 +22,10 @@ using emi_internal::RebuildSetup;
 using emi_internal::ValidatePayload;
 using io::VfsError;
 
-[[nodiscard]] bool ParseSlotName(std::string_view name, usize& out_slot) noexcept {
+[[nodiscard]] ::core::Opt<usize> ParseSlotName(std::string_view name) noexcept {
     constexpr std::string_view kSuffix = ".bin";
-    if (!name.ends_with(kSuffix)) return false;
-    const auto digits = name.substr(0u, name.size() - kSuffix.size());
-    if (digits.empty()) return false;
-
-    const auto [end, error] = std::from_chars(digits.data(), digits.data() + digits.size(), out_slot);
-    return error == std::errc{} && end == digits.data() + digits.size();
+    if (!name.ends_with(kSuffix)) return std::nullopt;
+    return ::core::ParseIntegerExact<usize>(name.substr(0u, name.size() - kSuffix.size()));
 }
 
 struct PendingOverlay {
@@ -143,10 +139,11 @@ struct OverlayPolicy {
         if (child.directory) {
             return Fail(VirtualEmiErrorCode::InvalidOverlay, "EMI overlay entry must be a file: '" + path + "'");
         }
-        usize slot = 0;
-        if (!ParseSlotName(child.name, slot)) {
+        const auto index = ParseSlotName(child.name);
+        if (!index) {
             return Fail(VirtualEmiErrorCode::InvalidOverlay, "EMI overlay must be named <slot>.bin: '" + path + "'");
         }
+        const usize slot = *index;
         if (slot >= base.entries.size()) {
             return Fail(VirtualEmiErrorCode::InvalidOverlay,
                         "EMI overlay slot " + std::to_string(slot) + " is out of range for '" + *normalized + "'");

@@ -162,7 +162,7 @@ private:
                                                       const CookedAssetArtifact& artifact, const AssetCookKey& key,
                                                       const Str& composite_key);
     [[nodiscard]] Expected<CookedAssetRecord, Str> CookOneAsset(const RawExtractedAsset& raw, StrView pipeline_version,
-                                                                CookStepStats& stats);
+                                                                CookStepStats& stats, bool force = false);
 
     std::vector<std::unique_ptr<IAssetPostProcessor>> m_processors;
     ankerl::unordered_dense::map<Str, CookedAssetArtifact> m_artifact_cache;

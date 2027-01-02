@@ -21,7 +21,24 @@ using ::core::u8;
 using ::core::usize;
 
 constexpr u32 kByteMask = 0xFFu;
-constexpr usize kPageRgbaBytes = static_cast<usize>(kPageDim) * static_cast<usize>(kPageDim) * 4u;
+constexpr u64 kHiddenSlotKey = 1ULL << 63u;
+constexpr u32 kPagesPerRow = 16u;
+constexpr u32 kSlotsPerFullClut = 16u;
+constexpr i32 kRgbBytes = 3;
+constexpr i32 kRgbaBytes = 4;
+constexpr i32 kAlpha = kRgbaBytes - 1;
+constexpr usize kDisplayReserveBytes = 640u * 480u * kRgbaBytes;
+constexpr usize kPageRgbaBytes = static_cast<usize>(kPageDim) * static_cast<usize>(kPageDim) * kRgbaBytes;
+
+void WriteRgb555(u8* out, u16 px) noexcept {
+    constexpr u16 kChannelMask = 0x1Fu;
+    constexpr u32 kGreenShift = 5u;
+    constexpr u32 kBlueShift = 10u;
+    out[0] = Expand5To8(px & kChannelMask);
+    out[1] = Expand5To8((px >> kGreenShift) & kChannelMask);
+    out[2] = Expand5To8((px >> kBlueShift) & kChannelMask);
+    out[kAlpha] = kByteMask;
+}
 
 [[nodiscard]] u64 MakeTextureKey(u16 tpage, u16 clut, u32 twin, u8 mask_mode, psx::HiddenSlots hidden_slots) noexcept {
     const u32 tx = tpage & 0x0Fu;
@@ -33,7 +50,7 @@ constexpr usize kPageRgbaBytes = static_cast<usize>(kPageDim) * static_cast<usiz
                      (static_cast<u64>(mask_mode & 3u) << 7u) | (static_cast<u64>(eff_clut) << 9u) |
                      (static_cast<u64>(twin) << 25u);
     if (bpp < 2u && !hidden_slots.Empty()) {
-        return ::core::Fnv1a64MixU64(base, static_cast<u64>(PackHiddenSlots(hidden_slots))) | (1ULL << 63u);
+        return ::core::Fnv1a64MixU64(base, static_cast<u64>(PackHiddenSlots(hidden_slots))) | kHiddenSlotKey;
     }
     return base;
 }
@@ -44,7 +61,7 @@ VramTextureCache::VramTextureCache(usize max_cache_slots) : m_max_cache_slots(st
     m_page_gen.fill(1u);
     m_clut_slot_gen.fill(1u);
     m_tex_decode_scratch.resize(kPageRgbaBytes, 0u);
-    m_display_rgba_scratch.reserve(static_cast<usize>(640u) * 480u * 4u);
+    m_display_rgba_scratch.reserve(kDisplayReserveBytes);
     const usize init_cap = std::min(kInitialCacheSlots, m_max_cache_slots);
     m_tex_slots.reserve(init_cap);
     m_tex_by_key.reserve(init_cap * 2u);
@@ -78,9 +95,9 @@ void VramTextureCache::MarkRectDirty(i32 x, i32 y, i32 w, i32 h) noexcept {
     const u32 first_py = sy0 >> 8u;
     const u32 last_py = (sy0 + static_cast<u32>(ch - 1)) >> 8u;
     for (u32 py = first_py; py <= last_py; ++py) {
-        const u32 row_slot = (py & 1u) * 16u;
+        const u32 row_slot = (py & 1u) * kPagesPerRow;
         for (u32 px = first_px; px <= last_px; ++px) {
-            m_page_gen[row_slot + (px & 15u)] = gen;
+            m_page_gen[row_slot + (px & (kPagesPerRow - 1u))] = gen;
         }
     }
 
@@ -91,7 +108,7 @@ void VramTextureCache::MarkRectDirty(i32 x, i32 y, i32 w, i32 h) noexcept {
         const u32 vy = (sy0 + static_cast<u32>(row)) & static_cast<u32>(kVramYMask);
         const usize row_base = static_cast<usize>(vy) * kClutRowSlots;
         for (u32 cx = first_cx; cx <= last_cx; ++cx) {
-            m_clut_slot_gen[row_base + (cx & 63u)] = gen;
+            m_clut_slot_gen[row_base + (cx & (kClutRowSlots - 1u))] = gen;
         }
     }
 }
@@ -122,7 +139,7 @@ void VramTextureCache::FillClampedPixelRect(i32 x0, i32 y0, i32 x1, i32 y1, u16 
     if (x0 > x1 || y0 > y1 || x0 < 0 || y0 < 0 || x1 >= kVramW || y1 >= kVramH) return;
     for (i32 py = y0; py <= y1; ++py) {
         std::fill_n(m_vram.data() + (static_cast<usize>(py) * psx::kCanonicalVRAMWidth) + static_cast<usize>(x0),
-                    static_cast<usize>(x1 - x0 + 1), px);
+                    x1 - x0 + 1, px);
     }
     MarkRectDirty(x0, y0, x1 - x0 + 1, y1 - y0 + 1);
 }
@@ -134,12 +151,20 @@ bool VramTextureCache::LoadRect(const psx::VideoRect& rect, const u32* pixels) n
 
     const auto* bytes = reinterpret_cast<const u8*>(src);
     const usize row_bytes = static_cast<usize>(rect.w) * sizeof(u16);
+    i32 first_changed = rect.h;
+    i32 end_changed = 0;
     for (i32 row = 0; row < rect.h; ++row) {
-        const usize vy = static_cast<usize>(rect.y + row);
+        const usize vy = static_cast<usize>(rect.y) + static_cast<usize>(row);
         u16* dst = m_vram.data() + (vy * psx::kCanonicalVRAMWidth) + static_cast<usize>(rect.x);
-        std::memcpy(dst, bytes + (static_cast<usize>(row) * row_bytes), row_bytes);
+        const u8* row_src = bytes + static_cast<usize>(row) * row_bytes;
+        if (std::memcmp(dst, row_src, row_bytes) == 0) continue;
+        std::memcpy(dst, row_src, row_bytes);
+        first_changed = std::min(first_changed, row);
+        end_changed = row + 1;
     }
-    MarkRectDirty(rect.x, rect.y, rect.w, rect.h);
+    if (end_changed > first_changed) {
+        MarkRectDirty(rect.x, rect.y + first_changed, rect.w, end_changed - first_changed);
+    }
     return true;
 }
 
@@ -148,7 +173,7 @@ void VramTextureCache::StoreRect(const psx::VideoRect& rect, u32* pixels) const 
     auto* bytes = reinterpret_cast<u8*>(pixels);
     const usize row_bytes = static_cast<usize>(rect.w) * sizeof(u16);
     for (i32 row = 0; row < rect.h; ++row) {
-        const usize vy = static_cast<usize>(rect.y + row);
+        const usize vy = static_cast<usize>(rect.y) + static_cast<usize>(row);
         const u16* src = m_vram.data() + (vy * psx::kCanonicalVRAMWidth) + static_cast<usize>(rect.x);
         std::memcpy(bytes + (static_cast<usize>(row) * row_bytes), src, row_bytes);
     }
@@ -225,11 +250,11 @@ void VramTextureCache::EnsureWhiteTexture(const sdk::HostServiceTable& services)
 }
 
 u64 VramTextureCache::ComputePageGen(u32 tx, u32 ty, u32 bpp) const noexcept {
-    const u32 cols = (bpp == 0u) ? 1u : (bpp == 1u ? 2u : 4u);
-    const u32 row_base = (ty & 1u) * 16u;
+    const u32 cols = 1u << std::min(bpp, 2u);
+    const u32 row_base = (ty & 1u) * kPagesPerRow;
     u64 max_gen = 0u;
     for (u32 i = 0u; i < cols; ++i) {
-        max_gen = std::max(max_gen, m_page_gen[row_base + ((tx + i) & 15u)]);
+        max_gen = std::max(max_gen, m_page_gen[row_base + ((tx + i) & (kPagesPerRow - 1u))]);
     }
     return max_gen;
 }
@@ -241,8 +266,8 @@ u64 VramTextureCache::ComputeClutGen(u32 bpp, u16 clut) const noexcept {
     const usize row_base = static_cast<usize>(clut_y) * kClutRowSlots;
     if (bpp == 0u) return m_clut_slot_gen[row_base + clut_x_slot];
     u64 max_gen = 0u;
-    for (u32 i = 0u; i < 16u; ++i) {
-        max_gen = std::max(max_gen, m_clut_slot_gen[row_base + ((clut_x_slot + i) & 63u)]);
+    for (u32 i = 0u; i < kSlotsPerFullClut; ++i) {
+        max_gen = std::max(max_gen, m_clut_slot_gen[row_base + ((clut_x_slot + i) & (kClutRowSlots - 1u))]);
     }
     return max_gen;
 }
@@ -263,78 +288,76 @@ void VramTextureCache::DecodeTexturePageRgba8(u16 tpage, u16 clut, u32 twin, Stp
 
     const u16* clut_row = m_vram.data() + (static_cast<usize>(clut_y & kVramYMask) * psx::kCanonicalVRAMWidth);
     u8* dst = m_tex_decode_scratch.data();
-    bool has_stp0 = false;
-    bool has_stp1 = false;
-
-    const auto write_pixel = [&](u8* out, u16 px) noexcept {
+    const auto decode = [mask_mode](u8* out, u16 px, bool& stp0, bool& stp1) noexcept {
         if (px == 0u) {
-            out[0] = out[1] = out[2] = out[3] = 0u;
+            std::fill_n(out, kRgbaBytes, u8{});
             return;
         }
         const bool stp = (px & 0x8000u) != 0u;
-        has_stp0 |= !stp;
-        has_stp1 |= stp;
+        stp0 |= !stp;
+        stp1 |= stp;
         if ((mask_mode == StpMaskMode::Stp0Only && stp) || (mask_mode == StpMaskMode::Stp1Only && !stp)) {
-            out[0] = out[1] = out[2] = out[3] = 0u;
+            std::fill_n(out, kRgbaBytes, u8{});
             return;
         }
-        out[0] = Expand5To8(px & 0x1Fu);
-        out[1] = Expand5To8((px >> 5u) & 0x1Fu);
-        out[2] = Expand5To8((px >> 10u) & 0x1Fu);
-        out[3] = 255u;
+        WriteRgb555(out, px);
     };
 
-    if (bpp == 0u) {
-        std::array<u16, 16u> pal{};
-        for (i32 i = 0; i < 16; ++i) {
-            pal[static_cast<usize>(i)] =
-                hidden_slots.Contains(static_cast<u32>(i)) ? 0u : clut_row[(clut_x + i) & kVramXMask];
-        }
+    bool has_stp0 = false;
+    bool has_stp1 = false;
+    const auto write_page = [&](auto write) noexcept {
         for (i32 v = 0; v < kPageDim; ++v) {
             const i32 ev = (v & keep_v) | set_v;
-            const u16* src_row =
+            const u16* row =
                 m_vram.data() + (static_cast<usize>((page_y + ev) & kVramYMask) * psx::kCanonicalVRAMWidth);
-            u8* out_row = dst + (static_cast<usize>(v) * static_cast<usize>(kPageDim) * 4u);
+            u8* out_row = dst + (static_cast<usize>(v) * static_cast<usize>(kPageDim) * kRgbaBytes);
             for (i32 u = 0; u < kPageDim; ++u) {
-                const i32 eu = (u & keep_u) | set_u;
-                const u16 packed = src_row[(page_x + (eu >> 2)) & kVramXMask];
-                const u32 idx = (static_cast<u32>(packed) >> ((static_cast<u32>(eu) & 3u) << 2u)) & 0x0Fu;
-                write_pixel(out_row + (static_cast<usize>(u) * 4u), pal[idx]);
+                write(out_row + static_cast<usize>(u) * kRgbaBytes, row, (u & keep_u) | set_u);
             }
         }
-    } else if (bpp == 1u) {
-        std::array<u16, 256u> pal{};
-        for (i32 i = 0; i < 256; ++i) {
-            pal[static_cast<usize>(i)] =
-                hidden_slots.Contains(static_cast<u32>(i)) ? 0u : clut_row[(clut_x + i) & kVramXMask];
-        }
-        const i32 byte_x_mask = (kVramW * 2) - 1;
-        for (i32 v = 0; v < kPageDim; ++v) {
-            const i32 ev = (v & keep_v) | set_v;
-            const auto* src_bytes = reinterpret_cast<const u8*>(
-                m_vram.data() + (static_cast<usize>((page_y + ev) & kVramYMask) * psx::kCanonicalVRAMWidth));
-            u8* out_row = dst + (static_cast<usize>(v) * static_cast<usize>(kPageDim) * 4u);
-            for (i32 u = 0; u < kPageDim; ++u) {
-                const i32 eu = (u & keep_u) | set_u;
-                const u8 idx = src_bytes[((page_x << 1) + eu) & byte_x_mask];
-                write_pixel(out_row + (static_cast<usize>(u) * 4u), pal[idx]);
-            }
-        }
-    } else {
-        for (i32 v = 0; v < kPageDim; ++v) {
-            const i32 ev = (v & keep_v) | set_v;
-            const u16* src_row =
-                m_vram.data() + (static_cast<usize>((page_y + ev) & kVramYMask) * psx::kCanonicalVRAMWidth);
-            u8* out_row = dst + (static_cast<usize>(v) * static_cast<usize>(kPageDim) * 4u);
-            for (i32 u = 0; u < kPageDim; ++u) {
-                const i32 eu = (u & keep_u) | set_u;
-                write_pixel(out_row + (static_cast<usize>(u) * 4u), src_row[(page_x + eu) & kVramXMask]);
-            }
-        }
+        out_has_stp0 = has_stp0;
+        out_has_stp1 = has_stp1;
+    };
+
+    if (bpp >= 2u) {
+        write_page(
+            [&](u8* out, const u16* row, i32 u) { decode(out, row[(page_x + u) & kVramXMask], has_stp0, has_stp1); });
+        return;
     }
 
-    out_has_stp0 = has_stp0;
-    out_has_stp1 = has_stp1;
+    struct Texel {
+        std::array<u8, kRgbaBytes> rgba{};
+        bool stp0 = false;
+        bool stp1 = false;
+    };
+    // STP coverage depends on the sampled indices, including texels rejected by the mask.
+    const auto write_indexed = [&](u8* out, const Texel& texel) {
+        has_stp0 |= texel.stp0;
+        has_stp1 |= texel.stp1;
+        std::memcpy(out, texel.rgba.data(), texel.rgba.size());
+    };
+    std::array<Texel, 256> palette{};
+    const i32 entries = bpp == 0u ? 16 : 256;
+    for (i32 i = 0; i < entries; ++i) {
+        if (!hidden_slots.Contains(static_cast<u32>(i))) {
+            auto& texel = palette[static_cast<usize>(i)];
+            decode(texel.rgba.data(), clut_row[(clut_x + i) & kVramXMask], texel.stp0, texel.stp1);
+        }
+    }
+    if (bpp == 0u) {
+        write_page([&](u8* out, const u16* row, i32 u) {
+            const u16 packed = row[(page_x + (u >> 2)) & kVramXMask];
+            constexpr i32 kIndexBits = 4;
+            constexpr i32 kTexelsPerWord = 4;
+            constexpr u16 kIndexMask = (1u << kIndexBits) - 1u;
+            write_indexed(out, palette[(packed >> ((u % kTexelsPerWord) * kIndexBits)) & kIndexMask]);
+        });
+    } else {
+        write_page([&](u8* out, const u16* row, i32 u) {
+            const auto* bytes = reinterpret_cast<const u8*>(row);
+            write_indexed(out, palette[bytes[((page_x << 1) + u) & ((kVramW * 2) - 1)]]);
+        });
+    }
 }
 
 u16 VramTextureCache::SampleTexelRgb555(u16 tpage, u16 clut, u32 twin, f32 u_f, f32 v_f,
@@ -456,7 +479,7 @@ bool VramTextureCache::UploadDisplayTexture(const sdk::HostServiceTable& service
                        (static_cast<u64>(disp_y & 0x1FF) << 20u) | (static_cast<u64>(w) << 10u) | static_cast<u64>(h);
     if (m_last_vram_bg_gen == m_vram_gen && m_last_vram_bg_key == bg_key) return true;
 
-    const usize total_bytes = static_cast<usize>(w) * static_cast<usize>(h) * 4u;
+    const usize total_bytes = static_cast<usize>(w) * static_cast<usize>(h) * kRgbaBytes;
     m_display_rgba_scratch.resize(total_bytes);
     u8* dst = m_display_rgba_scratch.data();
 
@@ -464,28 +487,25 @@ bool VramTextureCache::UploadDisplayTexture(const sdk::HostServiceTable& service
         const i32 byte_mask = (kVramW * 2) - 1;
         const i32 start_byte = (disp_x & kVramXMask) * 2;
         for (i32 row = 0; row < h; ++row) {
-            const usize vy = static_cast<usize>((disp_y + row) & kVramYMask);
+            const auto vy = static_cast<usize>((disp_y + row) & kVramYMask);
             const auto* src_bytes = reinterpret_cast<const u8*>(m_vram.data() + (vy * psx::kCanonicalVRAMWidth));
-            u8* out_row = dst + (static_cast<usize>(row) * static_cast<usize>(w) * 4u);
+            u8* out_row = dst + (static_cast<usize>(row) * static_cast<usize>(w) * kRgbaBytes);
             for (i32 col = 0; col < w; ++col) {
-                const i32 boff = start_byte + (col * 3);
-                out_row[col * 4 + 0] = src_bytes[boff & byte_mask];
-                out_row[col * 4 + 1] = src_bytes[(boff + 1) & byte_mask];
-                out_row[col * 4 + 2] = src_bytes[(boff + 2) & byte_mask];
-                out_row[col * 4 + 3] = 255u;
+                const i32 boff = start_byte + (col * kRgbBytes);
+                out_row[col * kRgbaBytes + 0] = src_bytes[boff & byte_mask];
+                out_row[col * kRgbaBytes + 1] = src_bytes[(boff + 1) & byte_mask];
+                out_row[col * kRgbaBytes + 2] = src_bytes[(boff + 2) & byte_mask];
+                out_row[col * kRgbaBytes + kAlpha] = kByteMask;
             }
         }
     } else {
         for (i32 row = 0; row < h; ++row) {
-            const usize vy = static_cast<usize>((disp_y + row) & kVramYMask);
+            const auto vy = static_cast<usize>((disp_y + row) & kVramYMask);
             const u16* src_row = m_vram.data() + (vy * psx::kCanonicalVRAMWidth);
-            u8* out_row = dst + (static_cast<usize>(row) * static_cast<usize>(w) * 4u);
+            u8* out_row = dst + (static_cast<usize>(row) * static_cast<usize>(w) * kRgbaBytes);
             for (i32 col = 0; col < w; ++col) {
                 const u16 px = src_row[(disp_x + col) & kVramXMask];
-                out_row[col * 4 + 0] = Expand5To8(px & 0x1Fu);
-                out_row[col * 4 + 1] = Expand5To8((px >> 5u) & 0x1Fu);
-                out_row[col * 4 + 2] = Expand5To8((px >> 10u) & 0x1Fu);
-                out_row[col * 4 + 3] = 255u;
+                WriteRgb555(out_row + col * kRgbaBytes, px);
             }
         }
     }

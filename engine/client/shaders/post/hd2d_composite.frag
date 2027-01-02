@@ -12,9 +12,9 @@ layout(std140, set = 3, binding = 0) uniform Hd2dCompositeUniforms {
     vec4 output_params;  // x=srgb_encode, y=color_grade (0..8), z=hdr_mode (0=SDR,1=scRGB,2=PQ), w=split_x (0=off)
     vec4 hdr_params;     // x=peak_nits, y=paper_white_nits, z=cas_sharpness, w=dof_max_blur_px
     vec4 post_fx_params; // x=dof_focus_y, y=dof_band_half, z=dof_falloff, w=grade_strength
-    vec4 bloom_threshold;
+    vec4 bloom_threshold; // x=linear bloom threshold, y=scene FXAA
 } u_post;
-#include "common/bloom.glsl"
+#include "common/color.glsl"
 layout(location = 0) in vec2 uv;
 layout(location = 0) out vec4 out_color;
 
@@ -99,13 +99,23 @@ vec3 apply_scene_tonemap(vec3 lin, int tone_op, float headroom, bool sdr) {
         return clamp(mapped, vec3(0.0), vec3(headroom));
     }
     if (tone_op == 4) {
-        // Khronos PBR Neutral: strictly 1:1 below 0.76 linear with zero SDR white-point inflation.
         return clamp(tonemapKhronosPbrNeutral(lin, headroom), vec3(0.0), vec3(headroom));
     }
     return clamp(lin, vec3(0.0), vec3(headroom));
 }
 
-vec3 apply_color_grade(vec3 c, int grade) {
+// A single gain around photographic middle gray preserves channel ratios. Taper
+// it at the output ceiling so neither saturated colors nor HDR whites clip.
+vec3 apply_contrast(vec3 c, float contrast, float headroom) {
+    if (contrast == 1.0) return c;
+    const float middle_gray = 0.18;
+    float luminance = luma709(c);
+    float balance = (luminance - middle_gray) / (luminance + middle_gray);
+    float peak = max(c.r, max(c.g, c.b));
+    return c * (1.0 + (contrast - 1.0) * balance * max(1.0 - peak / headroom, 0.0));
+}
+
+vec3 apply_color_grade(vec3 c, int grade, float headroom) {
     if (grade <= 0) return c;
     float luma = luma709(c);
     if (grade == 1) {
@@ -118,7 +128,7 @@ vec3 apply_color_grade(vec3 c, int grade) {
     }
     if (grade == 3) {
         vec3 sat = mix(vec3(luma), c, 1.18);
-        return max((sat - vec3(0.5)) * 1.08 + vec3(0.5), vec3(0.0));
+        return apply_contrast(max(sat, vec3(0.0)), 1.08, headroom);
     }
     if (grade == 4) {
         vec3 soft = mix(vec3(luma), c, 0.80);
@@ -130,7 +140,7 @@ vec3 apply_color_grade(vec3 c, int grade) {
         float t = smoothstep(0.12, 0.82, luma);
         vec3 tinted = c * mix(shade_tint, highlight_tint, t);
         vec3 neutral = mix(vec3(luma), tinted, 0.96);
-        return max((neutral - vec3(0.5)) * 1.04 + vec3(0.5), vec3(0.0));
+        return apply_contrast(neutral, 1.04, headroom);
     }
     if (grade == 6) {
         vec3 vib = mix(vec3(luma), c, 1.28);
@@ -147,11 +157,6 @@ vec3 apply_color_grade(vec3 c, int grade) {
         dot(c, vec3(0.349, 0.686, 0.168)),
         dot(c, vec3(0.272, 0.534, 0.131)));
     return max(mix(c, sepia, 0.85), vec3(0.0));
-}
-
-vec3 linear_to_srgb(vec3 lin) {
-    vec3 c = clamp(lin, vec3(0.0), vec3(1.0));
-    return mix(12.92 * c, 1.055 * pow(c, vec3(1.0 / 2.4)) - vec3(0.055), step(vec3(0.0031308), c));
 }
 
 vec3 linear_to_pq_st2084(vec3 linear_nits) {
@@ -191,20 +196,89 @@ vec3 sample_tilt_shift_dof(vec2 sample_uv, vec3 center_hdr, bool is_actor) {
     return acc;
 }
 
-// Contrast-Adaptive Sharpen (CAS) driven by PlanHd2dPasses CasSharpen pass parameters.
-vec3 apply_cas_sharpen(vec2 sample_uv, vec3 center_rgb, float sharpness, bool is_actor) {
-    if (sharpness <= 0.001 || is_actor) {
-        return center_rgb;
+float edge_luma(vec2 p) {
+    return sqrt(max(luma709(textureLod(u_hdr_scene, p, 0.0).rgb), 0.0));
+}
+
+// FXAA edge search from post_fxaa.frag.slang, using perceptual luma on the linear HDR source.
+vec3 smooth_edge(vec2 texel, vec3 center, float m, vec4 cross_luma, float span) {
+    float n = cross_luma.x, s = cross_luma.y, w = cross_luma.z, e = cross_luma.w;
+    float nw = edge_luma(uv - texel);
+    float ne = edge_luma(uv + vec2(texel.x, -texel.y));
+    float sw = edge_luma(uv + vec2(-texel.x, texel.y));
+    float se = edge_luma(uv + texel);
+    float h = abs(nw + sw - 2.0*w) + 2.0*abs(n + s - 2.0*m) + abs(ne + se - 2.0*e);
+    float v = abs(nw + ne - 2.0*n) + 2.0*abs(w + e - 2.0*m) + abs(sw + se - 2.0*s);
+    bool horizontal = h >= v;
+    vec2 sides = horizontal ? vec2(n, s) : vec2(w, e);
+    bool negative = abs(sides.x - m) >= abs(sides.y - m);
+    float other = negative ? sides.x : sides.y;
+    float midpoint = (m + other) * 0.5;
+    float gradient = 0.25 * abs(other - m);
+    vec2 normal = (horizontal ? vec2(0.0, texel.y) : vec2(texel.x, 0.0)) * (negative ? -1.0 : 1.0);
+    vec2 tangent = texel - abs(normal);
+    vec2 start = uv + 0.5 * normal;
+    const float steps[6] = float[](1.0, 2.0, 3.5, 5.5, 9.5, 17.5);
+    vec2 dist = vec2(0.0);
+    vec2 delta = vec2(0.0);
+    for (int i = 0; i < 6; ++i) {
+        if (abs(delta.x) < gradient) {
+            dist.x = steps[i];
+            delta.x = edge_luma(start - dist.x * tangent) - midpoint;
+        }
+        if (abs(delta.y) < gradient) {
+            dist.y = steps[i];
+            delta.y = edge_luma(start + dist.y * tangent) - midpoint;
+        }
+        if (min(abs(delta.x), abs(delta.y)) >= gradient) break;
     }
-    vec2 inv_sz = 1.0 / max(vec2(textureSize(u_hdr_scene, 0)), vec2(1.0));
-    vec3 n = max(texture(u_hdr_scene, clamp(sample_uv + vec2(0.0, -inv_sz.y), vec2(0.0), vec2(1.0))).rgb, vec3(0.0));
-    vec3 s = max(texture(u_hdr_scene, clamp(sample_uv + vec2(0.0, inv_sz.y), vec2(0.0), vec2(1.0))).rgb, vec3(0.0));
-    vec3 w = max(texture(u_hdr_scene, clamp(sample_uv + vec2(-inv_sz.x, 0.0), vec2(0.0), vec2(1.0))).rgb, vec3(0.0));
-    vec3 e = max(texture(u_hdr_scene, clamp(sample_uv + vec2(inv_sz.x, 0.0), vec2(0.0), vec2(1.0))).rgb, vec3(0.0));
-    vec3 avg = 0.25 * (n + s + w + e);
-    float contrast = length(center_rgb - avg);
-    float adapt = clamp(1.0 - contrast * 1.5, 0.15, 1.0);
-    return max(center_rgb + (center_rgb - avg) * (clamp(sharpness, 0.0, 1.0) * 0.45 * adapt), vec3(0.0));
+    float nearest = dist.x < dist.y ? delta.x : delta.y;
+    float offset = (nearest < 0.0) != (m < midpoint) ?
+        0.5 - min(dist.x, dist.y) / max(dist.x + dist.y, 1.0) : 0.0;
+    float avg = (2.0 * (n + s + w + e) + nw + ne + sw + se) / 12.0;
+    float subpixel = smoothstep(0.0, span, abs(avg - m));
+    offset = max(offset, 0.75 * subpixel * subpixel);
+    return mix(center, textureLod(u_hdr_scene, uv + normal, 0.0).rgb, offset);
+}
+
+// Both operators need the same linear samples. Tone mapping the center first changes the brightness of flat areas.
+vec3 filter_scene(vec3 center, vec4 receiver) {
+    float sharpness = u_post.hdr_params.z;
+    bool fxaa = u_post.bloom_threshold.y > 0.5;
+    if ((!fxaa && sharpness <= 0.001) || receiver.b >= kAdditiveLayer) return center;
+    vec2 texel = 1.0 / vec2(textureSize(u_hdr_scene, 0));
+    vec2 x = vec2(texel.x, 0.0);
+    vec2 y = vec2(0.0, texel.y);
+    vec4 rn = textureLod(u_scene_receiver, uv - y, 0.0);
+    vec4 rs = textureLod(u_scene_receiver, uv + y, 0.0);
+    vec4 rw = textureLod(u_scene_receiver, uv - x, 0.0);
+    vec4 re = textureLod(u_scene_receiver, uv + x, 0.0);
+    if (max(max(rn.b, rs.b), max(rw.b, re.b)) >= kAdditiveLayer) return center;
+
+    // Filter the finished silhouette, never individual sprite atlas cells or interior palette detail.
+    bool actor = receiver.a > 0.5;
+    bvec4 neighbors = greaterThan(vec4(rn.a, rs.a, rw.a, re.a), vec4(0.5));
+    bool silhouette = actor ? !all(neighbors) : any(neighbors);
+    if (silhouette) {
+        if (!fxaa) return center;
+    } else if (actor || min(receiver.r, min(min(rn.r, rs.r), min(rw.r, re.r))) <= 0.0) {
+        return center;
+    }
+    vec3 n = textureLod(u_hdr_scene, uv - y, 0.0).rgb;
+    vec3 s = textureLod(u_hdr_scene, uv + y, 0.0).rgb;
+    vec3 w = textureLod(u_hdr_scene, uv - x, 0.0).rgb;
+    vec3 e = textureLod(u_hdr_scene, uv + x, 0.0).rgb;
+    if (fxaa) {
+        float m = sqrt(luma709(center));
+        vec4 l = sqrt(max(vec4(luma709(n), luma709(s), luma709(w), luma709(e)), vec4(0.0)));
+        float lo = min(m, min(min(l.x, l.y), min(l.z, l.w)));
+        float hi = max(m, max(max(l.x, l.y), max(l.z, l.w)));
+        if (hi - lo >= max(0.0312, hi * 0.125)) return smooth_edge(texel, center, m, l, hi - lo);
+    }
+    if (silhouette) return center;
+    vec3 detail = center - 0.25 * (n + s + w + e);
+    float adapt = clamp(1.0 - length(detail) * 1.5, 0.15, 1.0);
+    return max(center + detail * (clamp(sharpness, 0.0, 1.0) * 0.45 * adapt), vec3(0.0));
 }
 
 void main() {
@@ -216,7 +290,7 @@ void main() {
     bool no_bloom = ((rcv_flags & 4u) != 0u);
     bool is_actor = actor_mask > 0.5;
 
-    vec3 hdr = sample_tilt_shift_dof(uv, raw_hdr, is_actor);
+    vec3 hdr = sample_tilt_shift_dof(uv, filter_scene(raw_hdr, rcv), is_actor);
     if (!is_actor && !no_bloom && u_post.bloom_vignette.x > 0.0) {
         vec3 highlight = bloom_highlight(raw_hdr, u_post.bloom_threshold.x);
         hdr = max(hdr + clamp(u_post.bloom_vignette.x, 0.0, 1.0) * (bloom - highlight), vec3(0.0));
@@ -224,7 +298,7 @@ void main() {
 #ifdef ENABLE_ORGANIC_AURA
     bool is_occluder = ((rcv_flags & 1u) != 0u);
     bool is_water = ((rcv_flags & 2u) != 0u);
-    bool is_abr = ((rcv_flags & (128u | 256u)) != 0u);
+    bool is_abr = rcv.b >= kAdditiveLayer;
     if (!is_actor && !is_water && !is_abr && rcv.r > 0.0005) {
         ivec2 aura_sz = max(textureSize(u_aura_tex, 0), ivec2(1));
         ivec2 aura_px = clamp(ivec2(floor(uv * vec2(aura_sz))), ivec2(0), aura_sz - ivec2(1));
@@ -248,13 +322,11 @@ void main() {
 
     int op = int(u_post.tonemap.w + 0.5);
     vec3 mapped = apply_scene_tonemap(hdr, op, headroom, is_sdr);
-    mapped = apply_cas_sharpen(uv, mapped, u_post.hdr_params.z, is_actor);
 
-    vec3 centered = (mapped - vec3(0.5)) * u_post.tonemap.y + vec3(0.5);
-    mapped = max(centered, vec3(0.0));
+    mapped = apply_contrast(mapped, u_post.tonemap.y, headroom);
     float luma = luma709(mapped);
     mapped = max(mix(vec3(luma), mapped, u_post.tonemap.z), vec3(0.0));
-    vec3 graded = apply_color_grade(mapped, int(u_post.output_params.y + 0.5));
+    vec3 graded = apply_color_grade(mapped, int(u_post.output_params.y + 0.5), headroom);
     float grade_str = clamp(u_post.post_fx_params.w, 0.0, 1.0);
     mapped = mix(mapped, graded, grade_str);
     if (is_sdr) {
@@ -287,7 +359,7 @@ void main() {
         out_rgb = linear_to_pq_st2084(nits);
     } else {
         out_rgb = u_post.output_params.x > 0.5
-            ? linear_to_srgb(mapped)
+            ? linear_to_srgb(min(mapped, vec3(1.0)))
             : clamp(mapped, vec3(0.0), vec3(1.0));
     }
     if (split_active) {

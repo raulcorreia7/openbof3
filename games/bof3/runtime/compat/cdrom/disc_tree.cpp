@@ -1,3 +1,5 @@
+#include <engine/core/vfs/source.hpp>
+
 #include "compat/cdrom/bcd.h"
 #include "compat/cdrom/disc.h"
 #include "compat/cdrom/disc_catalog.h"
@@ -15,7 +17,7 @@
 #include <utility>
 #include <vector>
 
-#if defined(_WIN32)
+#ifdef _WIN32
   #include <fcntl.h>
   #include <io.h>
   #include <sys/stat.h>
@@ -35,6 +37,7 @@ constexpr u32 kHeaderModeOffset = 3u;
 constexpr u32 kSubheaderOffset = 16u;
 constexpr usize kSubheaderBytes = 8u;
 constexpr u8 kSubmodeData = 0x08u;
+constexpr usize kMaxReadBytes = usize{128u} * 1024u * 1024u;
 
 template <typename Value> using DiscPathMap = compat::StringMap<Value>;
 
@@ -99,7 +102,7 @@ public:
             const auto found = m_index.find(Str(path));
             if (found == m_index.end()) return 0u;
             CloseCached();
-#if defined(_WIN32)
+#ifdef _WIN32
             m_cached_fd = ::_open(found->second.path.c_str(), _O_RDONLY | _O_BINARY);
 #else
             m_cached_fd = ::open(found->second.path.c_str(), O_RDONLY);
@@ -115,7 +118,7 @@ public:
         const usize want = static_cast<usize>(std::min<u64>(out.size(), m_cached_size - offset));
         usize done = 0u;
         while (done < want) {
-#if defined(_WIN32)
+#ifdef _WIN32
             if (::_lseeki64(m_cached_fd, static_cast<i64>(offset + done), SEEK_SET) < 0) break;
             const int n = ::_read(m_cached_fd, out.data() + done, static_cast<unsigned>(want - done));
 #else
@@ -132,7 +135,7 @@ public:
 private:
     void CloseCached() noexcept {
         if (m_cached_fd >= 0) {
-#if defined(_WIN32)
+#ifdef _WIN32
             ::_close(m_cached_fd);
 #else
             ::close(m_cached_fd);
@@ -146,7 +149,7 @@ private:
             if (name == "." || name == "..") return true;
             const Str child_abs = JoinPath(abs_dir, name);
             const Str child_rel = rel_dir.empty() ? Str(name) : JoinPath(rel_dir, name);
-#if defined(_WIN32)
+#ifdef _WIN32
             struct _stat64 st{};
             if (::_stat64(child_abs.c_str(), &st) != 0) return true;
             const bool is_dir = (st.st_mode & _S_IFDIR) != 0;
@@ -179,8 +182,8 @@ private:
             return true;
         };
 
-#if defined(_WIN32)
-        struct _finddata64_t fd{};
+#ifdef _WIN32
+        ::__finddata64_t fd{};
         const Str pattern = JoinPath(abs_dir, "*");
         const iptr handle = ::_findfirst64(pattern.c_str(), &fd);
         if (handle == -1) return false;
@@ -218,6 +221,28 @@ private:
     Str m_cached_path;
     int m_cached_fd = -1;
     u64 m_cached_size = 0u;
+};
+
+class DiscFileRange final : public io::ByteSource {
+public:
+    DiscFileRange(IDiscFileSystem& source, const TreeFile& file)
+        : m_source(source), m_path(file.path), m_size(file.size) {}
+
+    [[nodiscard]] u64 size() const noexcept override { return m_size; }
+
+    [[nodiscard]] core::Expected<usize, io::ReadError> ReadAt(u64 offset, core::MutByteSpan out) const override {
+        if (offset > m_size) return std::unexpected(io::ReadError::OutOfRange);
+        const auto count = static_cast<usize>(std::min<u64>(out.size(), m_size - offset));
+        if (count == 0u) return 0u;
+        const std::span<u8> bytes{reinterpret_cast<u8*>(out.data()), count};
+        if (m_source.ReadAt(m_path, offset, bytes) != count) return std::unexpected(io::ReadError::SourceFailed);
+        return count;
+    }
+
+private:
+    IDiscFileSystem& m_source;
+    Str m_path;
+    u64 m_size;
 };
 
 class FileDiscSource final : public IDiscSource {
@@ -280,6 +305,15 @@ public:
         return DiscFile{.lba = file.lba, .size = size};
     }
 
+    std::unique_ptr<io::ByteSource> OpenFileRange(StrView path) override {
+        const auto it = m_path_to_file.find(NormalizeDiscPath(path));
+        if (it == m_path_to_file.end()) return {};
+        const auto& file = m_files[it->second];
+        if (IsXa(file) || file.size == 0u || file.size > kMaxReadBytes) return {};
+        if (!m_source->SupportsRange(file.path, file.size)) return {};
+        return std::make_unique<DiscFileRange>(*m_source, file);
+    }
+
     std::optional<std::vector<u8>> ReadFile(StrView path) override {
         const Str want = NormalizeDiscPath(path);
         const auto it = m_path_to_file.find(want);
@@ -289,7 +323,6 @@ public:
         const TreeFile& file = m_files[it->second];
         if (IsXa(file)) return IDiscSource::ReadFile(path);
         const auto size = LogicalSize(file);
-        constexpr usize kMaxReadBytes = usize{128u} * 1024u * 1024u;
         if (size == 0u || size > kMaxReadBytes) return std::nullopt;
         std::vector<u8> data(static_cast<usize>(size));
         if (m_source->ReadAt(file.path, 0u, data) != data.size()) return std::nullopt;

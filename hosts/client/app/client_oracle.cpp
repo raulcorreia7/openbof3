@@ -17,18 +17,6 @@ namespace {
 
 using namespace core;
 using namespace replay_detail;
-namespace fs = std::filesystem;
-
-[[nodiscard]] Opt<Str> ExtractJsonStringField(StrView json, StrView key) {
-    const auto raw = sim::ExtractOracleJsonField(json, key);
-    if (!raw.has_value()) return std::nullopt;
-    StrView sv = *raw;
-    if (sv.size() >= 2u && sv.front() == '"' && sv.back() == '"') {
-        sv.remove_prefix(1u);
-        sv.remove_suffix(1u);
-    }
-    return Str{sv};
-}
 
 template <class T> [[nodiscard]] Opt<T> ExtractJsonNumericField(StrView json, StrView key) noexcept {
     const auto raw = sim::ExtractOracleJsonField(json, key);
@@ -53,27 +41,23 @@ void UpsertFrameCounter(sim::RenderFrameOutput& frame, StrView name, usize value
                                         const core::RNGHub& rng) {
     Str live_mode;
     Str live_area;
-    QueryLiveReplayWorld(&host, bridge, live_mode, live_area);
+    sim::QueryLiveReplayWorld(&host, bridge, live_mode, live_area);
+    Str out = R"({"tick":)";
+    AppendInt(out, host_tick);
+    out += R"(,"mode":")";
+    out += live_mode;
     if (host.IsLoaded()) {
         Str oracle_json;
         if (host.QueryDomainJson("oracle", oracle_json) && oracle_json.size() >= 2u && oracle_json.front() == '{' &&
             oracle_json.back() == '}') {
-            Str out = "{\"tick\":";
-            AppendInt(out, host_tick);
-            out += ",\"mode\":\"";
-            out += live_mode;
-            out += "\",";
-            out += oracle_json.substr(1u);
+            out += R"(",)";
+            out.append(oracle_json, 1u);
             return out;
         }
     }
-    Str out = "{\"tick\":";
-    AppendInt(out, host_tick);
-    out += ",\"mode\":\"";
-    out += live_mode;
-    out += "\",\"area\":\"";
+    out += R"(","area":")";
     out += live_area;
-    out += "\",\"rng\":";
+    out += R"(","rng":)";
     AppendInt(out, rng.MasterSeed());
     out += '}';
     return out;
@@ -96,29 +80,6 @@ Opt<u64> QueryLiveSimTick(const sim::GameHost* host, const sim::HostBridge& brid
         return static_cast<u64>(*counter);
     }
     return std::nullopt;
-}
-
-void QueryLiveReplayWorld(const sim::GameHost* host, const sim::HostBridge& bridge, Str& out_mode, Str& out_area) {
-    out_mode = bridge.frame.active_mode;
-    out_area = bridge.frame.location;
-    if (host == nullptr || !host->IsLoaded()) return;
-
-    Str world_json;
-    if (host->QueryDomainJson("world", world_json)) {
-        if (auto mode = ExtractJsonStringField(world_json, "mode"); mode.has_value()) {
-            out_mode = std::move(*mode);
-        }
-    }
-    Str field_json;
-    if (host->QueryDomainJson("field", field_json)) {
-        if (auto area = ExtractJsonStringField(field_json, "area"); area.has_value() && !area->empty()) {
-            out_area = std::move(*area);
-        } else if (out_mode == "WorldMap") {
-            out_area = "world";
-        } else {
-            out_area.clear();
-        }
-    }
 }
 
 void OpenOracleStreams(ClientReplaySession& session, const Options& options) {
@@ -198,7 +159,7 @@ bool SyncClientBridgeHudFromHost(const sim::GameHost& host, sim::HostBridge& bri
     Str world_json;
     if (!host.QueryDomainJson("world", world_json)) return false;
 
-    if (auto mode = ExtractJsonStringField(world_json, "mode"); mode.has_value()) {
+    if (auto mode = sim::ExtractOracleString(world_json, "mode"); mode.has_value()) {
         bridge.frame.active_mode = std::move(*mode);
     }
     if (const auto ticks = ExtractJsonNumericField<u64>(world_json, "ticks"); ticks.has_value()) {
@@ -216,7 +177,7 @@ bool SyncClientBridgeHudFromHost(const sim::GameHost& host, sim::HostBridge& bri
 
     Str field_json;
     if (host.QueryDomainJson("field", field_json)) {
-        if (auto area = ExtractJsonStringField(field_json, "area"); area.has_value() && !area->empty()) {
+        if (auto area = sim::ExtractOracleString(field_json, "area"); area.has_value() && !area->empty()) {
             bridge.frame.location = std::move(*area);
             if (const auto x = ExtractJsonNumericField<f32>(field_json, "x"); x.has_value())
                 bridge.frame.position.x = *x;

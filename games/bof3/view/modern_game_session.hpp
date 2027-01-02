@@ -20,13 +20,27 @@
 #include <engine/sim/runtime.hpp>
 
 #include <functional>
+#include <memory>
 #include <vector>
 
 namespace bof3::view {
 
+inline constexpr f32 kInitialTimeOfDay = 0.35f;
 inline constexpr u32 kModernStateMagic = 0x4F424D33u; // "OBM3"
 inline constexpr u32 kModernStateVersion = 1u;
 inline constexpr u32 kModernStateFlagVanilla = 1u << 0u;
+
+// Scene_ModeStart and the first Scene_EnterMineWhelp entrance.
+struct MineEntrance {
+    static constexpr u16 kArea = 24u;
+    static constexpr i8 kStep = 5;
+    static constexpr i32 kX = 99;
+    static constexpr i32 kY = 12;
+    static constexpr u16 kFadeTicks = 2u * 16u;
+
+    [[nodiscard]] static Opt<sim_field::FieldCamera> Camera(const sim_field::FieldMapGrid& map,
+                                                            const SceneProjector& scene);
+};
 
 struct SessionInput {
     bool move_active = false;
@@ -162,6 +176,10 @@ public:
 
     // --- Plane 1 data & localization ---
     void LoadCatalog(data::PrototypeCatalog catalog);
+    [[nodiscard]] ::core::Expected<void, Str> LoadCatalogWithMods(data::PrototypeCatalog catalog,
+                                                                  const sdk::HostServiceTable* services);
+    [[nodiscard]] ::core::Expected<void, Str> ReloadMods(const sdk::HostServiceTable* services,
+                                                         ::core::Span<const sdk::StrView> requested);
     [[nodiscard]] const data::PrototypeCatalog& Catalog() const noexcept { return m_catalog; }
     [[nodiscard]] ::core::i18n::LocalizationCatalog& I18nCatalog() noexcept { return m_i18n_catalog; }
     [[nodiscard]] const ::core::i18n::LocalizationCatalog& I18nCatalog() const noexcept { return m_i18n_catalog; }
@@ -208,6 +226,7 @@ public:
     [[nodiscard]] const EndingPhaseState& EndingState() const noexcept { return m_ending_state; }
 
     // --- Plane 4 projector & prop configuration ---
+    void StartFieldRoutes();
     [[nodiscard]] SceneProjector& SceneView() noexcept { return m_scene_projector; }
     [[nodiscard]] ShadowProjector& ShadowView() noexcept { return m_shadow_projector; }
     [[nodiscard]] AudioUiProjector& AudioUiView() noexcept { return m_audio_ui_projector; }
@@ -230,8 +249,13 @@ public:
 
     // --- Pure read-only Plane 4 interpolated rendering (cannot mutate sim state) ---
     [[nodiscard]] ModernRenderFrame Render(f64 alpha, u32 viewport_width = 1280u, u32 viewport_height = 720u) const;
+    [[nodiscard]] ModernRenderFrame RenderVisuals(f64 alpha, u32 viewport_width = 1280u, u32 viewport_height = 720u,
+                                                  PreviewCamera preview_camera = {}) const;
     [[nodiscard]] sim::RenderFrameOutput BuildRenderFrameOutput(f64 alpha, u32 viewport_width = 1280u,
                                                                 u32 viewport_height = 720u) const;
+    [[nodiscard]] AudioProjectionResult ProjectAudio() const;
+    [[nodiscard]] bool SubmitVisuals(const sdk::HostServiceTable& services,
+                                     const ModernRenderFrame& frame) const noexcept;
     [[nodiscard]] bool SubmitFrame(const sdk::HostServiceTable& services,
                                    const ModernRenderFrame& frame) const noexcept;
 
@@ -242,6 +266,9 @@ public:
     // --- Zero-pointer POD binary serialization for live C++ DSO hot-reload ('OBM3' + SHA-256) ---
     [[nodiscard]] bool SerializeModernState(std::vector<::core::byte>& out_bytes) const;
     [[nodiscard]] bool DeserializeModernState(::core::Span<const ::core::byte> bytes);
+    // The area check runs after full decoding and can veto the restore before any live state changes.
+    [[nodiscard]] bool DeserializeModernStateIf(::core::Span<const ::core::byte> bytes,
+                                                const std::function<bool(u16)>& prepare_area);
 
     // --- Lockstep oracle attestation ---
     void SetOracleAttestationHook(OracleAttestationHook hook) { m_attestation_hook = std::move(hook); }
@@ -251,15 +278,19 @@ public:
 
 private:
     void SyncSubsystemPolicies();
+    [[nodiscard]] ::core::Expected<void, Str> ApplyScriptPacks(data::PrototypeCatalog& catalog,
+                                                               const sdk::HostServiceTable* services,
+                                                               ::core::Span<const sdk::StrView> requested);
     void BindInternalServices();
     void RefreshActorSnapshot() noexcept;
 
     void StepTitle(const SessionInput& input);
     void StepField(const SessionInput& input);
+    void StepFieldWalk(const SessionInput& input);
     void StepDialogue(const SessionInput& input);
     void StepCamp(const SessionInput& input);
     void StepShop(const SessionInput& input);
-    void StepBattle(const SessionInput& input);
+    [[nodiscard]] std::vector<SpellImpact> StepBattle(const SessionInput& input);
     void StepWorldMap(const SessionInput& input);
     void StepFishing(const SessionInput& input);
     void StepFairyVillage(const SessionInput& input);
@@ -269,6 +300,7 @@ private:
     EnhancementPolicy m_policy = kEnhancedPolicy;
     sim::SimRuntime m_runtime{};
     sim::LuauHost m_luau;
+    std::unique_ptr<sim::PrototypeDb> m_pack_base;
     data::PrototypeCatalog m_catalog{};
     ::core::i18n::LocalizationCatalog m_i18n_catalog{};
     modding::SpriteExtensionRegistry m_sprite_extensions{};
@@ -282,14 +314,15 @@ private:
     sim_minigames::FishingSim m_fishing{};
     sim_minigames::FairyVillageSim m_fairy_village{};
     sim_field::FieldEngine m_field{};
+    u32 m_walk_ticks = 0u;
     sim_rules::DeterministicRng m_rng{0xB0F30001u};
 
     SceneProjector m_scene_projector{};
     ShadowProjector m_shadow_projector{};
     AudioUiProjector m_audio_ui_projector{};
 
-    SceneActorStateSnapshot m_prev_actors{};
-    SceneActorStateSnapshot m_curr_actors{};
+    SceneActorStateSnapshot m_prev_actors{.cut_epoch = 1u};
+    SceneActorStateSnapshot m_curr_actors{.cut_epoch = 1u};
     std::vector<ChrysmCrystalProp> m_chrysm_props{};
     std::vector<DragonGeneProp> m_dragon_gene_props{};
     std::vector<sim_field::AudioCue> m_pending_field_audio{};
@@ -308,7 +341,7 @@ private:
     u64 m_cut_epoch = 1u;
     f64 m_accumulator_sec = 0.0;
     u32 m_active_shop_id = 0u;
-    f32 m_time_of_day = 0.35f;
+    f32 m_time_of_day = kInitialTimeOfDay;
     bool m_interior = false;
     OracleAttestationHook m_attestation_hook{};
 };

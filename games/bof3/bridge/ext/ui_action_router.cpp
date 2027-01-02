@@ -2,12 +2,17 @@
 
 #include <engine/core/hash.hpp>
 
+#include "games/bof3/bridge/ext/ui_rml_bridge.hpp"
+
 #include <algorithm>
 #include <array>
+#include <utility>
 
 namespace bof3::bridge {
 namespace {
 
+constexpr u8 kAccessories = 3u;
+constexpr u8 kVitalItems = 4u;
 constexpr std::array<StrView, 6> kCampTabs{{
     "Item",
     "Equip",
@@ -89,7 +94,7 @@ void UiActionRouter::PushPulse(u32 input_mask, u8 frames) {
 
 void UiActionRouter::CycleCampTab(i32 delta) noexcept {
     i32 idx = 0;
-    for (i32 i = 0; i < static_cast<i32>(kCampTabs.size()); ++i) {
+    for (i32 i = 0; std::cmp_less(i, kCampTabs.size()); ++i) {
         if (kCampTabs[static_cast<::core::usize>(i)] == m_state.camp_active_tab) {
             idx = i;
             break;
@@ -128,7 +133,7 @@ void UiActionRouter::HandleAction(const sdk::UiActionEvent& ev) {
         break;
 
     case kActFieldOpenCamp:
-        PushPulse(sdk::kInputAuxNorth, 2u);
+        PushPulse(UiRmlBridge::FieldCampInput(), 2u);
         break;
     case kActFieldOpenMap:
         PushPulse(sdk::kInputSelect, 2u);
@@ -150,7 +155,8 @@ void UiActionRouter::HandleAction(const sdk::UiActionEvent& ev) {
         PushPulse(sdk::kInputDown, 1u);
         break;
     case kActDialogueChoiceSelect:
-        m_state.dialogue_choice_index = static_cast<i32>(std::max<::core::i64>(0, ev.value_i64));
+        if (!UiRmlBridge::SelectDialogueChoice(ev.value_i64)) break;
+        m_state.dialogue_choice_index = static_cast<i32>(ev.value_i64);
         PushPulse(sdk::kInputConfirm, 2u);
         break;
 
@@ -190,10 +196,10 @@ void UiActionRouter::HandleAction(const sdk::UiActionEvent& ev) {
         m_state.camp_item_category = 2u;
         break;
     case kActCampItemCat3:
-        m_state.camp_item_category = 3u;
+        m_state.camp_item_category = kAccessories;
         break;
     case kActCampItemCat4:
-        m_state.camp_item_category = 4u;
+        m_state.camp_item_category = kVitalItems;
         break;
     case kActCampConfirm:
         PushPulse(sdk::kInputConfirm, 2u);

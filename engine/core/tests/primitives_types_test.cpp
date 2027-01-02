@@ -113,8 +113,10 @@ TEST_CASE("core: AchievementRegistry, ray/triangle, RAII, and HeapBox") {
     try {
         auto f = raii::MakeScopeFail([&] { ++fail_runs; });
         auto s = raii::MakeScopeSuccess([&] { ++ok_runs; });
-        throw std::runtime_error("x");
-    } catch (const std::runtime_error&) {
+        CHECK((f.Active() && s.Active()));
+        throw std::runtime_error("scope failure");
+    } catch (const std::runtime_error& error) {
+        CHECK(StrView{error.what()} == "scope failure");
     }
     CHECK((fail_runs == 1 && ok_runs == 0));
     {
@@ -182,14 +184,23 @@ TEST_CASE("types_strings: SmallStr, ASCII, and multithreaded StringInterner with
            sm == "alpha_beta"));
     static_assert(TrimAscii(" \t\r\nhello \f\v ") == "hello" && EqualsIgnoreCaseAscii("EngineCore", "enginecore"));
 
+    CHECK(ParseIntegerExact<u16>("65535") == std::numeric_limits<u16>::max());
+    CHECK(ParseIntegerExact<i32>("-42") == -42);
+    CHECK((ParseIntegerExact<u32, 16>("fE") == 254u));
+    for (const StrView input : {"", "65536", "18x", "-1", "+2", " 3", "7 "}) {
+        CHECK_FALSE(ParseIntegerExact<u16>(input).has_value());
+    }
+
     StringInterner interner{usize{4} * 1024 * 1024};
     constexpr usize kThreads = 4u;
     constexpr usize kPer = 100u;
     std::vector<std::string> shared;
+    shared.reserve(kPer);
     for (usize i = 0u; i < kPer; ++i) shared.push_back("shared_asset_" + std::to_string(i));
     std::atomic<bool> failed{false};
     {
         std::vector<std::jthread> ths;
+        ths.reserve(kThreads);
         for (usize t = 0u; t < kThreads; ++t) {
             ths.emplace_back([&, t] {
                 for (usize i = 0u; i < kPer; ++i) {

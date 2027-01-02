@@ -1,16 +1,16 @@
 /* Canonical Breath of Fire III modernized classic UI skin.
- * Backed by runtime-extracted antique-brass 9-slice window borders, dark woven tiled interior
+ * Backed by runtime-extracted silver 9-slice window borders, dark woven tiled interior
  * chrome, and real 40x48 retail character portraits (game://ui/*.png) with handheld >=18dp legibility.
  */
 
 @spritesheet classic-frame {
-    src: game://ui/window_frame_9slice.png;
+    src: game://ui/window_frame_9slice.png?tone=neutral;
     frame-outer: 0px 0px 40px 40px;
     frame-inner: 16px 16px 8px 8px;
 }
 
 @spritesheet classic-corners {
-    src: game://ui/corner_ornaments.png;
+    src: game://ui/corner_ornaments.png?tone=neutral;
     corner-top-left: 0px 0px 16px 16px;
     corner-top-right: 16px 0px 16px 16px;
     corner-bottom-left: 0px 16px 16px 16px;
@@ -30,7 +30,7 @@ body {
     font-family: var(--font-family-base);
     font-size: var(--font-size-md);
     color: var(--color-text);
-    font-effect: shadow(1dp 1dp #080a08e6);
+    font-effect: shadow(1dp 1dp #090909e6);
     margin: 0;
     padding: 0;
 }
@@ -58,8 +58,8 @@ body.layout-handheld {
     border-color: var(--color-border-outer);
     border-radius: var(--radius-md);
     color: var(--color-text);
-    decorator: image(game://ui/panel_tile.png repeat) padding-box,
-               ninepatch(frame-outer, frame-inner) border-box;
+    decorator: ninepatch(frame-outer, frame-inner) border-box,
+               image(game://ui/panel_tile.png?tone=neutral repeat) padding-box;
 }
 
 .ui-window,
@@ -83,7 +83,7 @@ body.layout-handheld {
     border-width: 2dp;
     border-color: var(--color-rule-inner);
     border-radius: var(--radius-none);
-    decorator: image(game://ui/panel_tile.png repeat) padding-box;
+    decorator: image(game://ui/panel_tile.png?tone=neutral repeat) padding-box;
 }
 
 .ui-panel-header {
@@ -94,7 +94,7 @@ body.layout-handheld {
     border-color: var(--color-border-inner);
     padding-bottom: var(--space-xs);
     margin-bottom: var(--space-sm);
-    decorator: image(game://ui/dividers.png repeat-x left bottom);
+    decorator: image(game://ui/dividers.png?tone=neutral repeat-x left bottom);
 }
 
 .ui-divider {
@@ -103,7 +103,7 @@ body.layout-handheld {
     height: 4dp;
     margin-top: var(--space-sm);
     margin-bottom: var(--space-sm);
-    decorator: image(game://ui/dividers.png repeat-x left center);
+    decorator: image(game://ui/dividers.png?tone=neutral repeat-x left center);
 }
 
 .ui-cursor {
@@ -112,7 +112,7 @@ body.layout-handheld {
     height: 16dp;
     margin-right: var(--space-xs);
     vertical-align: middle;
-    decorator: image(game://ui/cursor_hand.png contain);
+    decorator: image(game://ui/cursor_hand.png?tone=neutral contain);
 }
 
 .ui-icon {
@@ -167,7 +167,7 @@ body.layout-handheld {
     border-width: var(--border-focus);
     border-color: var(--color-focus);
     color: var(--color-accent);
-    decorator: image(game://ui/cursor_hand.png scale-none left center);
+    decorator: image(game://ui/cursor_hand.png?tone=neutral scale-none left center);
 }
 
 .ui-row,
@@ -196,7 +196,7 @@ body.layout-handheld {
     border-width: var(--border-focus);
     border-color: var(--color-focus);
     color: var(--color-accent);
-    decorator: image(game://ui/cursor_hand.png scale-none left center);
+    decorator: image(game://ui/cursor_hand.png?tone=neutral scale-none left center);
 }
 
 /* Status cards & portraits with disc corner ornaments. */
@@ -218,7 +218,7 @@ body.layout-handheld {
     border-color: var(--color-border-inner);
     border-radius: var(--radius-sm);
     min-width: var(--panel-min-width);
-    decorator: image(game://ui/panel_tile.png repeat) padding-box,
+    decorator: image(game://ui/panel_tile.png?tone=neutral repeat) padding-box,
                ninepatch(frame-outer, frame-inner) border-box;
 }
 
@@ -226,7 +226,7 @@ body.layout-handheld {
 .ui-portrait-card:focus {
     border-width: var(--border-focus);
     border-color: var(--color-focus);
-    decorator: image(game://ui/cursor_hand.png scale-none left center);
+    decorator: image(game://ui/cursor_hand.png?tone=neutral scale-none left center);
 }
 
 .ui-portrait-frame {
@@ -241,7 +241,7 @@ body.layout-handheld {
     border-width: var(--border-bevel);
     border-color: var(--color-border-outer);
     border-radius: var(--radius-sm);
-    decorator: image(game://ui/panel_tile.png repeat) padding-box,
+    decorator: image(game://ui/panel_tile.png?tone=neutral repeat) padding-box,
                image(corner-top-left scale-none left top), image(corner-top-right scale-none right top),
                image(corner-bottom-left scale-none left bottom), image(corner-bottom-right scale-none right bottom);
 }
@@ -300,7 +300,7 @@ body.layout-handheld {
     border-width: var(--border-bevel);
     border-color: var(--color-boss);
     border-radius: var(--radius-sm);
-    decorator: image(game://ui/panel_tile.png repeat) padding-box,
+    decorator: image(game://ui/panel_tile.png?tone=neutral repeat) padding-box,
                ninepatch(frame-outer, frame-inner) border-box;
 }
 
@@ -336,9 +336,12 @@ body.layout-handheld {
     right: var(--safe-inset-right);
     bottom: var(--safe-inset-bottom);
     z-index: var(--layer-dialogue);
-    padding: 2dp;
-    background-color: #161814f2;
-    border-width: 2dp;
+    /* UI_WindowDrawPanelBox draws adjacent grey rules one 240-line pixel wide. */
+    --color-rule-outer: #8c8c8c;
+    --color-rule-inner: #c8c8c8;
+    padding: 0;
+    background-color: #171717f2;
+    border-width: 0.416667vh;
     border-color: var(--color-rule-outer);
     border-radius: var(--radius-none);
     decorator: none;
@@ -348,10 +351,10 @@ body.layout-handheld {
     display: block;
     box-sizing: border-box;
     padding: var(--space-lg);
-    background-color: #0e100de8;
-    border-width: 2dp;
+    background-color: #0f0f0fe8;
+    border-width: 0.416667vh;
     border-color: var(--color-rule-inner);
-    decorator: image(game://ui/panel_tile.png repeat) padding-box;
+    decorator: image(game://ui/panel_tile.png?tone=neutral repeat) padding-box;
 }
 
 .ui-modal,
@@ -379,7 +382,7 @@ body.layout-handheld {
     border-radius: var(--radius-sm);
     background-color: var(--color-surface);
     border-color: var(--color-info);
-    decorator: image(game://ui/panel_tile.png repeat) padding-box,
+    decorator: image(game://ui/panel_tile.png?tone=neutral repeat) padding-box,
                ninepatch(frame-outer, frame-inner) border-box;
 }
 
@@ -551,8 +554,8 @@ body.layout-handheld {
 #battle-boss-panel {
     position: absolute;
     top: 3%;
-    left: 20%;
-    right: 20%;
+    left: 55%;
+    right: var(--safe-inset-right);
     width: auto;
     box-sizing: border-box;
     padding: 8dp 16dp;
@@ -645,7 +648,6 @@ body.layout-handheld {
 
 #camp-menu,
 #shop-menu,
-#settings-menu,
 #save-browser-panel {
     position: absolute;
     top: var(--safe-inset-top);
@@ -670,16 +672,6 @@ body.layout-handheld {
     justify-content: space-between;
     gap: var(--space-sm);
     z-index: var(--layer-hud);
-}
-
-#fishing-gear,
-#fairy-roster,
-#world-map-nodes {
-    position: absolute;
-    left: var(--safe-inset-left);
-    right: var(--safe-inset-right);
-    bottom: var(--safe-inset-bottom);
-    z-index: var(--layer-menu);
 }
 
 .ui-meta-row {
@@ -775,7 +767,7 @@ ui-glyph {
     border-width: var(--border-bevel);
     border-color: var(--color-border-outer);
     border-radius: var(--radius-sm);
-    decorator: image(game://ui/panel_tile.png repeat) padding-box,
+    decorator: image(game://ui/panel_tile.png?tone=neutral repeat) padding-box,
                ninepatch(frame-outer, frame-inner) border-box;
 }
 
@@ -814,9 +806,202 @@ body.high-contrast ui-progress {
     color: var(--color-text);
 }
 
-.ui-settings-grid {
+#settings-scope {
+    position: absolute;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    left: 0;
     display: flex;
-    flex-direction: column;
-    gap: var(--space-xs);
-    margin-top: var(--space-sm);
+    align-items: center;
+    justify-content: center;
+    z-index: var(--layer-modal);
+    background-color: #00000066;
+}
+
+/* Centre the tallest tab once so changing tabs never moves navigation under the pointer. */
+#settings-anchor {
+    width: 640dp;
+    height: 572dp;
+    max-width: 90%;
+    max-height: 90%;
+}
+
+#settings-menu {
+    width: 100%;
+    max-height: 100%;
+    overflow-y: auto;
+    border-width: 0;
+    padding: var(--space-xl);
+    font-size: var(--font-size-lg);
+}
+
+.settings-heading, .settings-row {
+    display: flex;
+    align-items: center;
+    margin-bottom: var(--space-sm);
+}
+
+.settings-heading {
+    font-size: var(--font-size-xl);
+    color: var(--color-accent);
+}
+
+.settings-caption {
+    flex: 1 1 0px;
+    min-width: 0;
+    padding-right: var(--space-md);
+}
+
+.settings-controls {
+    display: flex;
+    align-items: center;
+    flex-shrink: 0;
+}
+
+.settings-row > span:first-child, #settings-menu .ui-tab {
+    flex-grow: 1;
+}
+
+#settings-menu .settings-caption .ui-muted {
+    font-size: var(--font-size-sm);
+    white-space: normal;
+}
+
+#settings-menu button {
+    border-width: var(--border-thin);
+    padding: var(--space-md);
+    decorator: none;
+}
+
+#settings-menu .ui-tab {
+    background-color: transparent;
+    border-color: transparent;
+    nav-down: #setting-0;
+    nav-up: #settings-close;
+}
+
+#settings-menu .ui-tab.is-active {
+    color: var(--color-accent);
+    border-bottom: 2dp var(--color-accent);
+}
+
+#settings-menu button:focus, #settings-menu button:hover {
+    background-color: var(--color-focus-bg);
+    color: var(--color-accent);
+    border-color: var(--color-focus);
+}
+
+#settings-menu .ui-tab:focus {
+    decorator: image(game://ui/cursor_hand.png?tone=neutral scale-none left center);
+}
+
+body.high-contrast #settings-menu {
+    decorator: none;
+    border-width: var(--border-bevel);
+}
+
+.settings-switch {
+    min-width: 5em;
+}
+
+.settings-switch, .settings-value {
+    text-align: center;
+    width: 92dp;
+    color: var(--color-accent);
+}
+
+#settings-menu scrollbarvertical {
+    width: var(--space-sm);
+}
+
+#settings-menu scrollbarvertical sliderbar {
+    background-color: var(--color-border-outer);
+    width: var(--space-xs);
+}
+
+@media (min-height: 640dp) {
+    .settings-world {
+        margin-top: var(--space-md);
+        border-top: var(--border-thin) var(--color-border-outer);
+        padding-top: var(--space-md);
+    }
+}
+
+@media (max-height: 430dp) {
+    #settings-menu {
+        font-size: 18dp;
+        padding: 18dp;
+    }
+    #settings-menu button {
+        min-height: 44dp;
+        padding: 8dp;
+    }
+    #settings-menu .settings-heading, #settings-menu .settings-row {
+        margin-bottom: 4dp;
+    }
+}
+
+@media (max-height: 430dp) and (min-width: 620dp) {
+    #settings-anchor {
+        max-height: 98%;
+    }
+    #settings-menu {
+        padding: 12dp 18dp;
+    }
+    #settings-menu .settings-heading, #settings-menu .settings-row {
+        margin-bottom: 2dp;
+    }
+    .settings-navigation {
+        display: flex;
+        flex-direction: row-reverse;
+        align-items: center;
+        gap: var(--space-md);
+    }
+    .settings-heading .settings-caption > div:first-child {
+        display: none;
+    }
+    #settings-menu .ui-tab-list {
+        flex-grow: 1;
+    }
+    #settings-menu .ui-divider {
+        margin-top: 0;
+        margin-bottom: 4dp;
+    }
+}
+
+@media (max-height: 370dp) and (min-width: 620dp) {
+    #settings-menu .settings-heading, #settings-menu .settings-row, #settings-menu .ui-tab-list {
+        margin-bottom: 0;
+    }
+}
+
+@media (max-width: 560dp) {
+    #settings-anchor {
+        height: 632dp;
+    }
+    #settings-menu .ui-tab {
+        width: 45%;
+    }
+    #settings-menu .ui-tab:focus {
+        decorator: none;
+    }
+}
+
+@media (max-width: 360dp) {
+    #settings-anchor {
+        max-width: 96%;
+        max-height: 96%;
+    }
+    #settings-menu {
+        padding: 18dp;
+        font-size: 18dp;
+    }
+    #settings-menu button {
+        min-width: 44dp;
+        padding: 8dp;
+    }
+    #settings-menu .settings-value {
+        width: 68dp;
+    }
 }

@@ -2,13 +2,16 @@
 #include <engine/client/render/frame_pacer.hpp>
 #include <engine/client/render/interpolation.hpp>
 #include <engine/core/asset_store.hpp>
+#include <engine/core/format_adapters.hpp>
 #include <engine/core/jobs/jobs.hpp>
 #include <engine/core/json/json.hpp>
 #include <engine/core/vfs/source.hpp>
+#include <engine/core/vfs/text.hpp>
 #include <engine/sim/game_host.hpp>
 #include <engine/sim/late_input_latch.hpp>
 #include <engine/sim/rewind.hpp>
 
+#include "../../profile_cards.hpp"
 #include "../app/client.hpp"
 #include "../app/dev_script_runner.hpp"
 #include "../app/options.hpp"
@@ -35,6 +38,7 @@ namespace {
 client::Options ParseArgs(std::initializer_list<const char*> args) {
     std::vector<std::string> storage(args.begin(), args.end());
     std::vector<char*> argv;
+    argv.reserve(storage.size());
     for (auto& s : storage) argv.push_back(s.data());
     return client::ParseOptions(static_cast<int>(argv.size()), argv.data());
 }
@@ -115,6 +119,123 @@ TEST_CASE("hosts/client LateInputLatch, Media triggers/VFS confinement, and WebM
     media.Shutdown();
 }
 
+TEST_CASE("hosts/client startup cook tracks same-size UI replacements across restarts") {
+    using namespace std::string_view_literals;
+    // Two exact WebP encodings of the same synthetic 2x1 pixels, at efforts 6 and 0.
+    constexpr auto kWebpA = "RIFF\x22\0\0\0WEBPVP8L\x15\0\0\0\x2f\x01\0\0\0\x0f\xf0\x4c\xde\x5b\xed\x5e"
+                            "\xa4\x6a\xfe\x43\x0b\x19\xd1\xff\0\0"sv;
+    constexpr auto kWebpB = "RIFF\x22\0\0\0WEBPVP8L\x16\0\0\0\x2f\x01\0\0\0\x0f\x70\xa2\xaa\x47\xa8\xfe"
+                            "\x6e\x75\xfe\x23\x0d\x15\x88\xe8\x7f\0"sv;
+    fixtures::TemporaryDirectory profile;
+    core::JobSystem jobs(1);
+    client::Options options{};
+    options.profile = profile.Path().string();
+    options.standalone = true;
+    constexpr core::StrView kPath = "ui/chrome/test.png";
+    constexpr core::StrView kCooked = "legacy-cooked/ui/chrome/test.png";
+    constexpr core::usize kReadLimit = 1024u;
+    core::usize first_size = 0u;
+    const auto boot = [&](core::byte red, core::StrView webp, bool precooked, bool warm) {
+        std::vector<core::byte> rgba(2u * 2u * 4u, core::byte{0xff});
+        rgba.front() = red;
+        auto png = core::EncodePNG(2u, 2u, rgba);
+        REQUIRE(png);
+        if (first_size == 0u) first_size = png->size();
+        REQUIRE(png->size() == first_size);
+        std::vector<io::NamedBytes> files{{core::Str{kPath}, *png}, {"ui/chrome/test.webp", fixtures::ToBytes(webp)}};
+        if (precooked) files.push_back({"legacy-cooked/ui/chrome/icons_8x8.png", *png});
+        auto mount = io::MakeMemoryMount(std::move(files));
+        REQUIRE(mount);
+        io::AsyncVFS vfs(jobs);
+        vfs.AddMount(*mount, 0, "test");
+        core::cook::StartupAssetCooker cooker;
+        core::cook::CookRunSummary summary{};
+        client::RunClientStartupAssetCook(vfs, cooker, options, summary);
+        CHECK(summary.warm_boot_fast_path == warm);
+        const auto has_fallback = std::ranges::any_of(
+            cooker.InspectCatalog(), [](const auto& asset) { return asset.virtual_path == "ui/chrome/icons_8x8.png"; });
+        CHECK(has_fallback != precooked);
+        auto bytes = io::ReadText(vfs.Snapshot(), kCooked, kReadLimit);
+        REQUIRE(bytes);
+        auto result = core::DecodeImage(std::as_bytes(std::span{*bytes}));
+        REQUIRE(result);
+        CHECK(result->rgba8 == rgba);
+        auto saved = io::ReadText(vfs.Snapshot(), "legacy-cooked/ui/chrome/test.webp", kReadLimit);
+        REQUIRE(saved);
+        CHECK(*saved == webp);
+        const auto& catalog = cooker.InspectCatalog();
+        const auto record =
+            std::ranges::find(catalog, "ui/chrome/test.webp", &core::cook::CookedAssetRecord::virtual_path);
+        REQUIRE(record != catalog.end());
+        CHECK(record->output_format == "webp");
+    };
+    boot(core::byte{17}, kWebpA, false, false);
+    boot(core::byte{71}, kWebpA, false, false);
+    boot(core::byte{71}, kWebpA, false, true);
+    boot(core::byte{71}, kWebpB, false, false);
+    boot(core::byte{71}, kWebpB, true, false);
+    boot(core::byte{71}, kWebpB, true, true);
+}
+
+TEST_CASE("hosts/client profile card import waits for activation and slots persist independently") {
+    fixtures::TemporaryDirectory profile;
+    const auto source = profile.Path() / "import.MCR";
+    const auto first = profile.Path() / "saves/card1.mcr";
+    const auto second = profile.Path() / "saves/card2.mcr";
+    constexpr core::usize kSize = 128u * 1024u;
+    const std::vector<core::byte> original(kSize, core::byte{1});
+    const std::vector<core::byte> imported(kSize, core::byte{2});
+    fixtures::WriteBinaryFile(first, original);
+    fixtures::WriteBinaryFile(source, imported);
+
+    sim::SimRuntime world;
+    sim::GameHost host{world};
+    const auto& services = host.Services();
+    CHECK_FALSE(contract::SupportsProfileSaves(&services));
+    const auto cards = hosts::ProfileCards::Bind(host, profile.Path().string(), {}, source.string());
+    REQUIRE(contract::SupportsProfileSaves(&services));
+    auto legacy = services;
+    auto prefix = *services.vfs;
+    legacy.vfs = &prefix;
+    prefix.struct_size = offsetof(contract::VFSServiceTable, read_save);
+    CHECK((contract::SupportsVfsReadRange(&legacy) && !contract::SupportsProfileSaves(&legacy)));
+    prefix.struct_size = sizeof(prefix);
+    prefix.write_save = nullptr;
+    CHECK_FALSE(contract::SupportsProfileSaves(&legacy));
+    prefix.write_save = services.vfs->write_save;
+    prefix.read_save = nullptr;
+    CHECK_FALSE(contract::SupportsProfileSaves(&legacy));
+    static const contract::GameModuleContract module = [] {
+        contract::GameModuleContract api{};
+        api.abi_version = contract::kContractABIVersion;
+        api.struct_size = sizeof(api);
+        api.game_id = "profile-test";
+        api.on_load = [](const contract::HostServiceTable* svc, bool) {
+            std::vector<core::u8> image(kSize);
+            bool present = false;
+            return svc->vfs->read_save(svc->host, 0u, image.data(), image.size(), &present) && present &&
+                   image.front() == 2u && !svc->vfs->write_save(svc->host, 1u, image.data(), image.size());
+        };
+        return api;
+    }();
+    REQUIRE(host.LoadStatic([] { return &module; }));
+    CHECK_FALSE(host.SetProfileSaves({}));
+    CHECK(fixtures::ReadHostFile(first) == original);
+    CHECK_FALSE(std::filesystem::exists(second));
+    cards->CommitImport();
+    CHECK(fixtures::ReadHostFile(first) == imported);
+    std::vector<core::u8> bytes(kSize, 1u);
+    const auto write = services.vfs->write_save;
+    CHECK_FALSE(write(services.host, 0u, bytes.data(), bytes.size() - 1u));
+    CHECK_FALSE(write(services.host, 2u, bytes.data(), bytes.size()));
+    REQUIRE(write(services.host, 1u, bytes.data(), bytes.size()));
+    host.Unload();
+    CHECK_FALSE(write(services.host, 0u, bytes.data(), bytes.size()));
+    CHECK(fixtures::ReadHostFile(first) == imported);
+    CHECK(fixtures::ReadHostFile(second) == original);
+    CHECK(fixtures::ReadHostFile(source) == imported);
+}
+
 TEST_CASE("hosts/client Options CLI, strict --vanilla policy, and RewindBuffer") {
     const auto opts =
         ParseArgs({"host_desktop", "--disc", "/game/disc.cue", "--game", "game.so", "--adapter", "adapter.so",
@@ -155,6 +276,7 @@ TEST_CASE("hosts/client Options CLI, strict --vanilla policy, and RewindBuffer")
         a2.emplace_back("--vanilla");
         auto run = [](std::vector<std::string>& v) {
             std::vector<char*> av;
+            av.reserve(v.size());
             for (auto& s : v) av.push_back(s.data());
             return client::ParseOptions(static_cast<int>(av.size()), av.data());
         };
@@ -192,8 +314,11 @@ TEST_CASE("hosts/client InputActionMap, ChordCapture, CancelOpposingDirections, 
 
     client::ChordCaptureState cap;
     cap.Begin();
-    const std::array<core::u32, 1u> enter{40u}, mod{224u}, pad{0u};
-    const std::array<core::u32, 2u> chord{224u, 22u}, esc{224u, client::ChordCaptureState::kEscapeScancode};
+    const std::array<core::u32, 1u> enter{40u};
+    const std::array<core::u32, 1u> mod{224u};
+    const std::array<core::u32, 1u> pad{0u};
+    const std::array<core::u32, 2u> chord{224u, 22u};
+    const std::array<core::u32, 2u> esc{224u, client::ChordCaptureState::kEscapeScancode};
     CHECK((cap.Update(enter, {}) == client::ChordCapturePhase::WaitingForNeutral &&
            cap.Update({}, {}) == client::ChordCapturePhase::Capturing &&
            cap.Update(chord, pad) == client::ChordCapturePhase::Capturing &&
@@ -224,7 +349,7 @@ TEST_CASE("hosts/client InputActionMap, ChordCapture, CancelOpposingDirections, 
     CHECK((recon.cleared && recon.held == 0u));
 }
 
-TEST_CASE("hosts/client FramePacer VRR/144Hz jitter, LiveHotReloadWatcher, and IsResimulating") {
+TEST_CASE("hosts/client FramePacer bounds VRR drift and wake-up jitter") {
     // 120 Hz VRR bounded phase drift + 144 Hz wake-up jitter alpha error < 0.01 ticks.
     client::FramePacer vrr;
     vrr.Configure(1.0 / 60.0, client::FramePacer::kDefaultMaxCatchupTicks);
@@ -253,10 +378,33 @@ TEST_CASE("hosts/client FramePacer VRR/144Hz jitter, LiveHotReloadWatcher, and I
         CHECK(std::min(std::abs(live - id_a), 1.0 - std::abs(live - id_a)) < 0.01);
     }
 
-    // LiveHotReloadWatcher debounce + sibling exclusion.
+    // A slightly early wake must not freeze a frame and double the next motion sample.
+    for (const double hz : {120.0, 144.0, 240.0, 480.0}) {
+        client::FramePacer pacer;
+        pacer.Reset(0.0, hz);
+        double previous = 0.0;
+        for (int frame = 1; frame <= 48; ++frame) {
+            const double early = frame % 4 == 2 ? 0.25 : -0.125;
+            const auto plan = pacer.PlanNextFrame((frame - early) / hz, hz, false);
+            const double sample = static_cast<double>(pacer.TotalSimTicks()) + plan.motion_alpha;
+            REQUIRE(sample - previous == doctest::Approx(60.0 / hz));
+            const auto repeat = pacer.PlanNextFrame((frame - early) / hz, hz, false);
+            CHECK((repeat.sim_ticks == 0 && repeat.motion_alpha == plan.motion_alpha));
+            previous = sample;
+        }
+        const auto stall = pacer.PlanNextFrame(1.0, hz, true);
+        CHECK(stall.sim_ticks == client::FramePacer::kDefaultMaxCatchupTicks);
+        CHECK(stall.motion_alpha < 1.0);
+        CHECK(pacer.PlanNextFrame(1.0, hz, true).sim_ticks == 0u);
+    }
+}
+
+TEST_CASE("hosts/client LiveHotReloadWatcher debounces edits and excludes sibling files") {
     fixtures::TemporaryDirectory tmp;
-    const auto shader_dir = tmp.Path() / "shaders", bin_dir = tmp.Path() / "bin";
-    const auto game_so = bin_dir / "game.so", unrelated = bin_dir / "notes.txt";
+    const auto shader_dir = tmp.Path() / "shaders";
+    const auto bin_dir = tmp.Path() / "bin";
+    const auto game_so = bin_dir / "game.so";
+    const auto unrelated = bin_dir / "notes.txt";
     fixtures::WriteTextFile(shader_dir / "s.slang", "// v1");
     fixtures::WriteTextFile(game_so, "so-v1");
     fixtures::WriteTextFile(unrelated, "u1");
@@ -278,8 +426,9 @@ TEST_CASE("hosts/client FramePacer VRR/144Hz jitter, LiveHotReloadWatcher, and I
         CHECK_FALSE(w.PollEvents().Any());
         w.Stop();
     }
+}
 
-    // IsResimulating suppresses SoundWorld & NotificationQueue.
+TEST_CASE("hosts/client resimulation suppresses sounds and notifications") {
     client::SoundWorld sw{48000u, 2u};
     core::AudioClip clip{.sample_rate = 48000u, .channels = 1u, .pcm_interleaved = std::vector<core::f32>(64u, 0.25f)};
     client::ui::NotificationQueue toasts{8u};
@@ -298,7 +447,8 @@ TEST_CASE("hosts/client DevScriptRunner parses line/JSON, runs verbs, capture_al
     REQUIRE((arr && arr->size() == 2u && (*arr)[0].raw_line == "wait_frames 3"));
 
     sim::DevCommandRegistry game_reg;
-    core::u32 tick_counter = 0u, cast_calls = 0u;
+    core::u32 tick_counter = 0u;
+    core::u32 cast_calls = 0u;
     (void)game_reg.RegisterCommand({.name = "status", .category = "inspect", .usage = "status"},
                                    [&](const sim::DevCommandContext&) {
                                        core::json::Writer w{};
@@ -321,7 +471,7 @@ TEST_CASE("hosts/client DevScriptRunner parses line/JSON, runs verbs, capture_al
                                    });
 
     client::DevScriptCallbacks cb{};
-    cb.step_client = [&](client::Command c) { tick_counter += c.frames; };
+    cb.step_client = [&](const client::Command& c) { tick_counter += c.frames; };
     cb.exec_game_dev = [&](core::StrView cmd, core::Str& out) {
         out = game_reg.Execute(cmd);
         return true;

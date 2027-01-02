@@ -1,12 +1,16 @@
 #include "games/bof3/bridge/host/decomp_module_host.hpp"
 
+#include <bof3/assets/schema/cooked_content.hpp>
 #include <bof3/data/disc_content_compiler.hpp>
 #include <bof3/systems/core/rule_pipelines.hpp>
 #include <engine/core/bytes.hpp>
 #include <engine/core/hash.hpp>
 #include <engine/core/log/log.hpp>
+#include <engine/core/memory/small_vector.hpp>
 #include <engine/core/sha256.hpp>
+#include <engine/core/toml/toml.hpp>
 #include <engine/sim/luau_host.hpp>
+#include <engine/sim/module/host_vfs_bridge.hpp>
 
 #include "compat/bus/address_space.h"
 #include "compat/bus/arena.h"
@@ -17,6 +21,7 @@
 #include "compat/kernel/kernel.h"
 #include "compat/kernel/psyq_ext.h"
 #include "compat/kernel/vsync.h"
+#include "compat/memcard/memcard.h"
 #include "compat/pad/pad_bits.h"
 #include "compat/spu/audio.h"
 #include "compat/spu/snd_snapshot.h"
@@ -32,6 +37,7 @@
 #include "games/bof3/bridge/video/video_bridge.hpp"
 #include "games/bof3/disc_catalog.h"
 #include "gpu/gpu_tag.h"
+#include "gpu/precision.h"
 #include "gpu/video.h"
 
 #include <algorithm>
@@ -40,22 +46,27 @@
 #include <format>
 #include <limits>
 #include <optional>
+#include <ranges>
 #include <span>
+#include <utility>
 
 extern "C" {
-extern const u32 g_EmiSlotLbas[];
-void CD_OnReady(unsigned char status, unsigned char* result);
-void CD_OnSync(int status, unsigned char* result);
+#include "engine/emi/loader/emi.h"
+#include "engine/slus/slus.h"
+#include "engine/sys/boot/boot.h"
 void (*BootDrawSyncCallback())();
 i32 (*BootExceptionHandler())();
 void (*XaSyncCallback())(unsigned char, unsigned char*);
-void SYS_Main(void);
 }
 
 namespace bof3::bridge {
 namespace {
 
-constexpr StrView kExeImageName = "exe/slus_004_22";
+constexpr char kExeImageName[] = "exe/slus_004_22";
+constexpr char kDigitalPadId = 0x41;
+constexpr char kPadIdle = static_cast<char>(0xFFu);
+constexpr char kBootExe[] = "SLUS_004.22";
+constexpr StrView kGameArchive = "BIN/ETC/GAME.EMI";
 constexpr usize kScratchpadSlack = 64u;
 constexpr usize kPodEnvelopeHeaderBytes = 48u; // magic(4) + version(4) + flags(4) + payload_size(4) + sha256(32)
 constexpr u32 kPodFlagVanilla = 1u << 0u;
@@ -78,11 +89,11 @@ void EncodeHostTextPair(std::vector<byte>& out, StrView locale, StrView banner) 
 
 [[nodiscard]] bool BuildPodEnvelope(u32 magic, u32 version, u32 flags, ByteSpan payload, std::vector<byte>& out) {
     if (payload.size() > std::numeric_limits<u32>::max()) return false;
-    std::array<byte, 16u> prefix{};
-    ::core::StoreLe<u32>(prefix.data() + 0u, magic);
-    ::core::StoreLe<u32>(prefix.data() + 4u, version);
-    ::core::StoreLe<u32>(prefix.data() + 8u, flags);
-    ::core::StoreLe<u32>(prefix.data() + 12u, static_cast<u32>(payload.size()));
+    const std::array fields{magic, version, flags, static_cast<u32>(payload.size())};
+    std::array<byte, sizeof(u32) * fields.size()> prefix{};
+    for (usize i = 0; i < fields.size(); ++i) {
+        ::core::StoreLe<u32>(prefix.data() + i * sizeof(u32), fields[i]);
+    }
 
     ::core::SHA256Hasher hasher{};
     hasher.Update(ByteSpan{prefix.data(), prefix.size()});
@@ -123,32 +134,35 @@ void EncodeHostTextPair(std::vector<byte>& out, StrView locale, StrView banner) 
     return true;
 }
 
+// Wire order is part of the save format.
+constexpr std::array kPodPolicyBits{
+    &EnhancementPolicy::widescreen,      &EnhancementPolicy::hd_lighting, &EnhancementPolicy::sprite_composition,
+    &EnhancementPolicy::mod_hooks,       &EnhancementPolicy::i18n,        &EnhancementPolicy::rmlui_overlay,
+    &EnhancementPolicy::extended_limits,
+};
+
 void SerializePodPolicy(std::vector<byte>& out, const EnhancementPolicy& policy) {
     u32 mask = 0u;
-    if (policy.widescreen) mask |= 1u << 0u;
-    if (policy.hd_lighting) mask |= 1u << 1u;
-    if (policy.sprite_composition) mask |= 1u << 2u;
-    if (policy.mod_hooks) mask |= 1u << 3u;
-    if (policy.i18n) mask |= 1u << 4u;
-    if (policy.rmlui_overlay) mask |= 1u << 5u;
-    if (policy.extended_limits) mask |= 1u << 6u;
+    for (usize i = 0; i < kPodPolicyBits.size(); ++i) {
+        if (policy.*kPodPolicyBits[i]) mask |= 1u << i;
+    }
     ::core::AppendLe<u32>(out, mask);
 }
 
 [[nodiscard]] bool DeserializePodPolicy(::core::ByteReader& r, EnhancementPolicy& out) noexcept {
     const auto mask = r.Le<u32>();
     if (!mask) return false;
-    out.widescreen = (*mask & (1u << 0u)) != 0u;
-    out.hd_lighting = (*mask & (1u << 1u)) != 0u;
-    out.sprite_composition = (*mask & (1u << 2u)) != 0u;
-    out.mod_hooks = (*mask & (1u << 3u)) != 0u;
-    out.i18n = (*mask & (1u << 4u)) != 0u;
-    out.rmlui_overlay = (*mask & (1u << 5u)) != 0u;
-    out.extended_limits = (*mask & (1u << 6u)) != 0u;
+    for (usize i = 0; i < kPodPolicyBits.size(); ++i) {
+        out.*kPodPolicyBits[i] = (*mask & (1u << i)) != 0u;
+    }
     return true;
 }
 
-void SerializePodWorldState(std::vector<byte>& out, const WorldState& w) {
+constexpr u8 kBattleActive = 1u;
+constexpr u8 kPositionKnown = 2u;
+constexpr u8 kRandomEncounter = 4u;
+
+void SerializePodWorldState(auto& out, const WorldState& w) {
     ::core::AppendLe<u32>(out, static_cast<u32>(w.scenario_id));
     ::core::AppendLe<u32>(out, static_cast<u32>(w.scenario_step));
     ::core::AppendLe<u32>(out, w.area_id);
@@ -173,7 +187,8 @@ void SerializePodWorldState(std::vector<byte>& out, const WorldState& w) {
     }
     ::core::AppendLe<u32>(out, w.encounter);
     ::core::AppendLe<u32>(out, w.round);
-    const u8 flags = static_cast<u8>((w.has_battle ? 1u : 0u) | (w.has_position ? 2u : 0u) | (w.is_random ? 4u : 0u));
+    const u8 flags = static_cast<u8>((w.has_battle ? kBattleActive : 0u) | (w.has_position ? kPositionKnown : 0u) |
+                                     (w.is_random ? kRandomEncounter : 0u));
     ::core::AppendLe<u8>(out, flags);
     ::core::AppendLe<u32>(out, w.enemy_count);
     for (const auto& en : w.enemies) {
@@ -183,6 +198,15 @@ void SerializePodWorldState(std::vector<byte>& out, const WorldState& w) {
         ::core::AppendLe<u32>(out, en.max_hp);
         ::core::AppendLe<u32>(out, en.status);
     }
+}
+
+[[nodiscard]] u64 ComputeOracleCrc(const WorldState& world, bool booted) {
+    const u64 guest = ::core::Fnv1a64(psx::LowGuestRam());
+    if (!booted) return guest;
+    // Native globals live outside guest RAM. Reuse snapshot wire order to exclude host padding.
+    ::core::SmallVector<byte, sizeof(WorldState)> bytes;
+    SerializePodWorldState(bytes, world);
+    return HashNativeProgress(::core::Fnv1a64Update(guest, std::span{bytes}));
 }
 
 [[nodiscard]] bool DeserializePodWorldState(::core::ByteReader& r, WorldState& w) noexcept {
@@ -214,9 +238,9 @@ void SerializePodWorldState(std::vector<byte>& out, const WorldState& w) {
     if (!read_u32(w.encounter) || !read_u32(w.round)) return false;
     const auto flags = r.Le<u8>();
     if (!flags || !read_u32(w.enemy_count) || w.enemy_count > kWorldEnemyCapacity) return false;
-    w.has_battle = (*flags & 1u) != 0u;
-    w.has_position = (*flags & 2u) != 0u;
-    w.is_random = (*flags & 4u) != 0u;
+    w.has_battle = (*flags & kBattleActive) != 0u;
+    w.has_position = (*flags & kPositionKnown) != 0u;
+    w.is_random = (*flags & kRandomEncounter) != 0u;
     for (auto& en : w.enemies) {
         if (!read_u32(en.slot) || !read_u32(en.type) || !read_u32(en.hp) || !read_u32(en.max_hp) ||
             !read_u32(en.status)) {
@@ -269,29 +293,10 @@ struct StagedPodHostHeader {
 
 DecompGameHost* s_active_host = nullptr;
 
-void TrimLine(StrView& s) noexcept {
-    while (!s.empty() && (s.front() == ' ' || s.front() == '\t' || s.front() == '\r' || s.front() == '\n')) {
-        s.remove_prefix(1u);
-    }
-    while (!s.empty() && (s.back() == ' ' || s.back() == '\t' || s.back() == '\r' || s.back() == '\n')) {
-        s.remove_suffix(1u);
-    }
-    while (!s.empty() && s.back() == '/') s.remove_suffix(1u);
-}
-
-[[nodiscard]] bool WriteJsonReply(StrView text, char* out_buf, usize capacity, usize* out_size) noexcept {
-    if (out_size != nullptr) *out_size = text.size();
-    if (out_buf == nullptr || capacity == 0u) return false;
-    const usize n = std::min(text.size(), capacity - 1u);
-    if (n > 0u) std::memcpy(out_buf, text.data(), n);
-    out_buf[n] = '\0';
-    return text.size() < capacity;
-}
-
 [[nodiscard]] bool IsSafeVfsRelPath(StrView path) noexcept {
     if (path.empty() || path.front() == '/' || path.front() == '\\') return false;
     if (path.size() >= 2u && path[1] == ':') return false;
-    if (path.find('\0') != StrView::npos || path.find('\\') != StrView::npos) return false;
+    if (path.contains('\0') || path.contains('\\')) return false;
     usize pos = 0u;
     while (pos <= path.size()) {
         const usize slash = path.find('/', pos);
@@ -301,6 +306,11 @@ void TrimLine(StrView& s) noexcept {
         pos = slash + 1u;
     }
     return true;
+}
+
+[[nodiscard]] bool HasVfsFile(const sdk::HostServiceTable* services, StrView path) {
+    sdk::FileStat info{};
+    return sdk::HostServices{services}.VFS().StatFile(Str{path}.c_str(), &info) && info.exists && !info.is_directory;
 }
 
 [[nodiscard]] bool ReadVfsFile(const sdk::HostServiceTable* services, StrView path, std::vector<u8>& out) {
@@ -317,12 +327,12 @@ void TrimLine(StrView& s) noexcept {
     }
     out.resize(static_cast<usize>(info.size));
     usize read_size = 0u;
-    if (!services->vfs->read_file(services->host, path_str.c_str(), out.data(), out.size(), &read_size)) {
+    if (!services->vfs->read_file(services->host, path_str.c_str(), out.data(), out.size(), &read_size) ||
+        read_size != out.size()) {
         out.clear();
         return false;
     }
-    out.resize(read_size);
-    return !out.empty();
+    return true;
 }
 
 // VFS-backed IDiscFileSystem enabling HTTP --disc-url range streaming and local extracted trees.
@@ -331,28 +341,46 @@ public:
     VfsDiscFileSystem(const sdk::HostServiceTable* services, Str prefix) noexcept
         : m_services(services), m_prefix(std::move(prefix)) {}
 
+    [[nodiscard]] bool CheckBootFiles() {
+        return CheckHeader(kBootExe, 0u, "PS-X EXE", m_exe_bytes) &&
+               CheckHeader(kGameArchive, kEmiTagOffset, kEmiTag, m_game_bytes);
+    }
+
     [[nodiscard]] std::vector<psx::DiscFileEntry> Files() const override {
+        // The catalog supplies sector timing. Stat on every ISO entry would fetch
+        // sector subheaders across the whole image before the first frame.
         std::vector<psx::DiscFileEntry> out;
         out.reserve(kDiscCatalog.size());
         for (const auto& entry : kDiscCatalog) {
-            out.push_back(psx::DiscFileEntry{.path = Str{entry.path}, .size = entry.size});
+            u32 size = entry.size;
+            if (entry.path == kBootExe) size = m_exe_bytes;
+            if (entry.path == kGameArchive) size = m_game_bytes;
+            out.push_back(psx::DiscFileEntry{.path = Str{entry.path}, .size = size});
         }
         return out;
     }
 
+    [[nodiscard]] bool SupportsRange(StrView path, u64 size) const override {
+        if (!sdk::SupportsVfsReadRange(m_services)) return false;
+        // Files() uses synthetic catalog lengths. A short overlay must fail as it does on a full read.
+        sdk::FileStat info{};
+        const auto full = MakePath(path);
+        return sdk::HostServices{m_services}.VFS().StatFile(full.data(), &info) && info.exists && !info.is_directory &&
+               info.size >= size;
+    }
+
     usize ReadAt(StrView path, u64 offset, std::span<u8> out) override {
         if (!sdk::SupportsVFS(m_services) || out.empty()) return 0u;
-        const Str vfs_path = MakePath(path);
+        const auto full = MakePath(path);
         if (sdk::SupportsVfsReadRange(m_services)) {
             usize got = 0u;
-            if (!m_services->vfs->read_range(m_services->host, vfs_path.c_str(), offset, out.data(), out.size(),
-                                             &got)) {
+            if (!m_services->vfs->read_range(m_services->host, full.data(), offset, out.data(), out.size(), &got)) {
                 return 0u;
             }
             return got;
         }
         std::vector<u8> file_bytes;
-        if (!ReadVfsFile(m_services, vfs_path, file_bytes)) return 0u;
+        if (!ReadVfsFile(m_services, StrView{full.data(), full.size() - 1u}, file_bytes)) return 0u;
         if (offset >= file_bytes.size()) return 0u;
         const usize avail = file_bytes.size() - static_cast<usize>(offset);
         const usize count = std::min(avail, out.size());
@@ -363,16 +391,37 @@ public:
     [[nodiscard]] Str Describe() const override { return "vfs:" + m_prefix; }
 
 private:
-    [[nodiscard]] Str MakePath(StrView rel) const {
-        if (m_prefix.empty()) return Str{rel};
-        Str full = m_prefix;
-        if (!full.ends_with('/')) full.push_back('/');
+    [[nodiscard]] bool CheckHeader(StrView path, u64 offset, StrView signature, u32& size) {
+        const auto full = MakePath(path);
+        sdk::FileStat info{};
+        std::vector<u8> bytes(signature.size());
+        if (!sdk::HostServices{m_services}.VFS().StatFile(full.data(), &info) || !info.exists || info.is_directory ||
+            info.size <= psx::kSectorSize || !std::in_range<u32>(info.size) ||
+            ReadAt(path, offset, bytes) != signature.size() || !std::ranges::equal(bytes, signature)) {
+            ENGINE_LOG_CH_ERROR(::core::LogChannel::Game,
+                                Str{"Missing or invalid disc boot file: "} + full.data() + ". Check --disc PATH.");
+            return false;
+        }
+        size = static_cast<u32>(info.size);
+        return true;
+    }
+
+    static constexpr usize kInlinePathBytes = 64u;
+    using DiscPath = ::core::SmallVector<char, kInlinePathBytes>;
+
+    [[nodiscard]] DiscPath MakePath(StrView rel) const {
+        DiscPath full;
+        full.append(m_prefix);
+        if (!m_prefix.empty() && !m_prefix.ends_with('/')) full.push_back('/');
         full.append(rel);
+        full.push_back('\0');
         return full;
     }
 
     const sdk::HostServiceTable* m_services = nullptr;
     Str m_prefix{};
+    u32 m_exe_bytes{};
+    u32 m_game_bytes{};
 };
 
 void RegisterBootCallbacks() {
@@ -393,6 +442,18 @@ void OnDecompSetResumeSite(u8 site) {
 }
 
 } // namespace
+
+u32 PadPressLatch::Sample(u32 held, u32 pressed, i32 pending_vblanks) noexcept {
+    // Only bridge the last skipped poll. A long wait or a release after an
+    // observed press must not leave the button down for another game frame.
+    u32 taps = pending_vblanks == 0 ? m_pending | pressed : 0u;
+    m_pending = pending_vblanks == 1 ? pressed : 0u;
+    constexpr u32 kHorizontal = sdk::kInputLeft | sdk::kInputRight;
+    constexpr u32 kVertical = sdk::kInputUp | sdk::kInputDown;
+    if ((held & kHorizontal) != 0u) taps &= ~kHorizontal;
+    if ((held & kVertical) != 0u) taps &= ~kVertical;
+    return held | taps;
+}
 
 u16 MapInputMaskToPsxWireMask(u32 held_mask, ::core::f32 look_x, ::core::f32 look_y) noexcept {
     constexpr ::core::f32 kRightStickRotateThreshold = 0.35f;
@@ -474,14 +535,16 @@ void DevSetVisualDiagThunk(void* user_data, const VisualDiagnosticsConfig& cfg) 
 }
 
 [[nodiscard]] bool ReadVfsTextFromServices(const sdk::HostServiceTable* services, StrView path, Str& out_text) {
+    constexpr usize kMaxManifestBytes = 4u * ::core::kBytesPerMiB;
+    constexpr usize kUnstatedManifestBytes = 64u * ::core::kBytesPerKiB;
     if (!sdk::SupportsVFS(services) || services->vfs->read_file == nullptr) return false;
     const Str path_str{path};
     sdk::FileStat st{};
     if (services->vfs->stat_file != nullptr && (!services->vfs->stat_file(services->host, path_str.c_str(), &st) ||
-                                                !st.exists || st.size == 0u || st.size > 4u * 1024u * 1024u)) {
+                                                !st.exists || st.size == 0u || st.size > kMaxManifestBytes)) {
         return false;
     }
-    out_text.resize(st.size > 0u ? static_cast<usize>(st.size) : 65536u);
+    out_text.resize(st.size > 0u ? static_cast<usize>(st.size) : kUnstatedManifestBytes);
     usize bytes_read = 0u;
     if (!services->vfs->read_file(services->host, path_str.c_str(), reinterpret_cast<u8*>(out_text.data()),
                                   out_text.size(), &bytes_read)) {
@@ -490,6 +553,16 @@ void DevSetVisualDiagThunk(void* user_data, const VisualDiagnosticsConfig& cfg) 
     }
     out_text.resize(bytes_read);
     return true;
+}
+
+[[nodiscard]] bool HasCookedPack(const sdk::HostServiceTable* services) {
+    if (HasVfsFile(services, kCookedHeaderPath) || HasVfsFile(services, kCookedCatalogPath)) return true;
+    Str text;
+    if (!ReadVfsTextFromServices(services, "pack.toml", text)) return false;
+    const auto manifest = ::core::toml::ParseText(text);
+    if (!manifest) return false;
+    const auto* pack = manifest->GetTable("pack");
+    return (pack ? *pack : *manifest).GetString("id") == kCookedPackId;
 }
 
 void FillCameraFromVideo(const VideoBridge* video, DevCameraSnapshot& out) noexcept {
@@ -526,8 +599,8 @@ void FillMetricsFromVideo(const VideoBridge* video, DevMetricsSnapshot& out) noe
             [](void* ud, std::span<const u8> vram, std::span<const u8> gpu) {
                 return static_cast<VideoBridge*>(ud)->RestoreSnapshot(vram, gpu);
             },
-        .restore_scene = [](void* ud,
-                            std::span<const u8> scene) { static_cast<VideoBridge*>(ud)->RestoreScene(scene); },
+        .stage_scene = [](void* ud,
+                          std::span<const u8> scene) { return static_cast<VideoBridge*>(ud)->StageScene(scene); },
     };
 }
 
@@ -545,12 +618,14 @@ bool ModuleLoad(const sdk::HostServiceTable* services, bool is_reload) {
     InstanceSlot* slot = Slot(services);
     if (slot == nullptr) return false;
     if (!slot->host.has_value()) slot->host.emplace();
-    return slot->host->Load(services, is_reload);
+    if (slot->host->Load(services, is_reload)) return true;
+    slot->host.reset();
+    return false;
 }
 
 void ModuleQuiesce(const sdk::HostServiceTable* services, bool is_reload) {
     if (InstanceSlot* slot = Slot(services); slot != nullptr && slot->host.has_value()) {
-        slot->host->Quiesce(services, is_reload);
+        DecompGameHost::Quiesce(services, is_reload);
     }
 }
 
@@ -601,6 +676,11 @@ bool ModuleQueryDomainJson(const sdk::HostServiceTable* services, sdk::StrView d
     InstanceSlot* slot = Slot(services);
     if (slot == nullptr || !slot->host.has_value()) return false;
     const StrView domain = domain_name.utf8 != nullptr ? StrView{domain_name.utf8, domain_name.size} : StrView{};
+    constexpr StrView kImagePrefix = "image:";
+    if (domain.starts_with(kImagePrefix)) {
+        const bool loaded = slot->host->WasImageActivated(domain.substr(kImagePrefix.size()));
+        return DevReplySink{out_json, capacity, out_size}.Write(loaded ? R"({"loaded":true})" : R"({"loaded":false})");
+    }
     return slot->host->QueryDomainJson(domain, out_json, capacity, out_size);
 }
 
@@ -623,7 +703,8 @@ const sdk::GameModuleContract kDecompModuleApi{
     sdk::kContractABIVersion,
     static_cast<u32>(sizeof(sdk::GameModuleContract)),
     kDecompStateSchemaVersion,
-    sdk::kModuleFlagHotReloadable | sdk::kModuleFlagStateHandover | sdk::kModuleFlagRenderExtract,
+    sdk::kModuleFlagHotReloadable | sdk::kModuleFlagStateHandover | sdk::kModuleFlagRenderExtract |
+        sdk::kModuleFlagDocumentUi,
     "bof3",
     "1.4.0",
     &ModuleLoad,
@@ -647,10 +728,34 @@ struct DecompGameHost::ArenaBacking {
     alignas(psx::kArenaAlign) std::array<u8, psx::kArenaScratchpadBytes + kScratchpadSlack> scratchpad;
 };
 
+struct DecompGameHost::ProfileCardStore final : psx::ICardStore {
+    explicit ProfileCardStore(const sdk::HostServiceTable& table) : services(table) {}
+
+    psx::CardReadStatus Read(int port, std::vector<u8>& out) override {
+        out.resize(psx::kMemCardSize);
+        bool present = false;
+        if (!services.vfs->read_save(services.host, static_cast<u32>(port), out.data(), out.size(), &present) ||
+            (present && !psx::ValidateMemCardImage(out))) {
+            valid = false;
+            ENGINE_LOG_CH_ERROR(::core::LogChannel::Game,
+                                std::format("Cannot read a valid memory card in slot {}.", port + 1));
+            return psx::CardReadStatus::Error;
+        }
+        return present ? psx::CardReadStatus::Ok : psx::CardReadStatus::Missing;
+    }
+
+    bool Write(int port, std::span<const u8> data) override {
+        return valid && services.vfs->write_save(services.host, static_cast<u32>(port), data.data(), data.size());
+    }
+
+    const sdk::HostServiceTable& services;
+    bool valid = true;
+};
+
 DecompGameHost::DecompGameHost() : m_backing(std::make_unique<ArenaBacking>()) {
-    m_pad_buf.fill(static_cast<char>(0xFFu));
+    m_pad_buf.fill(kPadIdle);
     m_pad_buf[0] = 0x00;
-    m_pad_buf[1] = 0x41;
+    m_pad_buf[1] = kDigitalPadId;
 }
 
 DecompGameHost::~DecompGameHost() {
@@ -716,21 +821,42 @@ bool DecompGameHost::Init(const sdk::HostServiceTable* services) {
     return true;
 }
 
-bool DecompGameHost::MountDiscFromVfs(const sdk::HostServiceTable* services) {
-    if (!sdk::SupportsVFS(services) || services->vfs->stat_file == nullptr) return false;
-
-    sdk::FileStat exe_stat{};
-    if (services->vfs->stat_file(services->host, "disc/SLUS_004.22", &exe_stat) && exe_stat.exists) {
-        m_disc = psx::OpenFileDisc(std::make_unique<VfsDiscFileSystem>(services, "disc"), "SLUS_004.22",
-                                   psx::DiscCatalog{"SLUS-00422", kDiscCatalog});
-        return m_disc != nullptr;
+bool DecompGameHost::StartCampaignFromVfs(const sdk::HostServiceTable* services) {
+    if (services == nullptr || !sdk::SupportsVFS(services)) return true;
+    sdk::FileStat root{};
+    const bool prefixed =
+        (sdk::HostServices{services}.VFS().StatFile("disc", &root) && root.exists && root.is_directory) ||
+        HasVfsFile(services, "disc/SLUS_004.22");
+    if (!prefixed && !HasVfsFile(services, kBootExe)) {
+        if (!HasCookedPack(services)) return true;
+        ENGINE_LOG_CH_ERROR(::core::LogChannel::Game,
+                            "Cooked assets cannot boot the campaign alone. Mount the game disc with --disc PATH.");
+        return false;
     }
-    if (services->vfs->stat_file(services->host, "SLUS_004.22", &exe_stat) && exe_stat.exists) {
-        m_disc = psx::OpenFileDisc(std::make_unique<VfsDiscFileSystem>(services, ""), "SLUS_004.22",
-                                   psx::DiscCatalog{"SLUS-00422", kDiscCatalog});
-        return m_disc != nullptr;
+    auto files = std::make_unique<VfsDiscFileSystem>(services, prefixed ? "disc" : "");
+    if (!files->CheckBootFiles()) return false;
+    m_disc = psx::OpenFileDisc(std::move(files), kBootExe, psx::DiscCatalog{"SLUS-00422", kDiscCatalog});
+    if (!m_disc) {
+        ENGINE_LOG_CH_ERROR(::core::LogChannel::Game, "Cannot mount the campaign disc.");
+        return false;
     }
+    // The catalog reads every area archive. Unmodded sessions only need the live disc.
+    m_disc_catalog_pending = m_policy.mod_hooks;
+    if (BootDecompRuntime()) return true;
+    ENGINE_LOG_CH_ERROR(::core::LogChannel::Game, "Cannot start the campaign from the mounted disc.");
     return false;
+}
+
+bool DecompGameHost::ResetCampaignDevices() {
+    m_pad_presses = {};
+    auto& console = *psx::ActiveConsole();
+    console.events.Reset();
+    console.xa.Reset();
+    if (m_video) m_video->HardReset();
+    auto store = sdk::SupportsProfileSaves(m_services) ? std::make_unique<ProfileCardStore>(*m_services) : nullptr;
+    console.memcards.SetStore(store.get());
+    m_card_store = std::move(store);
+    return !m_card_store || m_card_store->valid;
 }
 
 bool DecompGameHost::BootDecompRuntime() {
@@ -747,11 +873,7 @@ bool DecompGameHost::BootDecompRuntime() {
     psx::SetWorldMapDepthCulling(!m_policy.IsVanilla());
     ApplyModToggles();
 
-    if (psx::Console* console = psx::ActiveConsole()) {
-        console->events.Reset();
-        console->xa.Reset();
-    }
-    if (m_video) m_video->HardReset();
+    if (!ResetCampaignDevices()) return false;
     psx::ResetGPUGlobals();
     psx::ClearGPUTagHostFallback();
     psx::ResetStubs();
@@ -776,7 +898,7 @@ bool DecompGameHost::BootDecompRuntime() {
     m_overlays.Init(NativeProgramImages(), NativeSlotHooks());
     InstallFieldSceneHooks();
     const EmiLoaderBindings bindings{
-        .exe_image_name = kExeImageName.data(),
+        .exe_image_name = kExeImageName,
         .slot_lbas = g_EmiSlotLbas,
         .slot_count = kDiscCatalog.size(),
         .step = NativeEmiStepPtr(),
@@ -785,7 +907,7 @@ bool DecompGameHost::BootDecompRuntime() {
     if (!InstallEmiLoader(m_overlays, *m_disc, bindings)) return false;
 
     psx::AttachDisc(*m_disc);
-    if (const auto exe = m_disc->TimingExtent("SLUS_004.22")) {
+    if (const auto exe = m_disc->TimingExtent(kBootExe)) {
         const u32 secs = (exe->size + psx::kSectorSize - 1u) / psx::kSectorSize;
         if (psx::Console* console = psx::ActiveConsole()) console->cd.SetHeadLba(exe->lba + secs);
     }
@@ -795,9 +917,9 @@ bool DecompGameHost::BootDecompRuntime() {
     return m_booted;
 }
 
-void DecompGameHost::LoadLocaleTomlsFromVfs(const sdk::HostServiceTable* services) {
-    if (!m_policy.i18n || !sdk::SupportsVFS(services)) return;
-    std::vector<u8> buf;
+namespace {
+void RegisterBaseLocales(const sdk::HostServiceTable* services, ::core::i18n::LocalizationCatalog& catalog,
+                         std::vector<u8>& buf) {
     // Register canonical base pack locale tables into the language chain first so partial mod
     // i18n/<locale>.toml overrides (applied as local strings below) never shadow base UI labels.
     constexpr std::array<StrView, 2> kBaseLocales{{"en", "ja"}};
@@ -808,18 +930,62 @@ void DecompGameHost::LoadLocaleTomlsFromVfs(const sdk::HostServiceTable* service
         const Str base_root = std::format("i18n/{}.toml", tag);
         if (ReadVfsFile(services, base_prefixed, buf) || ReadVfsFile(services, base_root, buf)) {
             const StrView text{reinterpret_cast<const char*>(buf.data()), buf.size()};
-            (void)m_i18n.RegisterLocaleToml(*parsed, text);
+            if (const auto result = catalog.RegisterLocaleToml(*parsed, text); !result) {
+                ENGINE_LOG_CH_WARN(::core::LogChannel::Mods, result.error());
+            }
         }
-    }
-    const Str locale_path = std::format("i18n/{}.toml", m_active_locale);
-    if (ReadVfsFile(services, locale_path, buf)) {
-        const StrView text{reinterpret_cast<const char*>(buf.data()), buf.size()};
-        (void)m_i18n.ApplyLocalToml(text);
     }
 }
 
-void DecompGameHost::CompileDiscCatalogIntoLuau() {
-    if (m_policy.IsVanilla() || !m_policy.mod_hooks || !m_disc || !m_luau) return;
+void LoadPackTranslations(const sdk::HostServiceTable* services, ::core::i18n::LocalizationCatalog& catalog,
+                          StrView locale) {
+    if ((services->capability_flags & sdk::kServiceCapPackVFS) == 0u) return;
+    const auto entries = sim::ReadScriptPackOrder(services, {});
+    if (!entries) return;
+    auto strings = sim::ReadPackTranslations(services, *entries, locale);
+    if (strings)
+        catalog.SetModStrings(std::move(*strings));
+    else
+        ENGINE_LOG_CH_WARN(::core::LogChannel::Mods, strings.error());
+}
+} // namespace
+
+void DecompGameHost::LoadLocaleTomlsFromVfs(const sdk::HostServiceTable* services) {
+    if (!m_policy.i18n || !sdk::SupportsVFS(services)) return;
+    std::vector<u8> buf;
+    RegisterBaseLocales(services, m_i18n, buf);
+    LoadPackTranslations(services, m_i18n, m_active_locale);
+    const Str locale_path = std::format("i18n/{}.toml", m_active_locale);
+    StrView local;
+    if (ReadVfsFile(services, locale_path, buf)) local = StrView{reinterpret_cast<const char*>(buf.data()), buf.size()};
+    if (const auto result = m_i18n.ApplyLocalToml(local); !result) {
+        ENGINE_LOG_CH_WARN(::core::LogChannel::Mods, result.error());
+    }
+}
+
+const data::PrototypeCatalog& DecompGameHost::Catalog() const noexcept {
+    if (m_disc_catalog_pending) {
+        try {
+            CompileDiscCatalogIntoLuau();
+            SyncDiscCatalog();
+        } catch (const std::exception& error) {
+            ENGINE_LOG_CH_WARN(::core::LogChannel::Mods, error.what());
+        }
+    }
+    return m_catalog;
+}
+
+sim::LuauHost* DecompGameHost::Luau() noexcept {
+    (void)Catalog();
+    return m_luau.get();
+}
+
+void DecompGameHost::SyncDiscCatalog() const {
+    if (!m_catalog.Empty()) m_catalog.SyncFromPrototypeDb(m_luau->Prototypes());
+}
+
+void DecompGameHost::CompileDiscCatalogIntoLuau() const {
+    if (!std::exchange(m_disc_catalog_pending, false)) return;
     auto compiled = data::DiscContentCompiler::CompileFromDisc(*m_disc, data::CompileOptions{.freeze = false});
     if (!compiled) {
         ENGINE_LOG_CH_WARN(::core::LogChannel::Mods,
@@ -838,38 +1004,39 @@ void DecompGameHost::CompileDiscCatalogIntoLuau() {
                     m_catalog.DigestHex()));
 }
 
-void DecompGameHost::BootstrapModsFromVfs(const sdk::HostServiceTable* services, const sdk::StrView* mod_paths,
-                                          usize mod_count) {
-    if (!m_policy.mod_hooks || services == nullptr || !sdk::SupportsVFS(services) || !m_luau) return;
+namespace {
 
+[[nodiscard]] std::vector<Str> LegacyModOrder(const sdk::HostServiceTable* services,
+                                              std::span<const sdk::StrView> requested) {
     std::vector<Str> entries;
-    if (mod_paths != nullptr && mod_count > 0u) {
-        entries.reserve(mod_count);
-        for (usize i = 0u; i < mod_count; ++i) {
-            if (mod_paths[i].utf8 == nullptr || mod_paths[i].size == 0u) continue;
-            StrView view{mod_paths[i].utf8, mod_paths[i].size};
-            TrimLine(view);
-            if (!view.empty()) entries.emplace_back(view);
+    const auto append = [&](StrView path) {
+        constexpr StrView kWhitespace = " \t\r\n";
+        const auto first = path.find_first_not_of(kWhitespace);
+        if (first == StrView::npos) return;
+        path = path.substr(first, path.find_last_not_of(kWhitespace) - first + 1u);
+        while (path.ends_with('/')) path.remove_suffix(1u);
+        if (!path.empty()) entries.emplace_back(path);
+    };
+    if (!requested.empty()) {
+        for (const auto& path : requested) {
+            if (path.utf8) append({path.utf8, path.size});
         }
     } else {
-        std::vector<u8> order_buf;
-        if (ReadVfsFile(services, "mods/.pack_order", order_buf)) {
-            StrView text{reinterpret_cast<const char*>(order_buf.data()), order_buf.size()};
-            while (!text.empty()) {
-                const usize nl = text.find('\n');
-                StrView line = nl == StrView::npos ? text : text.substr(0u, nl);
-                text = nl == StrView::npos ? StrView{} : text.substr(nl + 1u);
-                TrimLine(line);
-                if (!line.empty()) entries.emplace_back(line);
-            }
+        std::vector<u8> bytes;
+        if (ReadVfsFile(services, "mods/.pack_order", bytes)) {
+            const StrView order{reinterpret_cast<const char*>(bytes.data()), bytes.size()};
+            for (const auto line : order | std::views::split('\n')) append(StrView{line});
         }
     }
+    return entries;
+}
 
-    auto eval_script = [&](StrView chunk_id, StrView script_path) {
+void LoadLegacyScripts(const sdk::HostServiceTable* services, sim::LuauHost& luau, const std::vector<Str>& entries) {
+    auto eval_script = [&](StrView mod_id, StrView script_path) {
         std::vector<u8> buf;
         if (!ReadVfsFile(services, script_path, buf)) return;
         const StrView source{reinterpret_cast<const char*>(buf.data()), buf.size()};
-        const auto res = m_luau->EvalModChunk(chunk_id, script_path, source);
+        const auto res = luau.EvalModChunk(mod_id, script_path, source);
         if (!res) {
             ENGINE_LOG_CH_WARN(::core::LogChannel::Mods,
                                std::format("mod '{}' failed: {}", script_path, res.error().message));
@@ -886,10 +1053,36 @@ void DecompGameHost::BootstrapModsFromVfs(const sdk::HostServiceTable* services,
             eval_script(entry + ":control", entry + "/scripts/control.luau");
         }
     }
-    if (!m_catalog.Empty()) {
-        m_catalog.SyncFromPrototypeDb(m_luau->Prototypes());
+}
+
+} // namespace
+
+bool DecompGameHost::BootstrapModsFromVfs(const sdk::HostServiceTable* services, const sdk::StrView* mod_paths,
+                                          usize mod_count) {
+    if (!m_policy.mod_hooks || !sdk::SupportsVFS(services) || !m_luau) return true;
+    const bool pinned = (services->capability_flags & sdk::kServiceCapPackVFS) != 0u;
+    if (!pinned && m_pack_base) return false;
+    if (!mod_paths && mod_count) return false;
+    const std::span<const sdk::StrView> requested{mod_paths, mod_count};
+    if (pinned) {
+        const auto entries = sim::ReadScriptPackOrder(services, requested);
+        if (!entries) {
+            ENGINE_LOG_CH_ERROR(::core::LogChannel::Mods, entries.error());
+            return false;
+        }
+        if (!entries->empty()) CompileDiscCatalogIntoLuau();
+        if (auto result = sim::ActivateScriptPacks(services, *entries, *m_luau, m_pack_base); !result) {
+            ENGINE_LOG_CH_ERROR(::core::LogChannel::Mods, result.error());
+            return false;
+        }
+    } else {
+        const auto entries = LegacyModOrder(services, requested);
+        if (!entries.empty()) CompileDiscCatalogIntoLuau();
+        LoadLegacyScripts(services, *m_luau, entries);
     }
+    SyncDiscCatalog();
     ApplyModToggles();
+    return true;
 }
 
 bool DecompGameHost::Load(const sdk::HostServiceTable* services, bool is_reload) {
@@ -901,13 +1094,9 @@ bool DecompGameHost::Load(const sdk::HostServiceTable* services, bool is_reload)
         }
     }
     LoadLocaleTomlsFromVfs(services);
-    if (!is_reload && MountDiscFromVfs(services)) {
-        if (!m_policy.IsVanilla()) CompileDiscCatalogIntoLuau();
-        if (!BootDecompRuntime()) {
-            ENGINE_LOG_CH_WARN(::core::LogChannel::Game, "bof3-decomp boot returned false; running idle");
-        }
-    }
-    if (m_policy.mod_hooks) BootstrapModsFromVfs(services, nullptr, 0u);
+    // A replacement module has fresh arenas and workers, even on a rollback.
+    if (!StartCampaignFromVfs(services)) return false;
+    if (!BootstrapModsFromVfs(services, nullptr, 0u)) return false;
     if (sdk::SupportsUI(services)) {
         const WorldState world = m_booted ? ReadWorldState() : WorldState{};
         m_ui_bridge.PushFrameBindings(services, world, m_play_seconds, m_status_banner);
@@ -921,17 +1110,18 @@ void DecompGameHost::Quiesce(const sdk::HostServiceTable* /*services*/, bool /*i
 }
 
 void DecompGameHost::ApplyPadInput(const sdk::GameInput& input) {
-    static constexpr std::array<char, 34u> kDisconnectedPad = [] {
-        std::array<char, 34u> buf{};
-        buf.fill(static_cast<char>(0xFFu));
+    static constexpr std::array<char, psx::kPadBufferSize> kDisconnectedPad = [] {
+        std::array<char, psx::kPadBufferSize> buf{};
+        buf.fill(kPadIdle);
         return buf;
     }();
-    const u16 wire = MapInputMaskToPsxWireMask(input.held_mask, input.look_x, input.look_y);
+    const u32 held = m_pad_presses.Sample(input.held_mask, m_policy.IsVanilla() ? 0u : input.pressed_mask,
+                                          m_booted ? psx::PendingVBlanks() : 0);
+    const u16 wire = MapInputMaskToPsxWireMask(held, input.look_x, input.look_y);
     const u16 active_low = static_cast<u16>(~wire);
     m_pad_buf[0] = 0x00;
-    m_pad_buf[1] = 0x41;
-    m_pad_buf[2] = static_cast<char>(active_low & 0xFFu);
-    m_pad_buf[3] = static_cast<char>((active_low >> 8u) & 0xFFu);
+    m_pad_buf[1] = kDigitalPadId;
+    ::core::StoreLe<u16>(m_pad_buf.data() + 2u, active_low);
     psx::SetPadBuffer(0, m_pad_buf);
     psx::SetPadBuffer(1, kDisconnectedPad);
     psx::RefreshPadBuffers();
@@ -959,12 +1149,9 @@ void DecompGameHost::Tick(const sdk::HostServiceTable* services, f64 dt) {
             m_viewport_h = input.height;
             m_ui_bridge.SetViewportSize(m_viewport_w, m_viewport_h);
         }
-        input.held_mask |= synthetic_mask;
-        ApplyPadInput(input);
-    } else if (synthetic_mask != 0u) {
-        input.held_mask = synthetic_mask;
-        ApplyPadInput(input);
     }
+    input.held_mask |= synthetic_mask;
+    ApplyPadInput(input);
 
     (void)m_ui_bridge.SyncReplacedScreensMask(services);
     m_dev_bridge.TickPending();
@@ -972,6 +1159,7 @@ void DecompGameHost::Tick(const sdk::HostServiceTable* services, f64 dt) {
     if (m_booted && m_video) {
         m_video->ConfigureWidescreen(m_viewport_w, m_viewport_h, !m_policy.widescreen);
         if (psx::PendingVBlanks() == 0) {
+            psx::InvalidateTransientProjections();
             m_video->BeginFrame();
             m_booted = psx::ResumeGame();
             const auto movie = psx::LatestMovieFrame();
@@ -985,17 +1173,20 @@ void DecompGameHost::Tick(const sdk::HostServiceTable* services, f64 dt) {
     }
 
     ++m_tick_count;
-    m_play_seconds += std::clamp(dt, 0.0, 0.1);
+    constexpr f64 kMaxPlayTimeStep = 0.1;
+    m_play_seconds += std::clamp(dt, 0.0, kMaxPlayTimeStep);
     if (m_luau) m_luau->SetCurrentTick(m_tick_count);
 
     const WorldState world = m_booted ? ReadWorldState() : WorldState{};
-    m_ui_bridge.PushFrameBindings(services, world, m_play_seconds, m_status_banner, &m_ui_actions.State());
+    m_ui_bridge.PushFrameBindings(services, world, m_play_seconds, m_status_banner, &m_ui_actions.State(),
+                                  m_video ? &m_video->PresentPage() : nullptr);
     if (m_luau) m_ui_bridge.PushModWidgets(services, m_luau->GuiTree());
 }
 
-void DecompGameHost::RenderExtract(const sdk::HostServiceTable* services, f64 /*alpha*/) const {
+void DecompGameHost::RenderExtract(const sdk::HostServiceTable* services, f64 alpha) const {
     if (!m_video || services == nullptr) return;
-    m_video->FlushToEngine(*services, m_viewport_w, m_viewport_h, m_policy);
+    const bool smooth = !m_policy.IsVanilla() && !m_video->VisualDiagnostics().vanilla && alpha >= 0.0 && alpha < 1.0;
+    m_video->FlushToEngine(*services, m_viewport_w, m_viewport_h, m_policy, {m_tick_count, smooth ? alpha : 1.0});
     if (!sdk::SupportsFrameHUD(services)) return;
 
     const WorldState world = m_booted ? ReadWorldState() : WorldState{};
@@ -1025,6 +1216,8 @@ void DecompGameHost::RenderExtract(const sdk::HostServiceTable* services, f64 /*
 }
 
 bool DecompGameHost::ExecuteCommand(StrView command_line, char* out_reply, usize capacity, usize* out_size) {
+    m_dev_bridge.SetPreviewReframing(m_services && !m_policy.IsVanilla() &&
+                                     (m_services->capability_flags & sdk::kServiceCapPreviewReframing) != 0u);
     return m_dev_bridge.Execute(command_line, out_reply, capacity, out_size);
 }
 
@@ -1047,50 +1240,54 @@ Str DecompGameHost::ActiveModeName(const WorldState& world) const {
 }
 
 u64 DecompGameHost::ComputeStateCrc() const {
-    const auto ram = psx::LowGuestRam();
-    return ::core::Fnv1a64(std::as_bytes(ram));
+    return ComputeOracleCrc(m_booted ? ReadWorldState() : WorldState{}, m_booted);
 }
 
 bool DecompGameHost::QueryDomainJson(StrView domain_name, char* out_json, usize capacity, usize* out_size) const {
     const WorldState world = m_booted ? ReadWorldState() : WorldState{};
     const Str mode = ActiveModeName(world);
-    const Str location = m_ui_bridge.ResolveAreaDisplayName(world.area_id);
     const f64 pos_x = static_cast<f64>(world.pos_x) / 65536.0;
     const f64 pos_y = static_cast<f64>(world.pos_y) / 65536.0;
     const f64 pos_z = static_cast<f64>(world.pos_z) / 65536.0;
 
-    Str json;
+    const DevReplySink reply{out_json, capacity, out_size};
     if (domain_name == "world" || domain_name == "stats") {
-        json = std::format(
+        const auto location = m_ui_bridge.LookupAreaName(world.area_id);
+        return reply.Format(
             R"({{"active_mode":"{}","mode":"{}","area":{},"location":"{}","pos_x":{:.4f},"pos_y":{:.4f},"pos_z":{:.4f},"rng":{},"ticks":{},"reloads":{},"zenny":{},"vanilla":{}}})",
-            mode, mode, world.area_id, location, pos_x, pos_y, pos_z, world.rng_state, m_tick_count, m_reload_count,
-            world.zenny, m_policy.IsVanilla() ? "true" : "false");
-    } else if (domain_name == "field") {
-        json = std::format(
+            mode, mode, world.area_id, location.text, pos_x, pos_y, pos_z, world.rng_state, m_tick_count,
+            m_reload_count, world.zenny, m_policy.IsVanilla() ? "true" : "false");
+    }
+    if (domain_name == "field") {
+        const auto location = m_ui_bridge.LookupAreaName(world.area_id);
+        return reply.Format(
             R"({{"active":{},"area_id":{},"area":"area{:03d}","location":"{}","x":{:.4f},"y":{:.4f},"z":{:.4f},"ticks":{}}})",
-            world.has_position ? "true" : "false", world.area_id, world.area_id, location, pos_x, pos_y, pos_z,
+            world.has_position ? "true" : "false", world.area_id, world.area_id, location.text, pos_x, pos_y, pos_z,
             m_tick_count);
-    } else if (domain_name == "battle") {
-        json = std::format(R"({{"active":{},"encounter_id":{},"enemies":{},"round":{}}})",
-                           world.has_battle ? "true" : "false", world.encounter, world.enemy_count, world.round);
-    } else if (domain_name == "party") {
-        json = std::format(R"({{"active_count":{},"zenny":{}}})", world.party_count, world.zenny);
-    } else if (domain_name == "oracle") {
-        json = std::format(
+    }
+    if (domain_name == "battle") {
+        return reply.Format(R"({{"active":{},"encounter_id":{},"enemies":{},"round":{}}})",
+                            world.has_battle ? "true" : "false", world.encounter, world.enemy_count, world.round);
+    }
+    if (domain_name == "party") {
+        return reply.Format(R"({{"active_count":{},"zenny":{}}})", world.party_count, world.zenny);
+    }
+    if (domain_name == "oracle") {
+        return reply.Format(
             R"({{"active_mode":"{}","area":"area{:03d}","scene":{},"step":{},"x":{:.4f},"y":{:.4f},"z":{:.4f},"rng":{},"game_tick":{},"state_crc":{},"zenny":{}}})",
             mode, world.area_id, world.scenario_id, world.scenario_step, pos_x, pos_y, pos_z, world.rng_state,
-            m_tick_count, ComputeStateCrc(), world.zenny);
-    } else if (domain_name == "catalog") {
-        const auto c = m_catalog.Counts();
-        json = std::format(
+            m_tick_count, ComputeOracleCrc(world, m_booted), world.zenny);
+    }
+    if (domain_name == "catalog") {
+        const auto& catalog = Catalog();
+        const auto c = catalog.Counts();
+        return reply.Format(
             R"({{"total":{},"items":{},"weapons":{},"armors":{},"accessories":{},"abilities":{},"enemies":{},"formations":{},"bosses":{},"shops":{},"masters":{},"dragon_genes":{},"dragon_splices":{},"characters":{},"areas":{},"dialogues":{},"sprite_compositions":{},"sha256":"{}"}})",
             c.Total(), c.items, c.weapons, c.armors, c.accessories, c.abilities, c.enemies, c.formations, c.bosses,
             c.shops, c.masters, c.dragon_genes, c.dragon_splices, c.characters, c.areas, c.dialogues,
-            c.sprite_compositions, m_catalog.DigestHex());
-    } else {
-        return false;
+            c.sprite_compositions, catalog.DigestHex());
     }
-    return WriteJsonReply(json, out_json, capacity, out_size);
+    return false;
 }
 
 void DecompGameHost::SetPodSnapshotFallback(bool enabled, bool prefer_pod_on_save) noexcept {
@@ -1100,7 +1297,8 @@ void DecompGameHost::SetPodSnapshotFallback(bool enabled, bool prefer_pod_on_sav
 
 bool DecompGameHost::SavePodFallbackSnapshot(std::vector<byte>& out_bytes) const {
     std::vector<byte> payload;
-    payload.reserve(512u + m_modern_pod_blob.size());
+    constexpr usize kHostStateReserve = 512u;
+    payload.reserve(kHostStateReserve + m_modern_pod_blob.size());
 
     ::core::AppendLe<u64>(payload, m_tick_count);
     ::core::AppendLe<u64>(payload, m_reload_count);
@@ -1203,6 +1401,7 @@ bool DecompGameHost::SaveModuleState(std::vector<byte>& out_bytes) const {
                 .scratchpad = m_backing->scratchpad,
                 .overlays = &m_overlays,
                 .video = MakeVideoCaptureHooks(m_video.get()),
+                .external_cards = m_card_store != nullptr,
             },
             out_bytes)) {
         return true;
@@ -1227,8 +1426,10 @@ bool DecompGameHost::LoadModuleState(ByteSpan bytes) {
                                                   .video = MakeVideoCaptureHooks(m_video.get()),
                                                   .out_tick_count = &restored_ticks,
                                                   .out_vanilla = &restored_vanilla,
+                                                  .external_cards = m_card_store != nullptr,
                                               });
     if (!ok) return false;
+    m_pad_presses = {};
     m_tick_count = restored_ticks;
     SetVanillaMode(restored_vanilla);
     return true;
@@ -1236,7 +1437,7 @@ bool DecompGameHost::LoadModuleState(ByteSpan bytes) {
 
 bool DecompGameHost::ReloadMods(const sdk::HostServiceTable* services, const sdk::StrView* mod_paths, usize mod_count) {
     const sdk::HostServiceTable* svc = services != nullptr ? services : m_services;
-    BootstrapModsFromVfs(svc, mod_paths, mod_count);
+    if (!BootstrapModsFromVfs(svc, mod_paths, mod_count)) return false;
     LoadLocaleTomlsFromVfs(svc);
     ++m_reload_count;
     m_status_banner = "Mods reloaded";
@@ -1265,6 +1466,7 @@ bool DecompGameHost::PlayLogoMovie() {
 void DecompGameHost::SetEnhancementPolicy(const EnhancementPolicy& policy) noexcept {
     m_policy = policy;
     const bool vanilla = m_policy.IsVanilla();
+    if (vanilla) m_pad_presses = {};
     m_dev_bridge.SetEnhancementPolicy(m_policy);
     if (m_video) {
         m_video->SetEnhancementPolicy(m_policy);
@@ -1276,6 +1478,8 @@ void DecompGameHost::SetEnhancementPolicy(const EnhancementPolicy& policy) noexc
     HookSystem::SetEnhancementPolicy(m_policy);
     HookSystem::SetToggle(HookToggleDomain::Fix, HookToggleLayer::User, kHookFixItemRollback, !vanilla);
     psx::SetWorldMapDepthCulling(!vanilla);
+    // Depth, subpixel geometry and motion share the same verified projections.
+    psx::SetProjectionTracking(!vanilla);
     m_ui_actions.SetVanillaMode(vanilla);
     m_ui_bridge.SetEnhancementPolicy(m_policy);
     ActiveSpriteCompositionRegistry().SetEnabled(m_policy.sprite_composition &&
@@ -1318,14 +1522,21 @@ void DecompGameHost::Shutdown(const sdk::HostServiceTable* /*services*/, bool /*
         psx::DetachDisc();
         m_booted = false;
     }
+    if (m_card_store) {
+        psx::ActiveConsole()->memcards.SetStore(nullptr);
+        m_card_store.reset();
+    }
     ResetFieldSceneCaches();
     psx::SetOrderingTableBuckets(nullptr);
     psx::SetOrderingTableWorldEnd(nullptr);
     psx::SetOrderingTableClip(nullptr);
     psx::SetPrimitiveOwner(nullptr);
+    psx::SetProjectionTracking(false);
+    psx::SetProjectionHooks({});
     ClearModHost();
     ActiveSpriteCompositionRegistry().BindLuauHost(nullptr);
     m_luau.reset();
+    m_pack_base.reset();
     ActiveTextI18nBridge().Clear();
     ActiveTextI18nBridge().BindServices(nullptr);
     ActiveTextI18nBridge().Attach(nullptr, false);
@@ -1334,6 +1545,8 @@ void DecompGameHost::Shutdown(const sdk::HostServiceTable* /*services*/, bool /*
         m_video.reset();
     }
     m_disc.reset();
+    m_disc_catalog_pending = false;
+    m_catalog.Clear();
     if (s_active_host == this) s_active_host = nullptr;
     m_initialized = false;
 }

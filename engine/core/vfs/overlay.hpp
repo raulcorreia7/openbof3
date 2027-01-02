@@ -15,8 +15,8 @@ namespace io {
 // there hides lower files and directories of that name, a directory hides lower files, and a file
 // at an ancestor hides everything below it. Two claims in one level that disagree (two files, or a
 // file and a directory, or a file below another mount's file) make the path ambiguous instead of
-// picking one by insertion order. Copying a vfs copies the table and shares the mounts, which gives
-// a snapshot.
+// picking one by insertion order. Snapshots share an immutable table until a mount is added or
+// removed. Providers may still expose mutable contents.
 class Vfs {
 public:
     using mount_id = core::u64;
@@ -40,8 +40,10 @@ public:
         std::shared_ptr<const Mount> provider;
     };
 
-    [[nodiscard]] bool empty() const noexcept { return m_slots.empty(); }
-    [[nodiscard]] core::Span<Slot> Mounts() const noexcept { return m_slots; }
+    [[nodiscard]] bool empty() const noexcept { return Mounts().empty(); }
+    [[nodiscard]] core::Span<Slot> Mounts() const noexcept {
+        return m_slots ? core::Span<Slot>{*m_slots} : core::Span<Slot>{};
+    }
 
     mount_id Add(std::shared_ptr<const Mount> provider, core::i32 priority);
     // Above every current mount, so a later mount wins. Automatic levels may rise past INT32_MAX.
@@ -73,6 +75,8 @@ public:
     // Files only; a directory is not_found. The source keeps its mount alive, so it stays valid
     // after remove() or after the vfs is destroyed.
     [[nodiscard]] core::Expected<std::unique_ptr<ByteSource>, VfsError> Open(core::StrView path) const;
+    // The visitor borrows a size-checked file only for the duration of this call.
+    [[nodiscard]] core::Expected<void, VfsError> WithFile(core::StrView path, Mount::FileVisitor visit) const;
     // Copies up to out.size() bytes from offset; short only at the end of the file.
     [[nodiscard]] core::Expected<core::usize, VfsError> ReadRange(core::StrView path, core::u64 offset,
                                                                   core::MutByteSpan out) const;
@@ -84,12 +88,17 @@ public:
 
 private:
     struct Claim;
-    core::Expected<Resolution, VfsError> ResolveCanonical(const core::Str& path) const;
+    struct FileClaim {
+        std::shared_ptr<const Mount> owner;
+        core::u64 size;
+    };
+    core::Expected<Resolution, VfsError> ResolveCanonical(core::StrView path) const;
+    core::Expected<FileClaim, VfsError> ResolveFile(core::StrView canonical) const;
 
     mount_id insert(std::shared_ptr<const Mount> provider, core::i64 priority);
-    template <class Visit> core::Expected<void, VfsError> ForEachLevel(const core::Str& path, Visit&& visit) const;
+    template <class Visit> core::Expected<void, VfsError> ForEachLevel(core::StrView path, Visit&& visit) const;
 
-    std::vector<Slot> m_slots; // highest priority first
+    std::shared_ptr<const std::vector<Slot>> m_slots; // highest priority first
     mount_id m_next_id = 1;
 };
 

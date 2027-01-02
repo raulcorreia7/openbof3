@@ -7,6 +7,12 @@
 #include <stddef.h>
 #include <stdint.h>
 
+// Native symbols can include an overlay path or a legacy C identifier. Use the platform
+// C prefix so the public declarations can retain ordinary source identifiers.
+#define PSYQ_STRINGIFY_IMPL(name) #name
+#define PSYQ_STRINGIFY(name) PSYQ_STRINGIFY_IMPL(name)
+#define PSYQ_SYMBOL(name) __asm__(PSYQ_STRINGIFY(__USER_LABEL_PREFIX__) name)
+
 typedef long psx_long_t;
 typedef unsigned long psx_ulong_t;
 typedef uintptr_t psyq_ulong_t;

@@ -22,6 +22,12 @@ TEST_CASE("platform: frame schedule, RAM query, and module path resolution") {
            frames.Advance(start + 500 * dt) == FrameSchedule::kCatchUpLimit && frames.Deadline() == start + 501 * dt &&
            frames.Advance(start + 501 * dt) == 1));
 
+    FrameSchedule present(start, std::chrono::milliseconds{4});
+    present.BeginPresentation(start);
+    CHECK(present.SleepDuration(start + std::chrono::milliseconds{6}).count() == 0);
+    present.BeginPresentation(start + std::chrono::milliseconds{6});
+    CHECK(present.Deadline() == start + std::chrono::milliseconds{10});
+
     FrameSchedule pal(start, std::chrono::milliseconds{20});
     CHECK((pal.Advance(start + std::chrono::milliseconds{79}) == 4 &&
            pal.Deadline() == start + std::chrono::milliseconds{80} &&
@@ -44,7 +50,7 @@ TEST_CASE("platform: frame schedule, RAM query, and module path resolution") {
     const Str rel = "sub/game_" + Str{kUtf8};
     const Str res = ResolveDefaultModulePath(rel, core::PathToUtf8(program));
     REQUIRE_FALSE(res.empty());
-    CHECK((StrView{res}.find(kUtf8) != StrView::npos &&
+    CHECK((StrView{res}.contains(kUtf8) &&
            core::PathFromUtf8(res) == (base / ".." / "lib" / core::PathFromUtf8(rel)).lexically_normal()));
     const Str abs_u = core::PathToUtf8(fs::temp_directory_path() / core::PathFromUtf8(rel));
     CHECK(ResolveDefaultModulePath(abs_u, core::PathToUtf8(program)) == abs_u);
@@ -244,7 +250,7 @@ TEST_CASE("platform: file watchers classify, debounce, track multi-roots, and ha
         fixtures::WriteTextFile(script, "return 333\n");
         const auto touched = full.PollChanges();
         REQUIRE((touched.size() == 1u && touched[0].path == core::PathToUtf8(script) &&
-                 StrView{touched[0].path}.find(kUtf8) != StrView::npos && !touched[0].removed));
+                 StrView{touched[0].path}.contains(kUtf8) && !touched[0].removed));
         full.Stop();
     }
 }

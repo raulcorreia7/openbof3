@@ -51,7 +51,7 @@ press confirm every 4 for 8
     // Verify button token aliases and chord formatting.
     CHECK(ParseReplayButtonToken("cross") == Opt<u32>{HostInputConfirm});
     CHECK(ParseReplayButtonToken("circle") == Opt<u32>{HostInputCancel});
-    CHECK(ParseReplayButtonToken("triangle") == Opt<u32>{HostInputMenu});
+    CHECK(ParseReplayButtonToken("triangle") == Opt<u32>{HostInputAuxNorth});
     CHECK(ParseReplayButtonToken("start") == Opt<u32>{HostInputMenu});
     CHECK(ParseReplayButtonToken("square") == Opt<u32>{HostInputAction});
     CHECK(ParseReplayButtonToken("l1") == Opt<u32>{HostInputPrevious});
@@ -115,7 +115,14 @@ walk right 2
     REQUIRE(shots.size() == 1u);
     CHECK(shots[0] == "opening.png");
 
-    // A shot followed immediately by a dev command must yield so the shot captures the pre-dev frame.
+    const auto fail_script = ParseReplayScript("expect mode=Battle area=area099\n");
+    REQUIRE(fail_script.has_value());
+    ReplayPlayer fail_player{*fail_script};
+    const ReplayTickAction bad = fail_player.StepTick(ReplayWorldView{.tick = 0u, .mode = "Field", .area = "area024"});
+    CHECK((bad.failed && bad.finished && fail_player.Failed() && bad.failure_reason.contains("expect mode=Battle")));
+}
+
+TEST_CASE("sim::Replay: commands retain their order across captures and scheduled saves") {
     constexpr StrView kShotBeforeDev = R"(
 # engine-replay-v1
 shot pre_dev.png
@@ -137,12 +144,51 @@ shot post_dev.png
     const ReplayTickAction t2 = order_player.StepTick(ReplayWorldView{.tick = 2u, .mode = "Battle", .area = "-"});
     CHECK((t2.finished && !t2.failed && t2.dev_commands.empty() && t2.shots.empty()));
 
-    // Expectation mismatch fails immediately with line and field diagnostic.
-    const auto fail_script = ParseReplayScript("expect mode=Battle area=area099\n");
-    REQUIRE(fail_script.has_value());
-    ReplayPlayer fail_player{*fail_script};
-    const ReplayTickAction bad = fail_player.StepTick(ReplayWorldView{.tick = 0u, .mode = "Field", .area = "area024"});
-    CHECK((bad.failed && bad.finished && fail_player.Failed() && bad.failure_reason.contains("expect mode=Battle")));
+    auto mixed = ParseReplayScript("dev first\nexpect mode=Field\ndev second\nshot title.png\npress confirm\ndev last");
+    REQUIRE(mixed);
+    ReplayPlayer borrowed{std::move(*mixed)};
+    const auto frame = borrowed.StepTickView({.mode = "Field"});
+    REQUIRE(frame.issued.size() == 4u);
+    CHECK(
+        (frame.issued[0].Command() == "first" && !frame.issued[1].Command() && frame.issued[2].Command() == "second"));
+    CHECK((!frame.finished && frame.issued[3].target == "title.png" && frame.input.held_mask == HostInputConfirm));
+    const auto last = borrowed.StepTickView({});
+    REQUIRE(last.issued.size() == 1u);
+    CHECK((!last.finished && last.issued.front().Command() == "last" && frame.issued[0].Command() == "first"));
+
+    auto card_script = ParseReplayScript("at 1 card_save");
+    REQUIRE(card_script.has_value());
+    ReplayPlayer card{std::move(*card_script)};
+    const auto waiting = card.StepTick({.tick = 0u});
+    CHECK((!waiting.finished && waiting.dev_commands.empty()));
+    const auto opening = card.StepTick({.tick = 1u});
+    CHECK((opening.dev_commands.size() == 1u && opening.dev_commands.front() == "card_save"));
+    CHECK(card.StepTick({.tick = 2u}).finished);
+}
+
+TEST_CASE("sim::Replay: frame limits check the final state and reject pending actions") {
+    const auto at_limit = [](StrView route, StrView mode, StrView event = {}) {
+        auto script = ParseReplayScript(route);
+        REQUIRE(script.has_value());
+        ReplayPlayer player{std::move(*script)};
+        (void)player.StepTick({.mode = "Title"});
+        player.Finish({.tick = 1u, .mode = mode, .last_event = event});
+        CHECK(player.Finished());
+        return Str{player.FailureReason()};
+    };
+    CHECK(at_limit("wait ticks 1\nexpect mode=Field", "Field").empty());
+    CHECK(at_limit("wait ticks 1\nexpect mode=Field", "Title").contains("expect mode=Field failed"));
+    CHECK(at_limit("wait mode Field timeout 25", "Title").contains("pending"));
+    CHECK(at_limit("wait image stage/boss/one", "Battle", "stage/boss/one-more").contains("pending"));
+    CHECK(at_limit("wait ticks 1\nexpect image stage/boss/one loaded", "Battle").contains("stage/boss/one"));
+    CHECK(
+        at_limit("wait image stage/boss/one\nexpect image stage/boss/one loaded", "Battle", "stage/boss/one").empty());
+    CHECK(at_limit("tap confirm for 1", "Title").empty());
+    CHECK(at_limit("tap confirm for 2", "Title").contains("pending"));
+    CHECK(at_limit("wait ticks 1\ndev warp 24", "Title").contains("pending"));
+    CHECK(at_limit("at 1 card_save", "Title").contains("pending"));
+    CHECK(at_limit("walk right until MODE Field timeout 3", "Field").empty());
+    CHECK(at_limit("press confirm every 2 until display Field timeout 3", "Title").contains("pending"));
 }
 
 TEST_CASE("sim::Replay: ReplayRecorder -> FormatScript -> ReplayPlayer deterministic round-trip and binary log") {
@@ -229,6 +275,9 @@ TEST_CASE("sim::Replay: --compare-golden oracle digest comparison pinpoints firs
 )";
     const GoldenDiffResult trunc = CompareGoldenDigestLogs(kGolden, kTruncated);
     CHECK((!trunc.matched && trunc.diverging_tick == 1u && trunc.field_name == "tick_count"));
+
+    const auto mode = CompareGoldenDigestLogs(R"({"active_mode":"Title"})", R"({"active_mode":"Field"})");
+    CHECK((!mode.matched && mode.field_name == "active_mode"));
 }
 
 TEST_CASE("sim::DevCommandRegistry: descriptors, json envelope, aliases, panels, and introspection") {
@@ -264,6 +313,11 @@ TEST_CASE("sim::DevCommandRegistry: descriptors, json envelope, aliases, panels,
 
     // Plain-text vs --json envelope parity.
     CHECK(reg.Execute("ping alpha") == "ok: pong alpha");
+    CHECK_FALSE(ParseDevEnvelope("ok: pong alpha"));
+    CHECK_FALSE(ParseDevEnvelope("{broken}"));
+    CHECK(reg.Execute("ping alpha--json beta") == "ok: pong alpha--json beta");
+    CHECK(reg.Execute("--json ping alpha --json") == reg.ExecuteJson("ping alpha"));
+    CHECK(reg.Dispatch("ping alpha").data_json == R"({"label":"alpha"})");
     const Str json_reply = reg.Execute("ping alpha --json");
     const auto env = ParseDevEnvelope(json_reply);
     REQUIRE(env.has_value());

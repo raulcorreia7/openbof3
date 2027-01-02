@@ -12,6 +12,10 @@
 
 namespace client {
 
+namespace internal {
+struct WorldCameraBasis;
+}
+
 using core::f32;
 using core::f64;
 using core::i16;
@@ -223,6 +227,7 @@ struct VisualViewportCoord {
     f32 screen_x = kDefaultViewportCenterX;
     f32 screen_y = kDefaultViewportCenterY;
     bool in_view = true;
+    f32 view_z = 0.0f;
 };
 
 struct ElementalVisualSignature {
@@ -301,6 +306,7 @@ struct ImpactPulseDesc {
     f32 decay_power = kImpactPulseDecayPower;
     u32 color_rgb = kDefaultWhiteRgb;
     bool shockwave = false;
+    bool sampled_cue = false;
 };
 
 struct ImpactPulse {
@@ -316,6 +322,7 @@ struct ImpactPulse {
     u32 color_rgb = kDefaultWhiteRgb;
     bool shockwave = false;
     bool active = false;
+    bool sampled_cue = false;
 };
 
 enum class LightPriorityTier : u8 {
@@ -332,9 +339,11 @@ struct LocalLightSlot {
     f32 duration_sec = 0.0f;
     u32 source_id = 0u;
     LightPriorityTier priority = LightPriorityTier::PersistentWorld;
+    LightSpace space = LightSpace::Screen; // Pixel coordinates with positive view depth, or a world-space sphere.
     bool casts_shadow = false;
     bool frame_owned = false;
     bool active = false;
+    bool sampled_cue = false;
 };
 
 struct ShadowCasterDesc {
@@ -492,6 +501,7 @@ enum class AliveWorldCue : u8 {
     FieldDoorOpen = 13u,
 };
 
+[[nodiscard]] VisualMotifDesc MakeAliveWorldCueAt(AliveWorldCue cue, const VisualViewportCoord& anchor) noexcept;
 [[nodiscard]] VisualMotifDesc MakeAliveWorldCue(AliveWorldCue cue, Vec2 screen_pos, f32 view_z = 0.0f) noexcept;
 
 enum class VitalsFeedbackKind : u8 {
@@ -723,7 +733,6 @@ class VisualFxSystem final {
 public:
     void SetPolicy(const VisualFxPolicy& policy) noexcept;
     [[nodiscard]] const VisualFxPolicy& Policy() const noexcept { return m_policy; }
-
     void SetViewportSize(f32 width, f32 height) noexcept;
     [[nodiscard]] Vec2 FxViewportSize() const noexcept { return Vec2{m_viewport_w, m_viewport_h}; }
     [[nodiscard]] VisualViewportCoord MapScreen(f32 screen_x, f32 screen_y) const noexcept;
@@ -734,24 +743,23 @@ public:
     bool TriggerImpactPulse(const ImpactPulseDesc& pulse) noexcept;
     void ClearImpactPulses() noexcept;
     void Step(f32 dt_sec) noexcept;
-
     [[nodiscard]] bool QueryPeakImpactPulse(ImpactPulse& out) const noexcept;
     [[nodiscard]] usize ActiveImpactPulseCount() const noexcept { return m_active_pulse_count; }
     [[nodiscard]] Span<const ImpactPulse> ImpactPulses() const noexcept { return m_impact_pulses; }
-
     void ClearLocalLights() noexcept;
+    void AnchorTimedLights(const internal::WorldCameraBasis& camera) noexcept;
     void ClearFrameLocalLights() noexcept;
     bool SubmitLocalLight(const LocalLightSlot& light) noexcept;
     [[nodiscard]] bool HasTimedLocalLights() const noexcept;
     [[nodiscard]] usize ActiveLocalLightCount() const noexcept { return m_local_light_count; }
     [[nodiscard]] Span<const LocalLightSlot> LocalLights() const noexcept { return m_local_lights; }
-
     void ClearShadowCasters() noexcept;
     bool SubmitShadowCaster(const ShadowCasterDesc& caster) noexcept;
     [[nodiscard]] usize ActiveShadowCasterCount() const noexcept { return m_shadow_caster_count; }
     [[nodiscard]] Span<const ShadowCasterDesc> ShadowCasters() const noexcept { return m_shadow_casters; }
 
     [[nodiscard]] bool TryConsumeEventSequence(u64 event_seq) noexcept;
+    void ClearSampledCues() noexcept;
     void ClearOnSceneCut() noexcept;
     void Reset() noexcept;
 

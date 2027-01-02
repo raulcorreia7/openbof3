@@ -135,16 +135,44 @@ Modders edit open file formats directly instead of proprietary binary containers
 
 Registered in [`engine/core/format_adapters.hpp`](../../engine/core/format_adapters.hpp) and decoded asynchronously on `JobSystem` workers through `core::AssetSystem` and `AsyncVFS`:
 
-| Asset class     | Authoring formats                                                                                        | Engine decoder (`engine/core` or `engine/client`)                                                                                                   |
-| --------------- | -------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Textures        | PNG, WebP, KTX2, QOI (plus JPEG/BMP/GIF/TGA)                                                             | `wuffs` (PNG/JPEG/BMP/GIF/TGA/WebP/QOI) + guarded `stb_image` fallback. KTX2 8-bit R/RG/RGB/BGR/RGBA/BGRA UNORM/SRGB (raw or Zstd level 0) to RGBA8 |
-| Sprites and VFX | PNG/WebP/KTX2 + Aseprite JSON (`frames`/`meta.frameTags`/`meta.slices`) + `.gpl` + `meta.bof3` ABR/STP   | Wuffs/KTX2 + JSON metadata + palette table (compatible with Aseprite and Godot)                                                                     |
-| Audio and music | WAV, OGG (`LOOPSTART`/`LOOPLENGTH`), FLAC; SoundFont 2 (`.sf2`) + SMF (`.mid`) + `.vab.json`/`.seq.json` | system `miniaudio` + `vorbisfile`/`opusfile` + PS1 VAB/SEP synth (compatible with Audacity and DAWs)                                                |
-| 3D areas/models | glTF 2.0 (`.glb`, `.gltf`) with `extras` collision/lighting metadata                                     | `cgltf` (compatible with Blender and Godot)                                                                                                         |
-| Video           | WebM (AV1+Opus), PS1 STR/MDEC                                                                            | system `dav1d` + `libopus` (`IMovieSource`), built-in MDEC (permissively licensed, without FFmpeg)                                                  |
-| Fonts           | TTF, OTF, bitmap PNG                                                                                     | FreeType + HarfBuzz (13-language shaping)                                                                                                           |
-| Data and i18n   | UTF-8 JSON, TOML, CSV, Markdown                                                                          | `toml++`, JSON/CSV decoders, Markdown CommonMark/GFM (`md4c`) + TOML deep merge                                                                     |
-| Scripts         | Luau `.luau` (`--!strict` named types)                                                                   | Luau `0.751` compiler/AST + sandboxed VM                                                                                                            |
+| Asset class     | Authoring formats                                                                                        | Engine decoder (`engine/core` or `engine/client`)                                                                                                                  |
+| --------------- | -------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Textures        | PNG, WebP, KTX2, QOI (plus JPEG/BMP/GIF/TGA)                                                             | `wuffs` (PNG/JPEG/BMP/GIF/TGA/WebP/QOI) + guarded `stb_image` fallback. KTX2 8-bit R/RG/RGB/BGR/RGBA/BGRA UNORM/SRGB (raw or Zstd) to RGBA8 for every authored mip |
+| Sprites and VFX | PNG/WebP/KTX2 + Aseprite JSON (`frames`/`meta.frameTags`/`meta.slices`) + `.gpl` + `meta.bof3` ABR/STP   | Wuffs/KTX2 + JSON metadata + palette table (compatible with Aseprite and Godot)                                                                                    |
+| Audio and music | WAV, OGG (`LOOPSTART`/`LOOPLENGTH`), FLAC; SoundFont 2 (`.sf2`) + SMF (`.mid`) + `.vab.json`/`.seq.json` | system `miniaudio` + `vorbisfile`/`opusfile` + PS1 VAB/SEP synth (compatible with Audacity and DAWs)                                                               |
+| 3D areas/models | glTF 2.0 (`.glb`, `.gltf`) with `extras` collision/lighting metadata                                     | `cgltf` (compatible with Blender and Godot)                                                                                                                        |
+| Video           | WebM (AV1+Opus), PS1 STR/MDEC                                                                            | system `dav1d` + `libopus` (`IMovieSource`), built-in MDEC (permissively licensed, without FFmpeg)                                                                 |
+| Fonts           | TTF, OTF, bitmap PNG                                                                                     | FreeType + HarfBuzz (13-language shaping)                                                                                                                          |
+| Data and i18n   | UTF-8 JSON, TOML, CSV, Markdown                                                                          | `toml++`, JSON/CSV decoders, Markdown CommonMark/GFM (`md4c`) + TOML deep merge                                                                                    |
+| Scripts         | Luau `.luau` (`--!strict` named types)                                                                   | Luau `0.751` compiler/AST + sandboxed VM                                                                                                                           |
+
+### Field materials in the direct module
+
+For `game_modern`, add `materials/field.json` to a pack selected with `--mod`. This example binds
+three maps to the opaque ground batch in Area 024.
+
+```json
+[
+  {
+    "area": 24,
+    "draw_id": 4480,
+    "normal_map": "materials/ground.ktx2",
+    "orm_map": "materials/stone.png",
+    "emissive_map": "materials/veins.png"
+  }
+]
+```
+
+Use the untagged [mesh draw ID](../../games/bof3/view/scene_terrain.cpp) and at least one map.
+The fixed ground ID is `4096 + 16 * area`. A binding applies only to a unique visible mesh in that
+area. The original albedo, UVs and palette stay in place. The direct texture upload uses the base
+level. Two-channel KTX2 normals recover positive Z. Author ORM as linear occlusion, roughness and
+metalness in RGB order. Emission uses sRGB and alpha.
+
+Use lowercase paths relative to the pack root. Later packs replace the whole binding for an area
+and draw ID. The [loader](../../games/bof3/view/scene_materials.cpp) accepts up to 1 MiB of
+manifests and 256 MiB of decoded base levels across the selection, with a 64 MiB input limit per
+map. A failed reload keeps the previous bindings. `--vanilla` bypasses field materials.
 
 ### Replacement texture packs
 
@@ -155,7 +183,51 @@ Use `media/render/<width>x<height>-<hash>.<ext>`. Width and height are native di
 | SDK pack (`pack.toml`)          | `.png`, `.jpg`/`.jpeg`, `.bmp`, `.gif`, `.tga`, `.webp`, `.qoi`, `.ktx2`, `.rgba` |
 | v1 texture archive (`mod.toml`) | `.png` only (other formats under `media/render/` reject the selection)            |
 
-PNG must be 4× RGB or RGBA. `.rgba` is raw, tightly packed 4× RGBA8 of exactly `64 × native-width × native-height` bytes. KTX2 expands uncompressed 8-bit level-0 color data to RGBA8 for `VkFormat` `9`/`15` (R8), `16`/`22` (RG8), `23`/`29` (RGB8), `30`/`36` (BGR8), `37`/`43` (RGBA8), and `44`/`50` (BGRA8). Missing channels become `0` (alpha `255`) and BGR channels are swapped. KTX2 must use supercompression scheme `0` (raw) or `2` (Zstd), `pixel_depth = 0`, `layer_count = 0`, `face_count <= 1`, and valid tightly packed sizes for every declared mip level.
+PNG replacements use 4× RGB or RGBA. A `.rgba` file contains tightly packed 4× RGBA8 with
+exactly `64 × native-width × native-height` bytes.
+
+#### Texture choices
+
+Use an indexed source and its palette when the game changes colors at runtime. Preserve source
+coordinates, palette selection and transparent texels through the final sampling step. Use a
+lossless, exact-RGB WebP for single images that need the RGB under transparent pixels. The
+[WebP encoder](https://developers.google.com/speed/webp/docs/cwebp) requires `-lossless -exact`
+to preserve those bytes. Specify `-m 6` for an offline size-oriented encode.
+
+For authored mip chains, use 2D KTX2 with raw or Zstandard-compressed levels. The
+[semantic texture loader](../../engine/core/asset_loader_texture.cpp) retains every decoded level.
+The [renderer](../../engine/client/render/renderer_texture.cpp) validates the dimensions and byte
+counts before upload. A consumer requesting a single image still receives the base level.
+Provide each successive level at half the previous width and height, rounded down with a minimum
+of one texel. Keep the two axes independent for non-square images.
+
+| Source content                      | Recommended representation                    | Verification                                                                                                    |
+| ----------------------------------- | --------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
+| Albedo and transparent sprite edges | RGBA8 with the intended transfer function     | Compare RGBA bytes, palette variants and cutout coverage at each distance.                                      |
+| Tangent normals                     | Linear RG8 XY or RGB8 XYZ                     | Recover positive Z for tagged XY values and retain B for authored XYZ. Check mirrored UVs and rotated lighting. |
+| Occlusion, roughness and metalness  | Linear RGB8 in that order                     | Check each channel independently with a constant light and camera.                                              |
+| Emission                            | Separate color and authored source parameters | Compare a source-enabled frame against the same frame with only its energy disabled.                            |
+
+Supported eight-bit `VkFormat` pairs for UNORM and sRGB are 9/15 (R), 16/22 (RG), 23/29
+(RGB), 30/36 (BGR), 37/43 (RGBA) and 44/50 (BGRA). Missing color channels become zero and
+missing alpha becomes 255. BGR channels are reordered. The loader expects tightly packed,
+nonoverlapping levels from a single 2D surface. Set depth and layer count to zero and face count
+to one.
+
+`KTXorientation` selects the origin. The decoder normalizes all four 2D origins to top-left at
+every mip level. `KTXswizzle` selects four components from `rgba01` after BGR conversion and default
+expansion. Repeated channels and constants are valid. These operations preserve encoded values.
+They do not invert the normal's Y component or convert color spaces. For an RG8 normal map,
+`rgba` and `grba` leave blue implicit so the renderer reconstructs positive Z. An explicit blue
+selector such as the zero in `rg01` keeps that value.
+
+The [KTX2 specification](https://registry.khronos.org/KTX/specs/2.0/ktxspec.v2.html) distinguishes
+the storage scheme from the texture format. Scheme 2 inflates each Zstandard payload into the
+original format. A block-compressed payload still needs a compatible decoder or device. The
+format registry can inspect opaque containers, but the RGBA loader returns `UnsupportedCapability`
+if it cannot provide pixels. Check [Vulkan format support](https://docs.vulkan.org/spec/latest/chapters/features.html)
+before choosing a GPU-specific format. Retain the lossless path for critical masks, glyphs and
+palette data.
 
 Within one layer, `.rgba` wins over `.png` for the same key. Any other duplicate format is ambiguous. Later selected layers win for the same key, missing keys retain native pixels, and all selected files are validated atomically. Limits are 16 MiB per encoded file, 1 GiB of encoded data per world, a 64 MiB decoded cache (1024 entries), and decoded images no larger than 16384 pixels per 4× axis or 256 MiB. F6 reloads the selection and keeps the previous generation on error.
 
@@ -181,8 +253,8 @@ v1 texture archives instead use a root `mod.toml` with `api_version = 1`, `textu
 
 Native pack cooking runs directly via `openbof --disc "$BOF3_DISC" --cook-pack <out.zip>` ([`cook_disc.cpp`](../../games/bof3/assets/import/cook_disc.cpp)); retail format includes remain isolated to `games/bof3/assets/formats/`, `games/bof3/assets/import/`, and `sdk/ffi/` in [`cmake/CheckLayerHygiene.cmake`](../../cmake/CheckLayerHygiene.cmake).
 
-**Core cooking invariants:**
+The [binary schema](../../games/bof3/assets/schema/cooked_content.hpp) covers the catalog, image tables, animations and field maps. The cooker also writes available UI textures as PNG and audio clips as PCM WAV. It sorts entries by path, stores per-file SHA-256 digests in `cook_manifest.json` and compresses nonempty entries with Zstd. Keep the archive local because it contains disc-derived assets.
 
-1. **Zero runtime retail parsing in cooked builds:** Once `--cook-pack` lowers retail disc archives (`EMI`, `AREA`, `SCENA00`-`SCENA19`, `CLUT` palettes, `XA`/`VAB`) into standard RGBA/KTX2 textures, PCM/OGG audio, and declarative `ScenarioGraph` / `PrototypeRegistry` blobs, `game.so` runs identically without loading `bof3_importer.{dll,so,dylib}` at runtime.
-2. **Loose source always wins in dev:** Mounting a loose mod directory at higher priority than cooked `.zip` archives lets creators edit a PNG, TOML, or `.luau` file and see changes immediately via `IFileWatcher` -> `AssetSystem::Invalidate()` or F6 script reload without re-cooking.
-3. **Deterministic, content-addressed packs:** Identical inputs produce bit-identical `.zip` packs with bounded Zstd decompression caps (`256 MiB` default in [`engine/core/vfs/async_vfs.hpp`](../../engine/core/vfs/async_vfs.hpp)) and full pack provenance.
+The [importer verifier](../../games/bof3/assets/import/importer_abi.h) checks file coverage, digests and the required binary chunks. The hosts check declared digests during mounting. See [campaign startup](client.md#cooked-assets-and-ui-backends) for the runtime source requirement.
+
+Higher-priority loose assets can override the mounted archive in development. F6 reloads scripts without cooking the archive again.

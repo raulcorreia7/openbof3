@@ -2,11 +2,10 @@
 
 #include <engine/core/format_adapters.hpp>
 #include <engine/core/strings.hpp>
-#include <engine/core/vfs/vfs.hpp>
+#include <engine/modding/pack_planner.hpp>
 #include <engine/sim/luau_host.hpp>
 #include <engine/sim/module/host_vfs_bridge.hpp>
 
-#include <memory>
 #include <vector>
 
 namespace headless {
@@ -22,7 +21,7 @@ inline constexpr u32 kDefaultHeadlessTicks = 120;
 
 struct HostOptions : sim::GameplayCliOptions {
     Str executable_name = "headless";
-    Str pack_dir;
+    std::vector<Str> pack_paths;
     Str disc_source;
     Str save_dir;
     Str game_lib;
@@ -46,16 +45,8 @@ struct HostOptions : sim::GameplayCliOptions {
     sim::EffectiveLaunchPolicy launch_policy{};
 };
 
-struct MountedPack {
-    std::shared_ptr<const io::Mount> mount;
-    Str pack_id;
-    Str pack_kind;
-};
-
 [[nodiscard]] Opt<int> ParseHostOptions(int argc, char** argv, HostOptions& opts);
-[[nodiscard]] Opt<MountedPack> MountPackDirs(StrView pack_dir);
-[[nodiscard]] bool LoadModScripts(const io::Mount& mount, const Str& pack_id, usize max_script_bytes,
-                                  sim::ModScriptSet& mod_scripts);
+[[nodiscard]] bool LoadHostScripts(const modding::StagedMountStack& staged, sim::LuauHost& luau);
 [[nodiscard]] bool VerifyStandardFormats(core::FormatRegistry& registry);
 
 } // namespace headless

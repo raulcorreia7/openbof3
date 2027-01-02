@@ -47,7 +47,6 @@ struct CacheEntry {
 };
 
 psx::ProjectionHooks s_hooks;
-bool s_enabled = false;
 bool s_tracking = false;
 std::array<PreciseVertex, kAxes + 1U> s_screen{};
 std::array<PreciseVertex, kFifoSize> s_fifo{};
@@ -316,17 +315,9 @@ void SetProjectionHooks(ProjectionHooks hooks) noexcept {
     InvalidateProjection();
 }
 
-void SetPrecision(bool enabled, bool track_motion) noexcept {
-    const bool tracking = enabled || track_motion;
-    if (s_tracking != tracking || s_enabled != enabled) {
-        InvalidateProjection();
-    }
-    s_tracking = tracking;
-    s_enabled = enabled;
-}
-
-bool PrecisionEnabled() noexcept {
-    return s_enabled;
+void SetProjectionTracking(bool enabled) noexcept {
+    if (s_tracking != enabled) InvalidateProjection();
+    s_tracking = enabled;
 }
 
 const PreciseVertex* FindProjection(const void* packet, FieldProjection* field) noexcept {

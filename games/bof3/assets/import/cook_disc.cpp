@@ -4,13 +4,19 @@
 #include <engine/core/bytes.hpp>
 #include <engine/core/format_adapters.hpp>
 #include <engine/core/json/json.hpp>
+#include <engine/core/memory/string_map.hpp>
 #include <engine/core/sha256.hpp>
+#include <engine/core/utf8.hpp>
+#include <engine/core/vfs/source.hpp>
+#include <engine/core/vfs/text.hpp>
 #include <engine/core/zip/writer.hpp>
 #include <engine/platform/fs/source_mount.hpp>
+#include <engine/platform/zip/file_mount.hpp>
 #include <engine/sim/luau_host.hpp>
 
 #include "area_sprites.hpp"
 #include "catalog.hpp"
+#include "importer_abi_internal.hpp"
 
 #include <algorithm>
 #include <ankerl/unordered_dense.h>
@@ -25,6 +31,7 @@
 #include <memory>
 #include <mutex>
 #include <numeric>
+#include <sdk/pack.hpp>
 #include <stdexcept>
 #include <thread>
 
@@ -50,7 +57,6 @@ constexpr u16 kWavPcmFormatTag = 1u;
 constexpr u16 kWavBitsPerSample = 16u;
 constexpr u32 kWavRiffHeaderPayloadBytes = 36u;
 constexpr f32 kPcm16Scale = 32767.0f;
-constexpr StrView kPackId = "bof3.cooked";
 constexpr StrView kPackVersion = "1.0.0";
 constexpr StrView kPackRequiresSdk = "1.0.0";
 constexpr StrView kPackType = "base";
@@ -216,7 +222,7 @@ std::vector<byte> StringBytes(StrView text) {
 
 Str BuildPackToml() {
     return std::format("[pack]\nid = \"{}\"\nversion = \"{}\"\nrequires_sdk = \"{}\"\ntype = \"{}\"\ntitle = \"{}\"\n",
-                       kPackId, kPackVersion, kPackRequiresSdk, kPackType, kPackTitle);
+                       kCookedPackId, kPackVersion, kPackRequiresSdk, kPackType, kPackTitle);
 }
 
 void WritePrototypeCountsJson(core::json::Writer& w, const sim::PrototypeDb& db) {
@@ -227,14 +233,60 @@ void WritePrototypeCountsJson(core::json::Writer& w, const sim::PrototypeDb& db)
     w.EndObject();
 }
 
-Str ComputePackDigest(Span<const CookedZipItem> sorted_entries) {
+Str ComputePackDigest(const auto& sorted_entries) {
     core::SHA256Hasher hasher;
-    for (const CookedZipItem& entry : sorted_entries) {
+    for (const auto& entry : sorted_entries) {
         const Str line = entry.path + ":" + entry.sha256 + "\n";
         hasher.Update(line);
     }
     return hasher.FinalizeHex();
 }
+
+core::StringMap<Str> ReadCookedIndex(const io::Mount& mount) {
+    auto text = io::ReadText(mount, kManifestPath, kMaxZip32Bytes);
+    if (!text) throw std::runtime_error("missing or unreadable cook_manifest.json");
+    auto manifest = sdk::ParseCookManifest(*text);
+    if (!manifest) throw std::runtime_error(manifest.error().message);
+    auto& entries = manifest->entries;
+    std::ranges::sort(entries, {}, &sdk::CookEntryDigest::path);
+    const auto json = core::json::ParseText(*text);
+    const auto* digest = json ? json->find("pack_sha256") : nullptr;
+    if (!digest || digest->AsString() != ComputePackDigest(entries)) {
+        throw std::runtime_error("cook_manifest.json pack_sha256 mismatch");
+    }
+
+    auto files = mount.ListFiles();
+    if (!files) throw std::runtime_error("cannot list cooked archive");
+    std::erase(*files, kManifestPath);
+    if (!std::ranges::equal(*files, entries, {}, {}, &sdk::CookEntryDigest::path)) {
+        throw std::runtime_error("cook_manifest.json must list each archive file exactly once");
+    }
+    core::StringMap<Str> index;
+    index.reserve(entries.size());
+    for (auto& entry : entries) index.emplace(std::move(entry.path), std::move(entry.sha256));
+    return index;
+}
+
+struct CookedArchive {
+    const io::Mount& mount;
+    core::StringMap<Str> remaining;
+
+    std::vector<byte> Read(StrView path) {
+        auto it = remaining.find(path);
+        if (it == remaining.end()) throw std::runtime_error("missing cooked entry: " + Str(path));
+        auto bytes = io::ReadBoundedFromMount(mount, path, kMaxZip32Bytes);
+        if (!bytes) throw std::runtime_error("unreadable cooked entry: " + Str(path));
+        if (core::Sha256Hex(*bytes) != it->second) throw std::runtime_error("SHA-256 mismatch: " + Str(path));
+        remaining.erase(it);
+        return std::move(*bytes);
+    }
+
+    void CheckChunk(StrView path, auto decode) {
+        if (const auto result = decode(Read(path)); !result) {
+            throw std::runtime_error(Str(path) + ": " + result.error());
+        }
+    }
+};
 
 constexpr StrView ZipCompressionName(io::ZipCompression c) noexcept {
     switch (c) {
@@ -281,7 +333,7 @@ Str BuildCookManifestJson(Span<const CookedZipItem> sorted_entries, const sim::P
         .BeginObject()
         .EndObject()
         .Key("id")
-        .value(kPackId)
+        .value(kCookedPackId)
         .Key("load_after")
         .BeginArray()
         .EndArray()
@@ -430,6 +482,41 @@ GameContent LoadFullContent(const DiscSource& raw_disc, const CatalogSource& dis
 }
 
 } // namespace
+
+void VerifyCookedPack(StrView zip_path) {
+    const auto mount = platform::MakeZipMount(core::PathFromUtf8(zip_path),
+                                              {.max_entries = kMaxZipEntries, .max_file_size = kMaxZip32Bytes});
+    if (!mount) throw std::runtime_error("cannot open zip archive: " + Str{io::VfsErrorName(mount.error())});
+    CookedArchive archive{**mount, ReadCookedIndex(**mount)};
+    const auto toml = archive.Read(kPackTomlPath);
+    const auto pack = sdk::ParsePackManifest({reinterpret_cast<const char*>(toml.data()), toml.size()});
+    if (!pack || pack->id != kCookedPackId || pack->kind != sdk::PackKind::Base) {
+        throw std::runtime_error("pack.toml must declare the cooked base pack");
+    }
+    const auto header = DecodeCookedHeader(archive.Read(kCookedHeaderPath));
+    if (!header) throw std::runtime_error(header.error());
+    GameContent content;
+    archive.CheckChunk(kCookedCatalogPath, [&](ByteSpan bytes) { return DecodeCookedCatalog(bytes, content); });
+    for (const auto path : {kCookedSpritesPath, kCookedArtPath, kCookedEnemiesPath}) {
+        archive.CheckChunk(path, DecodeRenderImageTable);
+    }
+    const auto animation = [](ByteSpan bytes) {
+        std::vector<BattleAnimation> animations;
+        return DecodeBattleAnimationShard(bytes, animations);
+    };
+    archive.CheckChunk(kCookedPartyAnimPath, animation);
+    for (u32 i = 0u; i < header->enemy_anim_shard_count; ++i) {
+        archive.CheckChunk(CookedEnemyAnimShardPath(i), animation);
+    }
+    for (u32 i = 0u; i < header->area_count; ++i) {
+        archive.CheckChunk(CookedAreaPath(i), DecodeFieldMap);
+    }
+    while (!archive.remaining.empty()) {
+        const auto& path = archive.remaining.begin()->first;
+        if (path.starts_with("cooked/")) throw std::runtime_error("unexpected cooked chunk: " + path);
+        (void)archive.Read(path);
+    }
+}
 
 extern "C" bool engine_cook_pack(const char* source, core::Span<const core::Str> mods, const char* output_zip,
                                  core::Str* error) {

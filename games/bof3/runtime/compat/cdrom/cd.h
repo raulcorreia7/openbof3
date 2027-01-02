@@ -94,6 +94,8 @@ public:
     int Ready(u8* result) const;
     int GetSector(void* destination, int words);
     int ReadSectors(int sectors, u32* buffer, int mode);
+    // Keep sector access, drive timing and callbacks when the guest does not consume the payload.
+    void ReadForTiming(int sectors, int mode);
     /// Include a cold ISO file lookup in the pending read's startup time.
     void IncludeFileLookup() noexcept;
     int ReadSync(u8* result) const;
@@ -154,6 +156,7 @@ private:
     void GetLocLResult(u8* result);
     bool LoadSector();
     bool StepSector();
+    int BeginRead(int sectors, u32* buffer, int mode);
     void AdvanceAsyncRead(u64 cycles);
     int ApplyParamCommand(u8 raw_command, const u8* param, u8* result);
     void DeliverFastSectors(usize fast_cap);

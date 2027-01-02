@@ -40,6 +40,81 @@ make run ARGS="--mod games/bof3/tests/fixtures/campaign_control --profile build/
 4. Close with X or F10. Press **F6** to reload all selected packs. If a pack fails, the previous
    selection remains active. Fix the file and press F6 again.
 
+## Preview packs with a disc
+
+For a standalone editor session, set `engine_editor_config_t.pack_path` to `preview:` followed by
+JSON. Use a JSON encoder for paths, especially on Windows. The sample controls above need the
+base pack, so request both explicitly.
+
+```text
+preview:{"disc":"<your disc source>","pack":["games/bof3/packs/base","games/bof3/tests/fixtures/campaign_control"]}
+```
+
+The `pack` field accepts a directory or ZIP path, or a nonempty array of paths. Select only local
+packs you trust. The planner verifies manifests and dependencies before the game module runs
+their Luau stages in dependency order. A total conversion cannot share the preview with a disc.
+The disc supplies data under `disc/`. The host pins script reads to the selected packs under
+`mods/<id>/`. To inspect disc data alone, use `disc:<source>`. A plain path keeps the standalone
+editor's root-level script behavior.
+
+## Load Studio field edits
+
+Choose **Create OpenBOF mod** in Studio, enter a name and select **Download ZIP**.
+You can also create a directory with the two files below. The direct
+module reads the same layout from a ZIP. Keep `pack.toml` at the archive root.
+
+```sh
+build/linux-dev/bin/openbof --disc "$BOF3_DISC" --game build/linux-dev/lib/game_modern.so \
+  --mod /path/to/field-mod.zip
+```
+
+This example uses a standalone `pack.toml` with no base pack dependency.
+
+```toml
+[pack]
+format_version = 1
+id = "studio.mine_demo"
+version = "1.0.0"
+sdk_api_version = "1.0"
+kind = "mod"
+title = "Mine study"
+```
+
+Save the following as `field/edits.json`. These sample edits lower one floor, turn a
+placement and move a single point. The mounted disc supplies the geometry and textures.
+
+```json
+{
+  "schema": 1,
+  "area": 24,
+  "edits": [
+    { "x": 102, "y": 2, "z": 18 },
+    { "id": 0, "x": 100, "y": 3, "z": 13, "yaw": 90, "scale": 1 },
+    { "id": 0, "vertex": 19, "local": [-0.375, 3.25, 0.25] }
+  ]
+}
+```
+
+Use the [field inspection commands](architecture/modern-4plane-and-pbr.md#edit-a-mounted-field)
+to find placement and vertex IDs. Each file covers one area. Select multiple packs with
+`--mod`. Later edits in resolved pack order and then file order replace earlier values for
+the same floor cell, placement transform or vertex. These three targets are independent.
+
+- A cell needs a textured floor and integer X and Z. Y sets the first corner in steps of
+  0.125 cells. All four corners must fit from -16 to 15.875. Collision follows the slope.
+- A placement needs a valid `id`, a position inside the map, Y from -128 to 127, yaw
+  from -360 to 360 degrees and scale from 0.125 to 8. Positions are absolute.
+- A vertex uses a zero-based index and three local coordinates from -128 to 128.
+  The placement transform also applies to the edited vertex.
+
+The loader accepts up to 1 MiB of field JSON across all selected packs. It validates every
+entry against the mounted game before activating the selection. A missing target, invalid
+coordinate, empty edit list, extra property or unsupported schema rejects the selection.
+A failed reload keeps the previous field. A successful reload affecting the active field
+replaces unsaved preview edits. Area entry and snapshot restore apply the selected edits
+again. Removing the pack restores the disc geometry. The JSON accepts only data and
+never runs scripts. `--vanilla` ignores mods. The campaign module does not apply these edits.
+
 ## Declare a menu
 
 Create a directory with `pack.toml` and `scripts/control.luau`. Pass one `--mod` per directory or
@@ -125,6 +200,39 @@ The planner checks SDK versions, dependencies, and conflicts. The campaign honor
 when they supply the same asset. The campaign merges `locales/<locale>.toml` layers for dialogue
 text and rejects `replaces`.
 
+## Localized UI and game names
+
+Load a language bundle with `--mod /path/to/languages.pk4 --lang fr-FR` alongside your usual
+game and disc options. Both game modules read UTF-8 catalogs from the pinned pack list. For each
+pack they merge `assets/localizations/<tag>.toml` and
+`assets/localizations/<tag>/game_data.toml`, using lowercase tags from the fallback chain before
+the selected tag. An optional `assets/localization.toml` applies last, regardless of tag.
+
+For example, place this catalog in `assets/localizations/fr-fr.toml` in a local pack.
+
+```toml
+version = 1
+
+[strings]
+"ui.battle.cmd.attack" = "Attaquer"
+"ui.camp.stock" = "Techniques"
+```
+
+The desktop settings menu shares `title.settings`, `tab.*.label`, `menu.hint.back`, `value.*`
+and `setting.*` with Enhanced. OpenBOF-specific options use `ui.settings.*`. Existing
+`ui.tab.*` overrides win over shared tab names. Missing strings retain their built-in fallback.
+
+For personal disc dialogue translations, run Enhanced's `tools/l10n_tool.py import` on an
+edited copy of your own export with `--reference <clean-export> --changes-only`. Mount the
+result after the language bundle with another `--mod`. OpenBOF reads
+`assets/localizations/dialogue.toml` using `game.dialogue.<archive-stem>.<slot>`. The disc
+module presents text only when each native page finishes. Native code still owns timing,
+choices and script execution. Dynamic substitutions, unresolved bytes and unsupported script
+commands fall back to the original. The modern stepper checks page counts before using these
+aliases. Its existing campaign keys take precedence.
+
+Keep all extracted scripts and personal translations private.
+
 ## Reading packages from a tool
 
 Link the smallest target that supplies the operations your tool needs.
@@ -135,6 +243,25 @@ Link the smallest target that supplies the operations your tool needs.
 | `engine::modding` | [PackPlanner](../engine/modding/pack_planner.hpp) | Plan and verify pack load order and digests. |
 
 ## Two-stage Luau loader
+
+### Read files from the current pack
+
+The desktop game, headless host and standalone editor give each mod its own read-only mount.
+Both `require("helpers.loot")` and `vfs` use that mount alone. The helper loads from
+`helpers/loot.luau` or `scripts/helpers/loot.luau`. Replacing a mount clears that mod's module cache.
+
+The desktop and headless hosts pin declared folders and archives in dependency order. Loose assets cannot
+supply missing scripts, helpers or data. Reload activates all four stage files together, up to
+32 MiB of source across packs. A failed stage keeps the previous scripts and mounts active.
+Only hosts that isolate `mods/.pack_order` and each `mods/<id>/` provider may advertise
+`ENGINE_SERVICE_CAP_PACK_VFS`. Earlier hosts retain their existing script loader.
+
+`vfs.exists(path)` and `vfs.is_directory(path)` return booleans. `vfs.resolve_path(path)` returns
+the canonical pack-relative name of an existing entry. `vfs.file_size(path)` returns the file
+size in bytes. `vfs.read_text(path)` preserves the file contents, including empty strings. Missing
+entries, absolute paths and parent traversal return `false` for predicates and `nil` for values.
+Text and module reads each allow up to 4 MiB. Smaller script and memory quotas lower this limit.
+An oversized text read returns `nil`, and an unavailable module raises a Luau error.
 
 ### Stage 1 (`scripts/data.luau`)
 
@@ -208,6 +335,16 @@ rule pipelines. Without that pack, native C++23 gameplay runs uncapped. See
 [progression limits](architecture/modding-and-assets.md#progression-limits) for details.
 
 ## Total conversions and standalone headless boot
+
+Repeat `--pack` to combine folders and ZIP archives. For example, `host_headless --pack base --pack tuning.zip --ticks 120`
+loads both manifests. Each `--provider library=source` supplies assets only. Use `--disc` when the game needs
+the original source. The `--vanilla` policy disables pack scripts.
+
+With `--game`, modules that expose `reload_mods` own script activation. The campaign and modern modules run
+the four entries under `scripts/` in their own game session. The modern session applies character changes
+before seeding the initial roster. Reload preserves live party progress. Standalone runs and modules without
+`reload_mods` use the host VM, including its root-level script aliases. Headless telemetry counts prototypes
+in the host VM only.
 
 A pack with `type = "total_conversion"` boots directly on `host_headless` with no BOF3 assets or
 disc importers (see [`sdk/tests/external/pack.toml`](../sdk/tests/external/pack.toml)):

@@ -204,6 +204,14 @@ async function ensureReadPermission(handle: PermissionAware): Promise<boolean> {
   return (await handle.requestPermission({ mode: "read" })) === "granted";
 }
 
+// Keep large data tracks file-backed. Archive entries intentionally materialize their bytes.
+export async function readTrackFile(handle: FileHandleLike): Promise<File> {
+  if (!(await ensureReadPermission(handle))) throw new Error("Data track read permission required.");
+  const file = await handle.getFile();
+  if (!(file instanceof File)) throw new Error("A local data track is required.");
+  return file;
+}
+
 async function readFileHandle(handle: FileHandleLike, rel: string): Promise<ArchiveEntry> {
   const file = await handle.getFile();
   return { path: sanitizeArchivePath(rel), data: new Uint8Array(await file.arrayBuffer()) };

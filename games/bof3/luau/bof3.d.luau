@@ -453,6 +453,14 @@ export type Bof3CharacterPrototype = {
     resistances: Bof3NumberList?,
     starting_skills: Bof3NumberList?,
     growth: Bof3LevelGrowthList?,
+    combat_rates: {
+        willpower: number,
+        surprise_chance: number,
+        reprisal_chance: number,
+        critical_chance: number,
+        evasion: number,
+        accuracy: number,
+    }?,
     active: boolean?,
 }
 

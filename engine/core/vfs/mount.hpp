@@ -1,5 +1,6 @@
 #pragma once
 
+#include <engine/core/fn_view.hpp>
 #include <engine/core/strings.hpp>
 #include <engine/core/vfs/entry.hpp>
 #include <engine/core/vfs/error.hpp>
@@ -16,6 +17,8 @@ class ByteSource;
 // stop resolution: they are never treated as an absent file.
 class Mount {
 public:
+    using FileVisitor = core::FnView<core::Expected<void, VfsError>(const ByteSource&)>;
+
     Mount() = default;
     Mount(const Mount&) = delete;
     Mount& operator=(const Mount&) = delete;
@@ -25,6 +28,8 @@ public:
     [[nodiscard]] virtual core::Expected<EntryInfo, VfsError> Stat(core::StrView path) const = 0;
     // Files only. The source may borrow from the mount; the mount must outlive it.
     [[nodiscard]] virtual core::Expected<std::unique_ptr<ByteSource>, VfsError> Open(core::StrView path) const = 0;
+    // Synchronous access with the same errors as Open. The source expires when the visitor returns.
+    [[nodiscard]] virtual core::Expected<void, VfsError> WithFile(core::StrView path, FileVisitor visit) const;
     // Immediate children of a directory, sorted by name.
     [[nodiscard]] virtual core::Expected<std::vector<DirEntry>, VfsError> List(core::StrView directory) const = 0;
 

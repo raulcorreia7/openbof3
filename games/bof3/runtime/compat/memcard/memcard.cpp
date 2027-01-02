@@ -23,7 +23,7 @@
 #include <utility>
 #include <vector>
 
-#if defined(_WIN32)
+#ifdef _WIN32
   #include <direct.h>
   #include <fcntl.h>
   #include <io.h>
@@ -306,6 +306,9 @@ Str ParentPath(StrView path) {
 }
 
 bool MakeDirsRecursive(StrView dir) {
+#ifndef _WIN32
+    constexpr mode_t kSaveDirMode = S_IRWXU | S_IRGRP | S_IXGRP | S_IROTH | S_IXOTH;
+#endif
     if (dir.empty()) return true;
     Str cur;
     cur.reserve(dir.size());
@@ -313,19 +316,19 @@ bool MakeDirsRecursive(StrView dir) {
         const char ch = dir[i];
         cur.push_back(ch);
         if ((ch == '/' || ch == '\\') && i > 0u) {
-#if defined(_WIN32)
+#ifdef _WIN32
             (void)::_mkdir(cur.c_str());
 #else
-            (void)::mkdir(cur.c_str(), 0755);
+            (void)::mkdir(cur.c_str(), kSaveDirMode);
 #endif
         }
     }
-#if defined(_WIN32)
+#ifdef _WIN32
     (void)::_mkdir(cur.c_str());
     struct _stat64 st{};
     return ::_stat64(cur.c_str(), &st) == 0 && (st.st_mode & _S_IFDIR) != 0;
 #else
-    (void)::mkdir(cur.c_str(), 0755);
+    (void)::mkdir(cur.c_str(), kSaveDirMode);
     struct stat st{};
     return ::stat(cur.c_str(), &st) == 0 && S_ISDIR(st.st_mode);
 #endif
@@ -333,7 +336,7 @@ bool MakeDirsRecursive(StrView dir) {
 
 bool FileExists(const Str& path) noexcept {
     if (path.empty()) return false;
-#if defined(_WIN32)
+#ifdef _WIN32
     struct _stat64 st{};
     return ::_stat64(path.c_str(), &st) == 0;
 #else
@@ -343,7 +346,7 @@ bool FileExists(const Str& path) noexcept {
 }
 
 bool ReadCardFile(const Str& path, std::vector<u8>& out) {
-#if defined(_WIN32)
+#ifdef _WIN32
     const int fd = ::_open(path.c_str(), _O_RDONLY | _O_BINARY);
 #else
     const int fd = ::open(path.c_str(), O_RDONLY);
@@ -352,7 +355,7 @@ bool ReadCardFile(const Str& path, std::vector<u8>& out) {
     out.resize(kMemCardSize);
     usize total = 0u;
     while (total < kMemCardSize) {
-#if defined(_WIN32)
+#ifdef _WIN32
         const int n = ::_read(fd, out.data() + total, static_cast<unsigned>(kMemCardSize - total));
 #else
         const isize n = ::read(fd, out.data() + total, kMemCardSize - total);
@@ -360,7 +363,7 @@ bool ReadCardFile(const Str& path, std::vector<u8>& out) {
         if (n <= 0) break;
         total += static_cast<usize>(n);
     }
-#if defined(_WIN32)
+#ifdef _WIN32
     ::_close(fd);
 #else
     ::close(fd);
@@ -373,7 +376,7 @@ bool WriteCardFileAtomic(const Str& path, std::span<const u8> data) {
     const Str parent = ParentPath(path);
     if (!parent.empty()) (void)MakeDirsRecursive(parent);
     const Str tmp = path + ".tmp";
-#if defined(_WIN32)
+#ifdef _WIN32
     const int fd = ::_open(tmp.c_str(), _O_WRONLY | _O_CREAT | _O_TRUNC | _O_BINARY, _S_IREAD | _S_IWRITE);
 #else
     const int fd = ::open(tmp.c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0644);
@@ -382,7 +385,7 @@ bool WriteCardFileAtomic(const Str& path, std::span<const u8> data) {
     usize written = 0u;
     bool ok = true;
     while (written < data.size()) {
-#if defined(_WIN32)
+#ifdef _WIN32
         const int n = ::_write(fd, data.data() + written, static_cast<unsigned>(data.size() - written));
 #else
         const isize n = ::write(fd, data.data() + written, data.size() - written);
@@ -393,7 +396,7 @@ bool WriteCardFileAtomic(const Str& path, std::span<const u8> data) {
         }
         written += static_cast<usize>(n);
     }
-#if defined(_WIN32)
+#ifdef _WIN32
     ::_close(fd);
 #else
     ::close(fd);
@@ -402,7 +405,7 @@ bool WriteCardFileAtomic(const Str& path, std::span<const u8> data) {
         (void)std::remove(tmp.c_str());
         return false;
     }
-#if defined(_WIN32)
+#ifdef _WIN32
     (void)std::remove(path.c_str());
 #endif
     if (std::rename(tmp.c_str(), path.c_str()) != 0) {
@@ -755,16 +758,14 @@ i32 MemoryCards::TransferCardFd(int fd, void* buf, usize count, bool is_write) {
 }
 
 void MemoryCards::Configure(StrView save_dir) {
+    FlushDirty();
     m_disk_store.SetSaveDir(save_dir);
-    SetStore(m_disk_store.Active() ? static_cast<ICardStore*>(&m_disk_store) : nullptr);
+    LoadStore(m_disk_store.Active() ? static_cast<ICardStore*>(&m_disk_store) : nullptr);
 }
 
 void MemoryCards::SetStore(ICardStore* store) {
-    m_store = store;
-    if (m_store != nullptr) {
-        m_store->EnsureReady();
-    }
-    Reset();
+    FlushDirty();
+    LoadStore(store);
 }
 
 void MemoryCards::SetCardName(int port, std::string_view name) {
@@ -818,7 +819,12 @@ void MemoryCards::FlushDirty() {
 }
 
 void MemoryCards::Reset() {
-    FlushDirty();
+    SetStore(m_store);
+}
+
+void MemoryCards::LoadStore(ICardStore* store) {
+    m_store = store;
+    if (m_store != nullptr) m_store->EnsureReady();
     CloseFiles();
     m_search = SearchState{};
     m_suppress_new = false;
@@ -1045,7 +1051,7 @@ bool MemoryCards::RestoreSnapshot(std::span<const u8> data) {
 Str ResolveSaveDir(StrView settings_dir, bool headless, StrView cli_override) {
     if (!cli_override.empty()) return Str(cli_override);
     if (const char* env_dir = std::getenv("BOF3_SAVE_DIR"); env_dir != nullptr && env_dir[0] != '\0') {
-        return Str(env_dir);
+        return {env_dir};
     }
     return (headless || settings_dir.empty()) ? Str{} : JoinPath(settings_dir, "saves");
 }

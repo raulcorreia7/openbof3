@@ -192,6 +192,7 @@ struct Hd2dPostConfig {
     bool hide_painted_shadows = false;
     bool radiance_all_lighting = false;
     bool precise_geometry = true;
+    bool fxaa = false;
     u8 color_grade = 0u;
     u8 hdr_mode = 0u;
     f32 hdr_peak_nits = 1000.0f;
@@ -207,6 +208,11 @@ struct Hd2dPostConfig {
     u8 occlusion_reveal = 0u;
     f32 occlusion_reveal_strength = 0.70f;
     f32 occlusion_reveal_softness = 0.50f;
+
+    [[nodiscard]] constexpr bool HasShadowEffects() const noexcept {
+        return modern_shadows || soft_shadows != LightingQuality::Off || ambient_occlusion != LightingQuality::Off ||
+               contact_shadows != EffectIntensity::Off;
+    }
 };
 
 enum class OcclusionRevealMode : u8 {

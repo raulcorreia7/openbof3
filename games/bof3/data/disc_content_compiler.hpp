@@ -7,17 +7,29 @@
 
 #include <bof3/data/prototype_schema.hpp>
 #include <engine/core/vfs/overlay.hpp>
+#include <engine/core/vfs/source.hpp>
 
+#include <concepts>
 #include <cstring>
 #include <format>
 #include <functional>
+#include <memory>
+#include <type_traits>
 #include <vector>
 
 namespace bof3::data {
 
+namespace catalog_text {
+[[nodiscard]] Str DecodeNameBytes(ByteSpan bytes);
+[[nodiscard]] Str ImportedDialogueKey(StrView area_path, u32 slot);
+[[nodiscard]] Str DialogueDisplayText(StrView translation);
+} // namespace catalog_text
+
 struct DiscContentReader {
     std::function<Opt<std::vector<byte>>(StrView path)> read_file{};
     std::function<std::vector<Str>()> list_area_paths{};
+    // Optional. A null result keeps the read_file path for whole-file sources.
+    std::function<std::unique_ptr<io::ByteSource>(StrView path)> open_area{};
 };
 
 struct CompileOptions {
@@ -41,9 +53,15 @@ public:
     [[nodiscard]] static Expected<PrototypeCatalog, Str> CompileFromDisc(DiscSourceT& disc,
                                                                          const CompileOptions& options = {}) {
         DiscContentReader reader{};
+        if constexpr (requires(StrView path) {
+                          { disc.OpenFileRange(path) } -> std::convertible_to<std::unique_ptr<io::ByteSource>>;
+                      }) {
+            reader.open_area = [&disc](StrView path) { return disc.OpenFileRange(path); };
+        }
         reader.read_file = [&disc](StrView rel_path) -> Opt<std::vector<byte>> {
             auto raw = disc.ReadFile(rel_path);
             if (!raw.has_value() || raw->empty()) return std::nullopt;
+            if constexpr (std::is_same_v<decltype(raw), Opt<std::vector<byte>>>) return raw;
             std::vector<byte> out(raw->size());
             std::memcpy(out.data(), raw->data(), raw->size());
             return out;
@@ -62,6 +80,10 @@ public:
         };
         return Compile(reader, options);
     }
+
+private:
+    static void CompileAreas(const DiscContentReader& reader, const CompileOptions& options, ByteSpan battle_payload,
+                             usize ability_count, PrototypeCatalog& catalog);
 };
 
 } // namespace bof3::data

@@ -1,5 +1,7 @@
 #pragma once
 
+#include <limits>
+
 // Unified world lighting, weather atmosphere, GI/PBR parameters, and
 // dynamic light-direction character cast/contact shadow solver shared across
 // 2D sprites, 3D meshes, water surfaces, weather particles, and modernized assets.
@@ -32,13 +34,15 @@ inline constexpr usize kMaxUnifiedLocalLights = gfx::kMaxUnifiedLocalLightsContr
 static_assert(kMaxUnifiedLocalLights == 64u);
 inline constexpr usize kMaxSmoothedShadowEntities = 256u;
 inline constexpr usize kMaxWingRevealEntities = 256u;
-inline constexpr f32 kDefaultShadowSmoothTauSec = 0.085f;
+inline constexpr f32 kDefaultShadowSmoothTauSec = 1.0f / 30.0f;
+inline constexpr f32 kShadowIsoYScale = 0.52f;
 inline constexpr f32 kDefaultShadowCutDistancePx = 48.0f;
 inline constexpr f32 kDefaultWingRevealDurationSec = 0.35f;
 inline constexpr u32 kLightFlagDetails = 1u;
 inline constexpr u32 kLightFlagModernShadows = 2u;
 inline constexpr u32 kLightFlagModernLighting = 4u;
 inline constexpr u32 kLightFlagHidePaintedShadows = 8u;
+inline constexpr u32 kLightFlagPaletteBlend = 16u;
 
 struct WorldCameraAnchor {
     Vec2 world_xz{0.0f, 0.0f};
@@ -71,7 +75,16 @@ struct SurfaceBiomeDesc {
     f32 particle_curl_strength = 0.18f;
 };
 
+// Shared by projected triangles, billboards and retained world meshes.
+struct alignas(16) LightCameraUniforms {
+    Vec4 eye_near{};
+    Vec4 right_half_focal{};
+    Vec4 up_half_focal{};
+    Vec4 forward_far{};
+};
+
 struct UnifiedLocalLight {
+    Vec4 world_pos_rad{};
     Vec3 screen_pos{0.5f, 0.5f, 0.0f};
     f32 screen_radius = 0.0f;
     Vec3 linear_color{0.0f, 0.0f, 0.0f};
@@ -88,6 +101,7 @@ struct WorldLightingState {
     Vec3 sun_color{1.0f, 0.96f, 0.88f};
     f32 sun_intensity = 1.0f;
     Vec3 ambient_color{0.66f, 0.61f, 0.54f};
+    Vec3 palette_balance{0.0f};
     f32 hd_mix = 0.0f;
     f32 gi_strength = 0.0f;
     f32 pbr_strength = 0.0f;
@@ -95,6 +109,7 @@ struct WorldLightingState {
     f32 ao_strength = 0.0f;
     f32 anim_time_sec = 0.0f;
     UVec2 viewport{1280u, 720u};
+    LightCameraUniforms light_camera{};
     std::array<UnifiedLocalLight, kMaxUnifiedLocalLights> local_lights{};
     u32 local_light_count = 0u;
     u32 light_flags = 0u;
@@ -138,12 +153,14 @@ struct alignas(16) UnifiedSceneHdUniforms {
     std::array<Vec4, kMaxUnifiedLocalLights> local_pos_rad{};
     std::array<Vec4, kMaxUnifiedLocalLights> local_col_int{};
     Vec4 occlusion_reveal{};  // x=mode(0..7), y=wall_opacity, z=rim_intensity, w=edge_softness
-    Vec4 material_meta{};     // x=has_normal, y=has_orm, z=has_emissive, w=packed_receiver_flags
+    Vec4 material_meta{};     // x=normal (0 absent, 1 XYZ, 2 XY), y=has_orm, z=has_emissive, w=packed_receiver_flags
     Vec4 battle_occlusion{};  // x=is_battle, y=battle_side(0/1/2), z=focus_u, w=focus_v
     Vec4 continuity_params{}; // x=ambient_scale, y=water_intensity, z=grade_strength, w=shadow_opacity
+    LightCameraUniforms light_camera{};
 };
 
-static_assert(sizeof(UnifiedSceneHdUniforms) == 2240u, "UnifiedSceneHdUniforms must match std140 layout");
+static_assert(offsetof(UnifiedSceneHdUniforms, light_camera) == 2240u);
+static_assert(sizeof(UnifiedSceneHdUniforms) == 2304u, "UnifiedSceneHdUniforms must match std140 layout");
 static_assert(alignof(UnifiedSceneHdUniforms) == 16u);
 static_assert(offsetof(UnifiedSceneHdUniforms, local_pos_rad) == 128u);
 static_assert(offsetof(UnifiedSceneHdUniforms, local_col_int) == 1152u);
@@ -217,12 +234,14 @@ private:
 
 [[nodiscard]] WorldLightingState BuildWorldLightingState(const sim::SceneEnvironment& env, const Hd2dPostConfig& post,
                                                          const VisualFxSystem& fx, WeatherParticlePool& pool,
-                                                         UVec2 viewport, f32 anim_time_sec) noexcept;
+                                                         UVec2 viewport, f32 anim_time_sec,
+                                                         const internal::WorldCameraBasis* camera = nullptr) noexcept;
 
 [[nodiscard]] Vec2 ProjectSunShadow(Vec3 sun_direction, const WorldCameraAnchor& camera) noexcept;
 
 [[nodiscard]] CharacterShadowProjection SolveCharacterShadow(Vec2 foot_screen_px, f32 radius_px, f32 height_px,
-                                                             const WorldLightingState& lighting) noexcept;
+                                                             const WorldLightingState& lighting,
+                                                             f32 support_depth = 0.0f) noexcept;
 
 struct ShadowCameraView {
     Vec3 eye{0.0f, 0.0f, 12.0f};
@@ -233,6 +252,7 @@ struct ShadowCameraView {
     f32 focal_y = 2.133333f;
     f32 near_plane = 0.05f;
     f32 far_plane = 128.0f;
+    f32 caster_near = std::numeric_limits<f32>::max();
 };
 
 [[nodiscard]] UnifiedSceneHdUniforms BuildUnifiedSceneHdUniforms(const WorldLightingState& lighting,

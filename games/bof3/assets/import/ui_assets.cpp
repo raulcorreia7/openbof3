@@ -48,14 +48,10 @@ struct VillageSpec {
 };
 constexpr VillageSpec kVillage{};
 
-struct RegionSpec {
-    u32 clut, x, y, w, h;
-};
 constexpr RegionSpec kNight{4u, 256u, 96u, 256u, 88u};
 constexpr RegionSpec kDunes{4u, 336u, 192u, 80u, 20u};
 constexpr RegionSpec kNewGame{2u, 0u, 0u, 128u, 16u};
 constexpr RegionSpec kLoadGame{2u, 0u, 16u, 144u, 16u};
-constexpr RegionSpec kCursor{2u, 204u, 156u, 24u, 12u};
 constexpr RegionSpec kTrademark{0u, 96u, 60u, 12u, 10u};
 constexpr u16 kTravelerActor = 680u;
 constexpr usize kTravelerWalkFrames = 6u;
@@ -64,8 +60,6 @@ constexpr usize kWellFirstPose = 8u;
 constexpr usize kWellLoopPose = 9u;
 constexpr u32 kWellLoopFrames = 3u;
 constexpr usize kWellEndPose = 12u;
-constexpr u32 kLatinW = 248u, kLatinH = 72u, kLatinRowH = 36u, kLatinY0 = 72u, kLatinAltClut = 7u;
-constexpr u32 kCmdCount = 14u, kCmdCols = 7u, kCmdClutBase = 8u, kCmdSize = 24u;
 
 void Title(std::vector<RenderImage>& art, const CatalogSource& disc) {
     const auto demo = ReadArchive(disc, "bin/etc/demo.emi");
@@ -209,8 +203,8 @@ std::vector<RenderImage> LoadArt(const CatalogSource& disc) {
     std::vector<RenderImage> art(std::to_underlying(UIArt::Count));
     Title(art, disc);
     const auto start = ReadArchive(disc, "bin/etc/start.emi");
-    const auto options = Texture(start, 0x1c000200u);
-    const auto option_colors = Palette(start, 0x80033e00u);
+    const auto options = Texture(start, kLabelUpload);
+    const auto option_colors = Palette(start, kLabelPalette);
     const Sheet labels{options, option_colors, kBpp4};
     art[std::to_underlying(UIArt::NewGame)] =
         Region(labels, kNewGame.clut, kNewGame.x, kNewGame.y, kNewGame.w, kNewGame.h);
@@ -218,27 +212,24 @@ std::vector<RenderImage> LoadArt(const CatalogSource& disc) {
         Region(labels, kLoadGame.clut, kLoadGame.x, kLoadGame.y, kLoadGame.w, kLoadGame.h);
 
     const auto first = ReadArchive(disc, "bin/etc/first.emi");
-    const auto font = Texture(first, 0x1e000200u);
-    const auto text_colors = Palette(first, 0x80033800u);
+    const auto font = Texture(first, kFontUpload);
+    const auto text_colors = Palette(first, kTextPalette);
     const Sheet font_sheet{font, text_colors, kBpp4};
     art[std::to_underlying(UIArt::Cursor)] =
         Region(font_sheet, kCursor.clut, kCursor.x, kCursor.y, kCursor.w, kCursor.h);
     art[std::to_underlying(UIArt::Trademark)] =
         Region(font_sheet, kTrademark.clut, kTrademark.x, kTrademark.y, kTrademark.w, kTrademark.h);
-    // Palette 7 omits the drop shadow, preserving the counters of dark glyphs on selected rows.
-    art[std::to_underlying(UIArt::Latin)] = Decode(kLatinW, kLatinH, [&](u32 x, u32 y) {
-        return font_sheet.Sample(x, kLatinY0 + y % kLatinRowH, y < kLatinRowH ? 0u : kLatinAltClut);
-    });
-    const auto commands = Texture(first, 0x080f0201u);
+    art[std::to_underlying(UIArt::Latin)] = DecodeLatin(font_sheet);
+    const auto commands = Texture(first, kCommandUpload);
     const Sheet cmd_sheet{commands, text_colors, kBpp4};
     for (u32 i = 0; i < kCmdCount; ++i) {
         art[std::to_underlying(UIArt::Commands) + i] =
             Region(cmd_sheet, kCmdClutBase + i / kCmdCols, i % kCmdCols * kCmdSize, 0u, kCmdSize, kCmdSize);
     }
 
-    const auto frame_colors = Palette(first, 0x80033a00u);
-    const auto faces = Texture(first, 0x1c080200u);
-    const auto face_colors = Palette(first, 0x80033c00u);
+    const auto frame_colors = Palette(first, kFramePalette);
+    const auto faces = Texture(first, kFaceUpload);
+    const auto face_colors = Palette(first, kFacePalette);
     DecodeMenuChrome(art, start, font, text_colors, frame_colors, face_colors);
     // Stored in actor_index order: Ryu, Nina, Rei, Teepo, Momo, Peco, Garr.
     usize face = std::to_underlying(UIArt::Portraits);

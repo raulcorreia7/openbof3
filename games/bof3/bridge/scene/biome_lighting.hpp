@@ -38,7 +38,7 @@ struct BiomeLightingProfile {
     f32 sun_min_z = -1.0f;
     u8 weather_kind = 0u;
     f32 weather_intensity = 0.0f;
-    u8 phase = 1u; // PresentationPhase: Overworld=0, Field=1, Battle=2, Casting=3, Camp=4, Menu=5, Fishing=8.
+    sdk::PresentationPhase phase = sdk::PresentationPhase::Field;
     bool interior = true;
 };
 

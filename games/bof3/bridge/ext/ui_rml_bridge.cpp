@@ -1,182 +1,96 @@
-#include "games/bof3/bridge/ext/ui_rml_bridge.hpp"
-
+#include <engine/core/format_adapters.hpp>
+#include <engine/core/types.hpp>
 #include <engine/sim/mod_gui.hpp>
 
-#include "games/bof3/bridge/ext/hook_bridge.hpp"
+#include "compat/memcard/memcard.h"
 #include "games/bof3/bridge/ext/text_i18n_bridge.hpp"
+#include "games/bof3/bridge/ext/ui_bindings.hpp"
 #include "games/bof3/bridge/host/port.h"
 #include "games/bof3/bridge/scene/scene_classifier.hpp"
+#include "games/bof3/bridge/scene/scene_hooks.hpp"
 
 #include <algorithm>
 #include <array>
 #include <format>
+#include <limits>
+#include <span>
+#include <utility>
 #include <vector>
 
 extern "C" {
 #include "area/map.h"
-#include "battle/records.h"
+#include "audio/audio.h"
+#include "common/fixed.h"
+#include "engine/slus/slus.h"
 #include "engine/state/mode/mode.h"
-#include "game/character.h"
+#include "game.h"
 #include "game/game.h"
-#include "game/gene.h"
 #include "game/state.h"
+#include "game/text.h"
 #include "match/bss_aliases.h"
 #include "menu/gameui.h"
 #include "menu/save_data.h"
+#include "overlays/menu/shop/00/shop_00.h"
+#include "overlays/menu/start/08/start_08.h"
 #include "slus/data.h"
+#include "slus/exports.h"
 #include "sys/sched.h"
+
+// Overlay-local tables retain their own storage even when they share the same retail address.
+extern u8 g_SaveSlotFirstStart PSYQ_SYMBOL("g_SaveSlotFirst__emi_etc_start_08");
+extern u8 g_SaveSlotCountStart PSYQ_SYMBOL("g_SaveSlotCount__emi_etc_start_08");
+extern SaveSlotRow g_SaveSlotsStart[SAVE_SLOT_ROW_COUNT] PSYQ_SYMBOL("g_SaveSlots__emi_etc_start_08");
+extern u8 g_SaveSlotFirstShop PSYQ_SYMBOL("g_SaveSlotFirst__emi_etc_shop_00");
+extern u8 g_SaveSlotCountShop PSYQ_SYMBOL("g_SaveSlotCount__emi_etc_shop_00");
+extern SaveSlotRow g_SaveSlotsShop[SAVE_SLOT_ROW_COUNT] PSYQ_SYMBOL("g_SaveSlots__emi_etc_shop_00");
 }
 
 namespace bof3::bridge {
-namespace {
+namespace bindings {
+[[nodiscard]] static char NamePunctuation(u8 c) {
+    switch (c) {
+    case ' ':
+    case STRING_SPACE:
+        return ' ';
+    case STRING_LPAREN:
+        return '(';
+    case STRING_RPAREN:
+        return ')';
+    case STRING_COMMA:
+    case STRING_FULLWIDTH_COMMA:
+        return ',';
+    case STRING_HYPHEN:
+        return '-';
+    case STRING_PERIOD:
+        return '.';
+    case STRING_QUESTION:
+        return '?';
+    case STRING_EXCLAMATION:
+        return '!';
+    case STRING_PLUS:
+        return '+';
+    case STRING_APOSTROPHE:
+        return '\'';
+    case STRING_FULLWIDTH_COLON:
+        return ':';
+    default:
+        return 0;
+    }
+}
 
-constexpr u32 kBitFieldHud = 1u << static_cast<u32>(UiScreenId::FieldHud);
-constexpr u32 kBitBattleHud = 1u << static_cast<u32>(UiScreenId::BattleHud);
-constexpr u32 kBitCampMenu = 1u << static_cast<u32>(UiScreenId::CampMenu);
-constexpr u32 kBitDialogue = 1u << static_cast<u32>(UiScreenId::Dialogue);
-constexpr u32 kBitShop = 1u << static_cast<u32>(UiScreenId::Shop);
-constexpr u32 kBitTitle = 1u << static_cast<u32>(UiScreenId::Title);
-constexpr u32 kBitSettings = 1u << static_cast<u32>(UiScreenId::Settings);
-constexpr u32 kBitWorldMap = 1u << static_cast<u32>(UiScreenId::WorldMap);
-constexpr u32 kBitFishing = 1u << static_cast<u32>(UiScreenId::Fishing);
-constexpr u32 kBitFairyVillage = 1u << static_cast<u32>(UiScreenId::FairyVillage);
-constexpr u32 kBitSaveBrowser = 1u << static_cast<u32>(UiScreenId::SaveBrowser);
-constexpr u32 kBitModWidgets = 1u << static_cast<u32>(UiScreenId::ModWidgets);
+static bool IsNameLetterOrDigit(u8 c) {
+    return (c >= '0' && c <= '9') || (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z');
+}
 
-constexpr std::array<StrView, 11> kPartyNames{{
-    "Ryu",
-    "Nina",
-    "Garr",
-    "Teepo",
-    "Rei",
-    "Momo",
-    "Peco",
-    "Ryu",
-    "Nina",
-    "Ryu",
-    "Whelp",
-}};
-
-constexpr std::array<StrView, 11> kPartyTags{{
-    "RY",
-    "NI",
-    "GA",
-    "TE",
-    "RE",
-    "MO",
-    "PE",
-    "RY",
-    "NI",
-    "RY",
-    "WH",
-}};
-
-constexpr std::array<StrView, 11> kPartyPortraitSrc{{
-    "game://ui/portrait_ryu.png",
-    "game://ui/portrait_nina.png",
-    "game://ui/portrait_garr.png",
-    "game://ui/portrait_teepo.png",
-    "game://ui/portrait_rei.png",
-    "game://ui/portrait_momo.png",
-    "game://ui/portrait_peco.png",
-    "game://ui/portrait_ryu.png",
-    "game://ui/portrait_nina.png",
-    "game://ui/portrait_ryu.png",
-    "game://ui/portrait_ryu.png",
-}};
-
-struct GeneCatalogRow {
-    StrView name{};
-    i64 ap_cost = 0;
-};
-
-constexpr std::array<GeneCatalogRow, GENE_ID_COUNT> kDragonGeneCatalog{{
-    {"Flame", 3},
-    {"Frost", 3},
-    {"Thunder", 3},
-    {"Shadow", 3},
-    {"Radiance", 3},
-    {"Force", 5},
-    {"Defender", 5},
-    {"Eldritch", 5},
-    {"Miracle", 6},
-    {"Gross", 4},
-    {"Thorn", 4},
-    {"Reverse", 4},
-    {"Mutant", 4},
-    {"???", 6},
-    {"Trance", 6},
-    {"Failure", 2},
-    {"Fusion", 6},
-    {"Infinity", 8},
-}};
-
-constexpr std::array<StrView, 5> kCampCategoryLabels{{
-    "Consumables",
-    "Weapons",
-    "Armor",
-    "Accessories",
-    "Vital",
-}};
-
-constexpr std::array<StrView, 5> kCampCategoryLabelsJa{{
-    "道具",
-    "武器",
-    "防具",
-    "アクセサリ",
-    "大事なもの",
-}};
-
-[[nodiscard]] Str DecodeBof3Name(const u8* bytes, usize max_len) {
+Str DecodeBof3Name(const u8* bytes, usize max_len) {
     if (bytes == nullptr || max_len == 0u) return {};
     Str out;
     out.reserve(max_len);
     for (usize i = 0u; i < max_len; ++i) {
         const u8 c = bytes[i];
         if (c == 0x00u) break;
-        if ((c >= '0' && c <= '9') || (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z')) {
-            out.push_back(static_cast<char>(c));
-            continue;
-        }
-        switch (c) {
-        case 0x20u:
-        case 0xFFu:
-            out.push_back(' ');
-            break;
-        case 0x3Au:
-            out.push_back('(');
-            break;
-        case 0x3Bu:
-            out.push_back(')');
-            break;
-        case 0x3Cu:
-        case 0x8Du:
-            out.push_back(',');
-            break;
-        case 0x3Du:
-            out.push_back('-');
-            break;
-        case 0x3Eu:
-            out.push_back('.');
-            break;
-        case 0x5Cu:
-            out.push_back('?');
-            break;
-        case 0x5Du:
-            out.push_back('!');
-            break;
-        case 0x8Bu:
-            out.push_back('+');
-            break;
-        case 0x8Eu:
-            out.push_back('\'');
-            break;
-        case 0x8Fu:
-            out.push_back(':');
-            break;
-        default:
-            break;
-        }
+        const char ch = IsNameLetterOrDigit(c) ? static_cast<char>(c) : NamePunctuation(c);
+        if (ch) out.push_back(ch);
     }
     while (!out.empty() && out.back() == ' ') out.pop_back();
     const usize first = out.find_first_not_of(' ');
@@ -185,49 +99,49 @@ constexpr std::array<StrView, 5> kCampCategoryLabelsJa{{
     return out;
 }
 
-[[nodiscard]] Str ReadLiveCharacterName(u32 character_id) {
-    if (g_SysThreads[0].entry != Game_UpdateMain || character_id > CHAR_ID_WHELP) return {};
-    if (g_GameMode == GAME_MODE_BATTLE && g_Battle.party_count > 0u) {
-        const u32 count = std::min<u32>(g_Battle.party_count, static_cast<u32>(kWorldPartyCapacity));
-        for (u32 slot = 0u; slot < count; ++slot) {
-            if (g_Game.members[slot].chr.character_id == character_id) {
-                Str decoded = DecodeBof3Name(g_Game.members[slot].chr.name, CHARACTER_NAME_LENGTH);
-                if (!decoded.empty()) return decoded;
-            }
-        }
-    }
-    const u8 roster_slot = g_CharSlot[character_id];
-    if (roster_slot < CHAR_INDEX_COUNT) {
-        Str decoded = DecodeBof3Name(g_SaveData.characters[roster_slot].name, CHARACTER_NAME_LENGTH);
-        if (!decoded.empty()) return decoded;
+// Use the same override order as the host. A missing or malformed
+// image must not make the game drop its native layer.
+struct UiImageSize {
+    u32 width{}, height{};
+    bool operator==(const UiImageSize&) const = default;
+};
+
+[[nodiscard]] static UiImageSize ReadUiImageSize(const UiFiles& vfs, const char* direct, const char* cooked, u32 width,
+                                                 u32 height) {
+    constexpr usize kMaxImageBytes = 256u * 1024u;
+    for (const char* path : {direct, cooked}) {
+        sdk::FileStat info{};
+        if (!vfs.StatFile(path, &info) || !info.exists) continue;
+        if (info.is_directory || !info.size || info.size > kMaxImageBytes) return {};
+        std::vector<u8> bytes(static_cast<::core::usize>(info.size));
+        ::core::usize read = 0;
+        if (!vfs.ReadFile(path, bytes.data(), bytes.size(), &read) || read != bytes.size()) return {};
+        const auto image = ::core::DecodeImage(
+            std::as_bytes(std::span{bytes}), {.max_dimension = std::max(width, height), .max_pixels = width * height});
+        if (!image) return {};
+        return {image->width, image->height};
     }
     return {};
 }
 
-[[nodiscard]] Str ReadLiveBattleEnemyName(u32 battle_slot, u32 enemy_type) {
-    if (g_SysThreads[0].entry != Game_UpdateMain || g_GameMode != GAME_MODE_BATTLE) return {};
-    const u32 count = std::min<u32>(g_Battle.enemy_count, static_cast<u32>(BATTLE_ENEMY_SLOT_COUNT));
-    for (u32 i = 0u; i < count; ++i) {
-        const EnemyBattler& battler = g_BattleEnemyBattlers[i];
-        if (!battler.header.flags || battler.stats.max_hp == 0) continue;
-        if (battler.slot == battle_slot) {
-            Str decoded = DecodeBof3Name(battler.name, ENEMY_NAME_LENGTH);
-            if (!decoded.empty()) return decoded;
-        }
-    }
-    for (u32 i = 0u; i < count; ++i) {
-        const EnemyBattler& battler = g_BattleEnemyBattlers[i];
-        if (!battler.header.flags || battler.stats.max_hp == 0) continue;
-        if (battler.enemy_id.byte.type == enemy_type) {
-            Str decoded = DecodeBof3Name(battler.name, ENEMY_NAME_LENGTH);
-            if (!decoded.empty()) return decoded;
-        }
-    }
-    return {};
+bool HasUiImage(const UiFiles& vfs, const char* direct, const char* cooked, u32 width, u32 height) {
+    return ReadUiImageSize(vfs, direct, cooked, width, height) == UiImageSize{width, height};
 }
 
+LatinSheet ReadLatinSheet(const UiFiles& files) {
+    constexpr UiImageSize kPage{kTextureExtent, 2u * kLatinStrip};
+    const auto size =
+        ReadUiImageSize(files, "ui/chrome/latin.png", "legacy-cooked/ui/chrome/latin.png", kPage.width, kPage.height);
+    if (size == kPage) return LatinSheet::Page;
+    if (size == UiImageSize{kLatinWidth, kPackedLatinHeight}) return LatinSheet::Packed;
+    return LatinSheet::Missing;
+}
+
+} // namespace bindings
+using namespace bindings;
+namespace {
 struct ScreenEntry {
-    StrView id{};
+    const char* id = "";
     UiScreenId screen = UiScreenId::FieldHud;
     bool bridge_managed = true;
 };
@@ -242,19 +156,102 @@ constexpr std::array<ScreenEntry, 12> kOverlayScreens{{
     {"settings_and_mods", UiScreenId::Settings, false},
     {"world_map", UiScreenId::WorldMap, true},
     {"fishing_hud", UiScreenId::Fishing, true},
-    {"fairy_village", UiScreenId::FairyVillage, false},
+    {"fairy_village", UiScreenId::FairyVillage, true},
     {"save_browser", UiScreenId::SaveBrowser, false},
     {"mod_widgets", UiScreenId::ModWidgets, true},
 }};
 
-constexpr u32 kBridgeManagedMask =
-    kBitFieldHud | kBitBattleHud | kBitCampMenu | kBitDialogue | kBitShop | kBitWorldMap | kBitFishing | kBitModWidgets;
+constexpr u32 kBridgeManagedMask = kBitFieldHud | kBitBattleHud | kBitCampMenu | kBitDialogue | kBitShop |
+                                   kBitWorldMap | kBitFishing | kBitFairyVillage | kBitModWidgets;
 
 [[nodiscard]] u32 ScreenBitForId(StrView screen_id) noexcept {
     for (const ScreenEntry& entry : kOverlayScreens) {
         if (entry.id == screen_id) return 1u << static_cast<u32>(entry.screen);
     }
     return 0u;
+}
+
+[[nodiscard]] StrView ResolveMapRegion(u32 area) noexcept {
+    struct Region {
+        u32 id;
+        StrView name;
+    };
+    static constexpr Region kRegions[] = {
+        {AREA_ID_YRAAL_WORLD_MAP, "Yraal"},
+        {AREA_ID_YRAAL_WORLD_MAP_BEFORE_NUE, "Yraal"},
+        {AREA_ID_WYNDIA_WORLD_MAP, "Wyndia"},
+        {AREA_ID_MOMO_TOWER_WORLD_MAP, "Momo's Tower"},
+        {AREA_ID_RHAPALA_WORLD_MAP, "Rhapala"},
+        {AREA_ID_URKAN_TAPA_WORLD_MAP, "Urkan Tapa"},
+        {AREA_ID_TIDAL_CAVES_ENTRANCE, "Tidal Caves"},
+        {AREA_ID_DAUNA_WORLD_MAP, "Dauna"},
+        {AREA_ID_STEEL_BEACH_MAP, "Steel Beach"},
+        {AREA_ID_KOMBINAT_WORLD_MAP, "Kombinat"},
+        {AREA_ID_DRAGNIER_WORLD_MAP, "Dragnier"},
+        {AREA_ID_DESERT_OF_DEATH_MAP, "Desert of Death"},
+    };
+    for (const auto& region : kRegions)
+        if (region.id == area) return region.name;
+    return {};
+}
+
+[[nodiscard]] StrView ResolveFishingSpot(u32 area) noexcept {
+    switch (area) {
+    case AREA_ID_FISHING_YRAAL:
+        return "Yraal";
+    case AREA_ID_FISHING_RHAPALA:
+        return "Rhapala";
+    case AREA_ID_FISHING_DAUNA:
+        return "Dauna";
+    default:
+        return {};
+    }
+}
+
+[[nodiscard]] StrView ReadFishingPhase() noexcept {
+    // The pond overlay dispatches FishingSceneMode from the leader's step. Entry, reset,
+    // survey and exit have no live equipment HUD.
+    constexpr StrView kPhases[]{"", "Ready", "Casting", "Waiting", "Hooked", "Snagged", "Line broke", "Escaped"};
+    const usize step = g_Game.members[0].header.step;
+    return step < std::size(kPhases) ? kPhases[step] : StrView{};
+}
+
+constexpr u8 kFishingMenuStep = 9u; // FishingSceneMode::FISHING_SCENE_MENU
+
+[[nodiscard]] StrView SelectFishingHUD(const WorldState& world) noexcept {
+    if ((g_GameArea.request_flags & AREA_LOAD_FLAG_FISHING) == 0u || world.area_id != g_GameArea.area_id ||
+        ResolveFishingSpot(world.area_id).empty())
+        return {};
+    if (g_Game.members[0].header.step == kFishingMenuStep) return "fishing_hud";
+    if (ReadFishingPhase().empty()) return {};
+    const auto& gear = g_SaveData.fishing_equipment;
+    if (gear.rod_id < ACCESSORY_WOODEN_ROD || gear.rod_id > ACCESSORY_MASTERS_ROD || gear.lure_id < ACCESSORY_WORM ||
+        gear.lure_id > ACCESSORY_DING_FROG ||
+        gear.rod_id >= HookSystem::TableCounts::Get("accessories", ACCESSORY_COUNT))
+        return {};
+    return "fishing_hud";
+}
+
+[[nodiscard]] StrView SelectFieldHUD(const WorldState& world) noexcept {
+    if ((g_GameArea.request_flags & AREA_LOAD_FLAG_FAIRY_VILLAGE) != 0u) {
+        if (world.area_id != g_GameArea.area_id || world.area_id < AREA_ID_FAIRY_VILLAGE_DOLPHIN ||
+            world.area_id > AREA_ID_FAIRY_VILLAGE_185 || g_SaveData.fairy_count < 0)
+            return {};
+        const bool populated =
+            std::ranges::any_of(g_SaveData.fairy_jobs, [](const FairyJob& job) { return job.active != 0u; });
+        return populated ? "fairy_village" : "";
+    }
+    if ((g_GameArea.request_flags & AREA_LOAD_FLAG_WORLD_MAP) != 0u || world.area_id == AREA_ID_DESERT_OF_DEATH_MAP) {
+        if (!world.has_position || world.area_id != g_GameArea.area_id || ResolveMapRegion(world.area_id).empty())
+            return {};
+        return "world_map";
+    }
+    return "field_hud";
+}
+
+[[nodiscard]] StrView SelectWorldHUD(const WorldState& world) noexcept {
+    if (world.has_battle) return "battle_hud";
+    return world.has_position ? SelectFieldHUD(world) : StrView{};
 }
 
 [[nodiscard]] StrView SelectActiveOverlayScreen(const WorldState& world) noexcept {
@@ -268,76 +265,425 @@ constexpr u32 kBridgeManagedMask =
     case GAME_MODE_MENU:
     case GAME_MODE_ABILITY_MENU:
     case GAME_MODE_SHISU:
-        return "camp_menu";
+        return CampVisible(world) ? "camp_menu" : "";
     case GAME_MODE_MESSAGE:
         return "dialogue_overlay";
     case GAME_MODE_SHOP:
-        return "shop_menu";
+        return ShopVisible() ? "shop_menu" : "";
     case GAME_MODE_FISHING:
-        return "fishing_hud";
+        return SelectFishingHUD(world);
     case GAME_MODE_FIELD:
-        return (g_GameArea.request_flags & AREA_LOAD_FLAG_WORLD_MAP) != 0u ? "world_map" : "field_hud";
+        return SelectFieldHUD(world);
     default:
         break;
     }
-    if (world.has_battle) return "battle_hud";
-    if (world.has_position) {
-        return (g_GameArea.request_flags & AREA_LOAD_FLAG_WORLD_MAP) != 0u ? "world_map" : "field_hud";
+    return SelectWorldHUD(world);
+}
+
+template <class UiT> void BindVillageHUD(const UiT& ui) {
+    // Village upkeep consumes fairy_count as food. Each active job row is one resident, including idle fairies.
+    i64 population = 0;
+    i64 assigned = 0;
+    i64 expeditions = 0;
+    constexpr u8 kTripUnderway = 1u;
+    constexpr usize kRowsPerRoom = 2u; // Room settings followed by the battle timer.
+    for (const FairyJob& job : g_SaveData.fairy_jobs) {
+        if (job.active == 0u) continue;
+        ++population;
+        if (job.type == FAIRY_JOB_IDLE) continue;
+        ++assigned;
+        const usize row = (job.type - 1u) * kRowsPerRoom;
+        if (row < std::size(g_SaveData.fairy_rooms) && g_SaveData.fairy_rooms[row][0] == FAIRY_ROOM_EXPLORER &&
+            job.record_state == kTripUnderway)
+            ++expeditions;
     }
+    BindInt(ui, "fairy.population", population);
+    BindInt(ui, "fairy.culture", g_SaveData.fairy_culture);
+    BindInt(ui, "fairy.food", g_SaveData.fairy_count);
+    BindInt(ui, "fairy.active_jobs", assigned);
+    BindInt(ui, "fairy.expeditions", expeditions);
+}
+
+// Only these events display the village roster and population report. Other conversations
+// share the field and the font, but belong to the native message system.
+[[nodiscard]] StrView AuxiliaryModel(StrView screen) noexcept {
+    if (screen == "fishing_hud" && g_Game.members[0].header.step == kFishingMenuStep) return "fishing";
+    if (screen == "world_map" && (g_GameArea.request_flags & AREA_LOAD_FLAG_WORLD_MAP) != 0u &&
+        g_SaveData.scene_event.mode == SCENE_EVENT_NONE)
+        return "world";
+    constexpr u8 kManage = 14;
+    constexpr u8 kPopulationChange = 26;
+    const auto event = g_SaveData.scene_event.mode;
+    if (screen == "fairy_village" && (std::cmp_equal(event, kManage) || std::cmp_equal(event, kPopulationChange)))
+        return "fairy";
     return {};
 }
 
-[[nodiscard]] i64 SafePercent(u32 current, u32 maximum) noexcept {
-    if (maximum == 0u) return 0;
-    return std::clamp<i64>((static_cast<i64>(current) * 100) / static_cast<i64>(maximum), 0, 100);
+[[nodiscard]] bool LatinCell(const RecordedVertex& a) noexcept {
+    return a.u >= 0 && a.u <= kLatinWidth - kPixelCell && a.v >= kLetterTop && a.v <= kLetterBottom &&
+           std::fmod(a.u, kPixelCell) == 0 && std::fmod(a.v, kLetterHeight) == 0;
 }
 
-[[nodiscard]] Str FormatPlayClock(f64 seconds) {
-    const i64 total = std::max<i64>(0, static_cast<i64>(seconds));
-    const i64 hours = total / 3600;
-    const i64 mins = (total % 3600) / 60;
-    const i64 secs = total % 60;
-    return std::format("{:02}:{:02}:{:02}", hours, mins, secs);
+[[nodiscard]] bool MatchesAuxiliaryCell(std::span<const RecordedVertex> vertices, f32 width) noexcept {
+    const auto& a = vertices.front();
+    if (std::trunc(a.x) != a.x || std::trunc(a.y) != a.y) return false;
+    for (usize i = 0; i < vertices.size(); ++i) {
+        const auto& p = vertices[i];
+        const f32 dx = i & 1u ? width : 0.f;
+        const f32 dy = i & 2u ? kLetterHeight : 0.f;
+        if (p.r != kNeutralTint || p.g != kNeutralTint || p.b != kNeutralTint || p.x != a.x + dx || p.y != a.y + dy ||
+            p.u != a.u + dx || p.v != a.v + dy)
+            return false;
+    }
+    return true;
 }
 
-template <class UiT> void BindText(const UiT& ui, const char* key, const Str& value) noexcept {
-    sdk::UIValue v{};
-    v.kind = sdk::kUIText;
-    v.text = value.c_str();
-    (void)ui.SetValue(key, v);
+[[nodiscard]] bool AuxiliaryQuadMatches(const DisplayPageBuffer& page, const RecordedPrim& prim, bool hand) noexcept {
+    if (prim.vertex_count != kQuadCorners || !prim.textured || prim.raw_tex || prim.semi == hand ||
+        prim.twin != psx::GPURegisters::kDefaultWindow || prim.first_vertex > page.vertices.size() ||
+        page.vertices.size() - prim.first_vertex < kQuadCorners)
+        return false;
+    const auto vertices = std::span{page.vertices}.subspan(prim.first_vertex, kQuadCorners);
+    const auto& a = vertices.front();
+    const f32 width = hand ? kHandWidth : kPixelCell;
+    if (a.x < std::max<i32>(0, prim.clip_x0) || a.y < std::max<i32>(0, prim.clip_y0) ||
+        a.x + width > std::min<i32>(kStageWidth, prim.clip_x1 + 1) ||
+        a.y + kLetterHeight > std::min<i32>(kStageHeight, prim.clip_y1 + 1))
+        return false;
+    return MatchesAuxiliaryCell(vertices, width);
 }
 
-template <class UiT> void BindText(const UiT& ui, const Str& key, const Str& value) noexcept {
-    BindText(ui, key.c_str(), value);
+// RML draws above the whole page. A resident's details, for example, cover part of
+// the food and culture row. Keep any intersecting ink in its original draw order.
+[[nodiscard]] bool CoveredGlyph(const DisplayPageBuffer& page, usize index) noexcept {
+    const auto& a = page.vertices[page.prims[index].first_vertex];
+    for (const auto& later : std::span{page.prims}.subspan(index + 1)) {
+        // A terminal fishing cursor is validated separately and drawn above these glyphs.
+        if (later.bucket == psx::DrawBucket::TopFade) continue;
+        if (later.vertex_count < kQuadCorners - 1 || later.vertex_count > kQuadCorners ||
+            later.first_vertex > page.vertices.size() || page.vertices.size() - later.first_vertex < later.vertex_count)
+            continue;
+        const auto vertices = std::span{page.vertices}.subspan(later.first_vertex, later.vertex_count);
+        const auto x = std::ranges::minmax_element(vertices, {}, &RecordedVertex::x);
+        if (x.max->x <= a.x || x.min->x >= a.x + kPixelCell) continue;
+        const auto y = std::ranges::minmax_element(vertices, {}, &RecordedVertex::y);
+        if (y.max->y > a.y && y.min->y < a.y + kLetterHeight) return true;
+    }
+    return false;
 }
 
-template <class UiT> void BindText(const UiT& ui, const char* key, const char* value) noexcept {
-    sdk::UIValue v{};
-    v.kind = sdk::kUIText;
-    v.text = value != nullptr ? value : "";
-    (void)ui.SetValue(key, v);
+[[nodiscard]] bool IsAuxiliaryGlyph(const DisplayPageBuffer& page, const RecordedPrim& prim) noexcept {
+    return prim.bucket == psx::DrawBucket::GameUI && prim.tpage == kTextPage &&
+           (prim.clut == kNormalClut || prim.clut == kMutedClut) && AuxiliaryQuadMatches(page, prim, false) &&
+           LatinCell(page.vertices[prim.first_vertex]);
 }
 
-template <class UiT> void BindInt(const UiT& ui, const char* key, i64 value) noexcept {
-    sdk::UIValue v{};
-    v.kind = sdk::kUIInt;
-    v.integer = value;
-    (void)ui.SetValue(key, v);
+[[nodiscard]] bool SelectAuxiliaryInk(DisplayPageBuffer& page, bool fishing) {
+    constexpr usize kMaxGlyphs = 256;
+    for (usize index = 0; index < page.prims.size(); ++index) {
+        const auto& prim = page.prims[index];
+        if (prim.bucket == psx::DrawBucket::TopFade) {
+            if (!fishing || prim.tpage != kFontPage || prim.clut != kAccentClut) return false;
+            if (&prim != &page.prims.back() || !AuxiliaryQuadMatches(page, prim, true)) return false;
+            const auto& a = page.vertices[prim.first_vertex];
+            if (a.u != kHandU || a.v != kHandV || page.projected_ui.empty()) return false;
+        } else {
+            if (!IsAuxiliaryGlyph(page, prim) || CoveredGlyph(page, index)) continue;
+            if (page.projected_ui.size() == kMaxGlyphs) return false;
+        }
+        page.projected_ui.push_back(index);
+    }
+    return !page.projected_ui.empty();
 }
 
-template <class UiT> void BindInt(const UiT& ui, const Str& key, i64 value) noexcept {
-    BindInt(ui, key.c_str(), value);
+[[nodiscard]] bool AuxiliaryGrid(u32 width, u32 height) {
+    return SupportsPixelGrid(width, height, HookSystem::Policy().widescreen);
 }
 
-template <class UiT> void BindBool(const UiT& ui, const char* key, bool value) noexcept {
-    sdk::UIValue v{};
-    v.kind = sdk::kUIBool;
-    v.flag = value;
-    (void)ui.SetValue(key, v);
+[[nodiscard]] bool HasAuxiliaryArt(const UiFiles& files, bool fishing, LatinSheet& latin) {
+    latin = ReadLatinSheet(files);
+    return latin != LatinSheet::Missing &&
+           (!fishing || HasUiImage(files, "ui/chrome/cursor_hand.png", "legacy-cooked/ui/chrome/cursor_hand.png",
+                                   kHandWidth, kLetterHeight));
 }
 
-template <class UiT> void BindBool(const UiT& ui, const Str& key, bool value) noexcept {
-    BindBool(ui, key.c_str(), value);
+// The displayed page owns pen positions and cursor cadence. Input, sounds and animation stay native.
+void BindAuxiliaryInk(const ScreenBindings& hud, DisplayPageBuffer& page, StrView model, u32 bit) {
+    constexpr double kPixelsPerVh = 2.4;
+    const auto offset = [](f32 coordinate) { return std::format("{}vh", coordinate / kPixelsPerVh); };
+    const bool hand = page.prims[page.projected_ui.back()].bucket == psx::DrawBucket::TopFade;
+    const usize count = page.projected_ui.size() - hand;
+    for (usize i = 0; i < count; ++i) {
+        const auto& prim = page.prims[page.projected_ui[i]];
+        const auto& g = page.vertices[prim.first_vertex];
+        const auto row = std::format("{}.glyphs[{}].", model, i);
+        const i32 v = LatinRow(hud.latin, static_cast<i32>(g.v), prim.clut == kMutedClut);
+        BindText(hud, row + "left", offset(g.x));
+        BindText(hud, row + "top", offset(g.y));
+        BindText(hud, row + "rect", std::format("{} {} {} {}", static_cast<i32>(g.u), v, kPixelCell, kLetterHeight));
+    }
+    BindInt(hud, std::format("{}.glyphs.size", model), static_cast<i64>(count));
+    if (hand) {
+        const auto& cursor = page.vertices[page.prims.back().first_vertex];
+        BindText(hud, "fishing.hand[0].left", offset(cursor.x));
+        BindText(hud, "fishing.hand[0].top", offset(cursor.y));
+    }
+    if (model == "fishing") BindInt(hud, "fishing.hand.size", hand ? 1 : 0);
+    BindBool(hud, std::format("{}.menu", model), hud.accepted);
+    if (hud.accepted)
+        page.projected_ui_mask = bit;
+    else
+        page.ClearUIProjection();
+}
+
+// These HUDs coexist with native gameplay. A visible document never owns the input or replaces the native layer.
+template <class UiT>
+void BindAuxiliaryHUD(const UiT& ui, const UiRmlBridge& bridge, StrView active_screen, const WorldState& world) {
+    if (active_screen == "world_map") {
+        HookSystem::SetScreenReplacementReady(UiScreenId::WorldMap, false);
+        BindBool(ui, "world.native_layout", true);
+        BindBool(ui, "world.menu", false);
+        const StrView region = ResolveMapRegion(world.area_id);
+        BindText(ui, "world.region_name",
+                 bridge.ResolveUiText(std::format("game.area.{}", world.area_id), region, region));
+        BindText(ui, "world.coords", std::format("{}, {}", FIX_INT(world.pos_x), FIX_INT(world.pos_y)));
+        const bool desert = world.area_id == AREA_ID_DESERT_OF_DEATH_MAP;
+        BindBool(ui, "world.desert_active", desert);
+        BindInt(ui, "world.desert_water", desert ? g_SaveData.desert.reserve : 0);
+    } else if (active_screen == "fishing_hud") {
+        HookSystem::SetScreenReplacementReady(UiScreenId::Fishing, false);
+        BindBool(ui, "fishing.native_layout", true);
+        BindBool(ui, "fishing.menu", false);
+        if (g_Game.members[0].header.step == kFishingMenuStep) return;
+        const auto& gear = g_SaveData.fishing_equipment;
+        const auto* accessories = g_Accessories;
+        const Str rod = DecodeBof3Name(accessories[gear.rod_id].header.name, ITEM_NAME_LENGTH);
+        const Str lure = DecodeBof3Name(accessories[gear.lure_id].header.name, ITEM_NAME_LENGTH);
+        const StrView spot = ResolveFishingSpot(world.area_id);
+        BindText(ui, "fishing.spot_name", bridge.ResolveUiText(std::format("game.area.{}", world.area_id), spot, spot));
+        BindText(ui, "fishing.state", Str{ReadFishingPhase()});
+        BindText(ui, "fishing.rod_name", rod);
+        BindText(ui, "fishing.lure_name", lure);
+        BindInt(ui, "fishing.lure_count", gear.lure_count);
+        BindBool(ui, "fishing.ready", !rod.empty() && !lure.empty());
+    } else if (active_screen == "fairy_village") {
+        HookSystem::SetScreenReplacementReady(UiScreenId::FairyVillage, false);
+        BindBool(ui, "fairy.native_layout", true);
+        BindBool(ui, "fairy.menu", false);
+        BindVillageHUD(ui);
+    }
+}
+
+[[nodiscard]] bool IsFrontendStep(MenuCampStep step) noexcept {
+    constexpr u16 kFrontendMenu = 1u;
+    return g_SysThreads[0].entry == Game_UpdateCampMenu && g_GameMode == kFrontendMenu && g_GameEntrySubstate == step;
+}
+
+[[nodiscard]] bool TitleChoiceReady() noexcept {
+    return IsFrontendStep(MENU_CAMP_STEP_UPDATE_CHOICE) && g_MenuCampStep < std::size(g_MenuCampChoiceStepHandlers) &&
+           g_MenuCampChoiceStepHandlers[g_MenuCampStep] == Menu_CampChoicePick &&
+           (g_UIMessageState.flags & FRONTEND_FLAG_CONFIRM) != 0u;
+}
+
+// Configuration here belongs to the new-game flow. The host settings modal has its own input and model.
+[[nodiscard]] bool InFrontendConfig() noexcept {
+    constexpr u16 kConfig = 2u;
+    if (g_SysThreads[0].entry != Game_UpdateCampMenu || g_GameMode != kConfig ||
+        g_MenuStep.state >= std::size(g_MenuConfigStepHandlers))
+        return false;
+    const auto step = g_MenuConfigStepHandlers[g_MenuStep.state];
+    return step == Menu_ConfigChooseHeader || step == Menu_ConfigChooseOption || step == Menu_ConfigChooseButtons;
+}
+
+[[nodiscard]] bool CanProjectSystemMenu(const sdk::HostServices& host, u32 width, u32 height) noexcept {
+    if (!InFrontendConfig() && !TitleChoiceReady()) return false;
+    if (!SupportsPixelGrid(width, height, true)) return false;
+    return HasAtlas(host.VFS(), "ui/chrome/system_menu.png", "legacy-cooked/ui/chrome/system_menu.png");
+}
+
+[[nodiscard]] bool IsMenuCursor(const RecordedPrim& prim, const RecordedVertex& a, const RecordedVertex& b) noexcept {
+    return prim.tpage == kFontPage && !prim.semi && prim.clut == kAccentClut && a.u == kHandU && a.v == kHandV &&
+           b.u == (kHandU + kHandWidth) && b.v == (kHandV + kHandHeight);
+}
+
+[[nodiscard]] bool IsConfigSprite(const RecordedPrim& prim, const RecordedVertex& a, const RecordedVertex& b) noexcept {
+    constexpr int kConfigBottom = 144;
+    if (prim.bucket == psx::DrawBucket::TopFade) return IsMenuCursor(prim, a, b);
+    if (prim.clut != kNormalClut && prim.clut != kAccentClut) return false;
+    const auto width = b.u - a.u;
+    const auto height = b.v - a.v;
+    return prim.tpage == kTextPage && prim.bucket == psx::DrawBucket::GameUI && width == kPixelCell &&
+           (height == kPixelCell || height == kLetterHeight) && a.u >= 0 && b.u <= kTextureExtent &&
+           a.v >= kLetterTop && b.v <= kConfigBottom;
+}
+
+[[nodiscard]] bool IsTitleChoice(const RecordedPrim& prim, const RecordedVertex& a, const RecordedVertex& b) noexcept {
+    constexpr u16 kTitlePage = 0x2eu;
+    constexpr u16 kChoiceClut = 0x78c2u;
+    constexpr int kNewWidth = 128;
+    constexpr int kContinueWidth = 144;
+    constexpr int kChoiceHeight = 16;
+    // Fades and the halo blend against the backdrop. Only the settled choice is opaque.
+    return prim.bucket == psx::DrawBucket::GameUI && prim.tpage == kTitlePage && prim.clut == kChoiceClut &&
+           !prim.semi && a.u == 0 &&
+           ((a.v == 0 && b.u == kNewWidth && b.v == kChoiceHeight) ||
+            (g_TitleHasSaveFile && a.v == kChoiceHeight && b.u == kContinueWidth && b.v == (kChoiceHeight * 2)));
+}
+
+[[nodiscard]] bool IsSystemSprite(const DisplayPageBuffer& page, const RecordedPrim& prim, bool config) noexcept {
+    const auto& a = page.vertices[prim.first_vertex];
+    const auto& b = page.vertices[prim.first_vertex + kLastCorner];
+    if (a.r != kNeutralTint || a.g != kNeutralTint || a.b != kNeutralTint || b.x - a.x != b.u - a.u ||
+        b.y - a.y != b.v - a.v)
+        return false;
+    if (!InsideUiClip(prim, a, b)) return false;
+    if (config) return IsConfigSprite(prim, a, b);
+    return IsTitleChoice(prim, a, b);
+}
+
+void SelectSystemSprites(DisplayPageBuffer& page, bool config) {
+    constexpr u16 kButtonPage = 0x1du;
+    auto& indices = page.projected_ui;
+    for (usize index = 0u; index < page.prims.size(); ++index) {
+        const auto& prim = page.prims[index];
+        if (!prim.textured || prim.vertex_count != kQuadCorners || prim.first_vertex > page.vertices.size() ||
+            page.vertices.size() - prim.first_vertex < kQuadCorners)
+            continue;
+        if (IsSystemSprite(page, prim, config)) {
+            indices.push_back(index);
+        } else if (config && prim.tpage == kButtonPage && prim.clut == kFrameClut) {
+            // Button assignment opens a second frame over the options. Covered text must stay behind it.
+            const auto& top = page.vertices[prim.first_vertex];
+            const auto& bottom = page.vertices[prim.first_vertex + kLastCorner];
+            std::erase_if(indices, [&](usize i) {
+                const auto first = page.prims[i].first_vertex;
+                const auto& a = page.vertices[first];
+                const auto& b = page.vertices[first + kLastCorner];
+                return a.x < bottom.x && a.y < bottom.y && b.x > top.x && b.y > top.y;
+            });
+        }
+    }
+}
+
+void BindSystemSprites(const auto& ui, DisplayPageBuffer& page) {
+    constexpr int kPercent = 100;
+    // The displayed page already includes cursor blink, text layout and the native input-to-display delay.
+    ScreenBindings bindings{ui};
+    const bool config = InFrontendConfig();
+    SelectSystemSprites(page, config);
+    usize count = 0u;
+    for (const usize index : page.projected_ui) {
+        const auto& prim = page.prims[index];
+        const auto& a = page.vertices[prim.first_vertex];
+        const auto& b = page.vertices[prim.first_vertex + kLastCorner];
+        constexpr int kChoices = 32;
+        constexpr int kFontTop = 72;
+        constexpr int kBand = 96;
+        const int offset = config ? kChoices - kFontTop + (prim.clut == kAccentClut ? kBand : 0) : 0;
+        const auto w = b.u - a.u;
+        const auto h = b.v - a.v;
+        const auto prefix = std::format("system_sprites[{}].", count++);
+        BindText(bindings, prefix + "rect",
+                 std::format("{} {} {} {}", static_cast<int>(a.u), static_cast<int>(a.v) + offset, w, h));
+        // Percentages refer to the drawable before viewport scaling and pillarboxing.
+        BindText(bindings, prefix + "style",
+                 std::format("left:{}%;top:{}%;width:{}%;height:{}%;", a.x * kPercent / kStageWidth,
+                             a.y * kPercent / kStageHeight, w * kPercent / kStageWidth, h * kPercent / kStageHeight));
+    }
+    BindInt(bindings, "system_sprites.size", static_cast<i64>(count));
+    if (!bindings.accepted) {
+        page.ClearUIProjection();
+        BindInt(ui, "system_sprites.size", 0);
+    } else if (count != 0u) {
+        page.projected_ui_mask = kBitTitle;
+    }
+}
+
+void BindTitle(const auto& ui, const UiRmlBridge& bridge) {
+    const bool ready = TitleChoiceReady();
+    const bool has_save = ready && g_TitleHasSaveFile != 0u;
+    BindBool(ui, "title.retail", g_SysThreads[0].entry == Game_UpdateCampMenu);
+    BindBool(ui, "title.ready", ready);
+    BindBool(ui, "title.has_save", has_save);
+    BindBool(ui, "title.continue_selected", has_save && g_TitleChoiceCursor == 0u);
+    if (!ready) return;
+    BindText(ui, "title.heading",
+             bridge.ResolveUiText("ui.title.heading", "Breath of Fire III", "ブレス オブ ファイアIII"));
+    BindText(ui, "title.new_game", bridge.ResolveUiText("ui.title.new_game", "New Game", "はじめから"));
+    BindText(ui, "title.continue", bridge.ResolveUiText("ui.title.continue", "Continue", "つづきから"));
+    BindText(ui, "title.settings", bridge.ResolveUiText("ui.field.settings", "Settings", "設定"));
+}
+
+enum class CardMode : u8 { None, Load, Save };
+
+struct CardMenu {
+    CardMode mode = CardMode::None;
+    ::core::Span<SaveSlotRow> slots{};
+    u8 selected = 0u;
+};
+
+[[nodiscard]] CardMenu ReadSlotMenu(CardMode mode, ::core::Span<SaveSlotRow> slots, u8 count, u8 selected) noexcept {
+    if (count != slots.size() || selected >= count) return {};
+    return {mode, slots, selected};
+}
+
+[[nodiscard]] CardMenu ReadCardMenu() noexcept {
+    if (g_SaveCardPort < 0 || g_SaveCardPort >= psx::kMemCardPortCount) return {};
+    if (IsFrontendStep(MENU_CAMP_STEP_UPDATE_LOAD_GAME) && g_MenuCampStep < std::size(g_MenuLoadGameStepHandlers)) {
+        const auto step = g_MenuLoadGameStepHandlers[g_MenuCampStep];
+        if (step == Menu_LoadGameChooseCard) return {.mode = CardMode::Load};
+        if (step != Menu_LoadGameChooseSlot) return {};
+        return ReadSlotMenu(CardMode::Load, g_SaveSlotsStart, g_SaveSlotCountStart, g_SaveSlotFirstStart);
+    }
+
+    constexpr u8 kInn = 3u;
+    constexpr u8 kInnSave = 3u;
+    constexpr u8 kChoosePort = 4u;
+    constexpr u8 kChooseSlot = 8u;
+    if (g_SysThreads[0].entry != Game_UpdateMain || g_GameMode != GAME_MODE_SHOP || g_MenuStep.step != kInn ||
+        g_MenuStep.sub_step != kInnSave) {
+        return {};
+    }
+    if (g_MenuStep.state == kChoosePort) return {.mode = CardMode::Save};
+    if (g_MenuStep.state != kChooseSlot) return {};
+    return ReadSlotMenu(CardMode::Save, g_SaveSlotsShop, g_SaveSlotCountShop, g_SaveSlotFirstShop);
+}
+
+[[nodiscard]] StrView SelectOverlayForViewport(const sdk::HostServices& host, const WorldState& world, u32 width,
+                                               u32 height) noexcept {
+    if (ReadCardMenu().mode != CardMode::None && SupportsPixelGrid(width, height, true)) return "save_browser";
+    if (CanProjectSystemMenu(host, width, height)) return "title_screen";
+    return SelectActiveOverlayScreen(world);
+}
+
+void BindSaveBrowser(const auto& ui, const UiRmlBridge& bridge) {
+    const CardMenu menu = ReadCardMenu();
+    BindBool(ui, "save.ready", menu.mode != CardMode::None);
+    BindInt(ui, "save_slots.size", static_cast<i64>(menu.slots.size()));
+    BindInt(ui, "save.selected_slot", menu.slots.empty() ? 0 : menu.selected + 1);
+    if (menu.mode == CardMode::None) return;
+
+    BindText(ui, "save.heading",
+             menu.mode == CardMode::Load ? bridge.ResolveUiText("ui.save.load", "Load Game", "ロード")
+                                         : bridge.ResolveUiText("ui.save.save", "Save Game", "セーブ"));
+    BindText(ui, "save.port_label",
+             std::format("{} {}", bridge.ResolveUiText("ui.save.port", "Port", "ポート"), g_SaveCardPort + 1));
+    BindText(ui, "save.status",
+             menu.slots.empty() ? bridge.ResolveUiText("ui.save.card", "Select a memory card", "メモリーカードを選択")
+                                : bridge.ResolveUiText("ui.save.slot", "Select a slot", "スロットを選択"));
+    for (usize i = 0; i < menu.slots.size(); ++i) {
+        const auto& row = menu.slots[i].bytes;
+        const Str prefix = std::format("save_slots[{}].", i);
+        const bool occupied = row.card_index != GAME_NONE;
+        BindInt(ui, prefix + "index", static_cast<i64>(i + 1));
+        BindText(ui, prefix + "label",
+                 occupied ? DecodeBof3Name(row.name, sizeof(row.name))
+                          : bridge.ResolveUiText("ui.save.empty", "Empty", "空き"));
+        BindInt(ui, prefix + "level", occupied ? row.level : 0);
+        BindText(ui, prefix + "play_time",
+                 occupied ? std::format("{:02}:{:02}:{:02}", row.play_hours, row.play_minutes, row.play_seconds)
+                          : Str{});
+    }
 }
 
 } // namespace
@@ -345,6 +691,10 @@ template <class UiT> void BindBool(const UiT& ui, const Str& key, bool value) no
 void UiRmlBridge::Attach(::core::i18n::LocalizationCatalog* i18n, bool vanilla) noexcept {
     m_i18n = i18n;
     m_vanilla = vanilla;
+    m_dialogue_pens = {};
+    m_dialogue_art = DialogueArt::None;
+    m_latin = LatinSheet::Missing;
+    m_auxiliary_art_ready = false;
     m_seeded = false;
     m_mod_widgets_visible = false;
     m_visibility_synced = false;
@@ -370,57 +720,50 @@ u32 UiRmlBridge::SyncReplacedScreensMask(const sdk::HostServiceTable* services) 
 }
 
 Str UiRmlBridge::ResolveAreaDisplayName(u32 area_id) const {
+    return Str{LookupAreaName(area_id).text};
+}
+
+UiRmlBridge::AreaName UiRmlBridge::LookupAreaName(u32 area_id) const {
     if (m_i18n != nullptr && !m_vanilla) {
-        const Str key = std::format("game.area.{}", area_id);
-        const Str hit = m_i18n->Resolve(key);
-        if (!hit.empty()) return hit;
+        constexpr StrView kPrefix = "game.area.";
+        std::array<char, kPrefix.size() + std::numeric_limits<u32>::digits10 + 1u> key{};
+        const char* const end = std::format_to(key.data(), "{}{}", kPrefix, area_id);
+        auto locale = m_i18n->Snapshot();
+        StrView id{key.data(), end};
+        auto hit = locale->Text(id);
+        if (hit.empty()) hit = locale->Text(id.substr(StrView{"game."}.size()));
+        if (!hit.empty()) return {hit, std::move(locale)};
     }
     switch (area_id) {
-    case 0u:
-    case 1u:
-    case 2u:
-    case 24u:
-        return "Dauna Mine";
-    case 9u:
-        return "Cedar Woods";
-    case 12u:
-        return "McNeil Manor";
-    case 16u:
-        return "Wyndia";
-    case 23u:
-        return "Camp";
-    case 190u:
-        return "Sanctuary";
+    case AREA_ID_MCNEIL:
+        return {"McNeil"};
+    case AREA_ID_DAUNA_MINE_ADULT:
+    case AREA_ID_DAUNA_MINE_WORKER:
+    case AREA_ID_DAUNA_MINE_WHELP:
+        return {"Dauna Mine"};
+    case AREA_ID_CEDAR_WOODS_BEFORE_NUE:
+    case AREA_ID_CEDAR_WOODS_HOUSE_AFTER_BALIO_SUNDER:
+        return {"Cedar Woods"};
+    case AREA_ID_MCNEIL_MANOR:
+        return {"McNeil Manor"};
+    case AREA_ID_YRAAL_WORLD_MAP:
+        return {"Yraal"};
+    case AREA_ID_MOUNT_GLAUS:
+        return {"Mount Glaus"};
+    case AREA_ID_WYNDIA_LOWER:
+    case AREA_ID_WYNDIA_UPPER:
+        return {"Wyndia"};
+    case AREA_ID_CAMP_BEFORE_ANGEL_TOWER:
+        return {"Camp"};
     default:
-        return "Breath of Fire III";
+        return {"Breath of Fire III"};
     }
-}
-
-Str UiRmlBridge::ResolveCharacterName(u32 character_id) const {
-    if (m_i18n != nullptr && !m_vanilla) {
-        const Str key = std::format("game.character.{}", character_id);
-        const Str hit = m_i18n->Resolve(key);
-        if (!hit.empty()) return hit;
-    }
-    if (Str live = ReadLiveCharacterName(character_id); !live.empty()) return live;
-    if (character_id < kPartyNames.size()) return Str{kPartyNames[character_id]};
-    return "Hero";
-}
-
-Str UiRmlBridge::ResolveLocalizedEnemyName(u32 enemy_type) const {
-    if (m_i18n == nullptr || m_vanilla) return {};
-    return m_i18n->Resolve(std::format("game.enemy.{}", enemy_type));
-}
-
-Str UiRmlBridge::ResolveEnemyName(u32 enemy_type) const {
-    if (Str hit = ResolveLocalizedEnemyName(enemy_type); !hit.empty()) return hit;
-    if (Str live = ReadLiveBattleEnemyName(0xFFFFFFFFu, enemy_type); !live.empty()) return live;
-    return std::format("Foe {}", enemy_type);
 }
 
 Str UiRmlBridge::ResolveUiText(StrView key, StrView en_fallback, StrView ja_fallback) const {
     if (m_i18n != nullptr && !m_vanilla) {
-        const Str hit = m_i18n->Resolve(key);
+        Str hit = m_i18n->Resolve(key);
+        if (hit.empty() && key.starts_with("game.area.")) hit = m_i18n->Resolve(key.substr(StrView{"game."}.size()));
         if (!hit.empty()) return hit;
         const Str tag = m_i18n->ActiveLocaleTag();
         if (tag == "ja" || tag.starts_with("ja-") || tag.starts_with("ja_")) {
@@ -432,39 +775,26 @@ Str UiRmlBridge::ResolveUiText(StrView key, StrView en_fallback, StrView ja_fall
 
 namespace {
 
-void SyncOverlayScreenVisibility(const auto& ui, StrView active_screen, bool mod_widgets_visible) {
+void SyncOverlayScreenVisibility(const auto& ui, StrView active_screen, StrView previous, bool mod_widgets_visible) {
     for (const ScreenEntry& entry : kOverlayScreens) {
-        if (!entry.bridge_managed) continue;
+        const bool frontend = (entry.screen == UiScreenId::Title || entry.screen == UiScreenId::SaveBrowser) &&
+                              (entry.id == active_screen || entry.id == previous);
+        if (!entry.bridge_managed && !frontend) continue;
         const bool show = (entry.screen == UiScreenId::ModWidgets)
                               ? mod_widgets_visible
                               : (!active_screen.empty() && entry.id == active_screen);
         if (show) {
-            (void)ui.ShowScreen(entry.id.data());
+            (void)ui.ShowScreen(entry.id);
         } else {
-            (void)ui.HideScreen(entry.id.data());
+            (void)ui.HideScreen(entry.id);
         }
     }
 }
 
-void SeedInitialUiBindings(const auto& ui, StrView camp_tab, u32 camp_item_cat, const auto& resolve_ui) {
-    BindText(ui, "title.heading", "Breath of Fire III");
-    BindText(ui, "title.version", "OpenBOF3 Enhanced");
-    BindBool(ui, "title.has_save", false);
-    BindText(ui, "camp.active_tab", Str{camp_tab});
-    BindText(ui, "camp.item_category_label", Str{kCampCategoryLabels[camp_item_cat]});
-    BindText(ui, "shop.title", "Shop");
-    BindBool(ui, "shop.confirm_open", false);
-    BindInt(ui, "shop.items.size", 0);
-    BindInt(ui, "camp.items.size", 0);
-    BindInt(ui, "camp.genes.size", 0);
-    BindInt(ui, "camp.abilities.size", 0);
-    BindText(ui, "dialogue.speaker", "");
-    BindText(ui, "dialogue.body", "");
-    BindBool(ui, "dialogue.choice_active", false);
-    BindInt(ui, "dialogue.choice_index", 0);
-    BindInt(ui, "dialogue.choices.size", 0);
+void SeedInitialUiBindings(const auto& ui, const auto& resolve_ui) {
+    BindBool(ui, "menu.text_layout", false);
     BindBool(ui, "battle.boss.active", false);
-    BindInt(ui, "battle.boss.index", 0);
+    BindInt(ui, "battle.boss.index", -1);
     BindInt(ui, "battle.boss.hp_percent", 0);
     BindText(ui, "battle.label.phase", resolve_ui("ui.battle.phase", "Phase", "フェーズ"));
     BindText(ui, "battle.label.attack", resolve_ui("ui.battle.cmd.attack", "Attack", "こうげき"));
@@ -478,378 +808,37 @@ void SeedInitialUiBindings(const auto& ui, StrView camp_tab, u32 camp_item_cat, 
     BindText(ui, "field.label.zenny", resolve_ui("ui.field.zenny", "Zenny", "ゼニー"));
     BindText(ui, "field.label.camp", resolve_ui("ui.field.camp", "Camp Menu", "キャンプ"));
     BindText(ui, "field.label.settings", resolve_ui("ui.field.settings", "Settings", "設定"));
-    BindText(ui, "camp.label.title", resolve_ui("ui.camp.title", "Camp Menu", "キャンプ"));
-    BindText(ui, "camp.label.party", resolve_ui("ui.camp.party", "Party", "パーティ"));
-    BindText(ui, "camp.label.items", resolve_ui("ui.camp.items", "Items", "アイテム"));
-    BindText(ui, "camp.label.genes", resolve_ui("ui.camp.genes", "Dragon Genes", "ドラゴンジーン"));
-    BindText(ui, "camp.label.saves", resolve_ui("ui.camp.saves", "Save Slots", "セーブ"));
-    BindText(ui, "camp.label.close", resolve_ui("ui.camp.close", "Close", "閉じる"));
-    BindText(ui, "dialogue.label.continue", resolve_ui("ui.dialogue.continue", "Continue", "つづける"));
-    BindText(ui, "dialogue.label.skip", resolve_ui("ui.dialogue.skip", "Skip / Back", "スキップ / 戻る"));
-    BindText(ui, "battle.command_phase", "root");
-    BindInt(ui, "battle.round", 1);
-    BindInt(ui, "battle.selected_enemy", 0);
+    BindBool(ui, "battle.ready", false);
+    BindBool(ui, "field.ready", false);
     BindInt(ui, "battle.dragon_genes.size", 0);
     BindInt(ui, "battle.quick_items.size", 0);
-    BindInt(ui, "save_slots.size", 0);
-    BindInt(ui, "world.nodes.size", 0);
     BindInt(ui, "mod_widgets.size", 0);
 }
 
-u32 BindFoundDragonGenes(const auto& ui, StrView prefix_base) {
-    u32 count = 0u;
-    const u32 found_genes = g_SaveData.found_genes;
-    for (u32 g = 0u; g < GENE_ID_COUNT; ++g) {
-        if ((found_genes & (u32{1u} << g)) == 0u) continue;
-        const Str prefix = std::format("{}[{}].", prefix_base, count++);
-        BindInt(ui, prefix + "id", static_cast<i64>(g));
-        BindText(ui, prefix + "name", Str{kDragonGeneCatalog[g].name});
-        BindInt(ui, prefix + "ap_cost", kDragonGeneCatalog[g].ap_cost);
-    }
-    return count;
-}
-
-u32 BindStandardInventorySlice(const auto& ui, u32 category, u32 max_items, StrView prefix_base) {
-    u32 count = 0u;
-    for (u32 slot = 0u; slot < INV_SLOTS_PER_CATEGORY && count < max_items; ++slot) {
-        const u8 id = g_SaveData.inventory_ids[category][slot];
-        const u8 qty = g_SaveData.inventory_counts[category][slot];
-        if (id == 0u || qty == 0u) continue;
-        const Str prefix = std::format("{}[{}].", prefix_base, count++);
-        BindInt(ui, prefix + "id", static_cast<i64>(id));
-        BindText(ui, prefix + "name", std::format("Item #{}", id));
-        BindInt(ui, prefix + "qty", static_cast<i64>(qty));
-    }
-    return count;
-}
-
-u32 BindVitalInventoryItems(const auto& ui) {
-    constexpr u32 kMaxVitalItems = 16u;
-    u32 count = 0u;
-    for (u32 slot = 0u; slot < INV_VITAL_ITEM_SLOTS && count < kMaxVitalItems; ++slot) {
-        const u8 id = g_SaveData.vital_item_ids[slot];
-        if (id == 0u) continue;
-        const Str prefix = std::format("camp.items[{}].", count++);
-        BindInt(ui, prefix + "id", static_cast<i64>(id));
-        BindText(ui, prefix + "name", std::format("Key Item #{}", id));
-        BindInt(ui, prefix + "qty", 1);
-    }
-    return count;
-}
-
-void BindCampMenuBindings(const auto& ui, const WorldState& world, const Str& area_name, const Str& clock,
-                          const Str& status_banner, StrView camp_tab, u32 camp_item_cat, bool booted_in_game,
-                          const auto& resolve_ui) {
-    BindText(ui, "camp.active_tab", Str{camp_tab});
-    BindInt(ui, "camp.item_category", static_cast<i64>(camp_item_cat));
-    BindText(ui, "camp.item_category_label",
-             resolve_ui(std::format("ui.camp.cat.{}", camp_item_cat), kCampCategoryLabels[camp_item_cat],
-                        kCampCategoryLabelsJa[camp_item_cat]));
-    BindText(ui, "camp.label.title", resolve_ui("ui.camp.title", "Camp Menu", "キャンプ"));
-    BindText(ui, "camp.label.party", resolve_ui("ui.camp.party", "Party", "パーティ"));
-    BindText(ui, "camp.label.items", resolve_ui("ui.camp.items", "Items", "アイテム"));
-    BindText(ui, "camp.label.genes", resolve_ui("ui.camp.genes", "Dragon Genes", "ドラゴンジーン"));
-    BindText(ui, "camp.label.saves", resolve_ui("ui.camp.saves", "Save Slots", "セーブ"));
-    BindText(ui, "camp.label.close", resolve_ui("ui.camp.close", "Close", "閉じる"));
-    for (u32 c = 0u; c < kCampCategoryLabels.size(); ++c) {
-        BindText(ui, std::format("camp.label.cat_{}", c),
-                 resolve_ui(std::format("ui.camp.cat.{}", c), kCampCategoryLabels[c], kCampCategoryLabelsJa[c]));
-    }
-    BindText(ui, "camp.area_name", area_name);
-    BindText(ui, "camp.play_clock", clock);
-    BindInt(ui, "camp.currency", static_cast<i64>(world.zenny));
-    if (!status_banner.empty()) BindText(ui, "camp.status", status_banner);
-
-    u32 item_count = 0u;
-    u32 gene_count = 0u;
-    u32 ability_count = 0u;
-    if (booted_in_game) {
-        constexpr u32 kMaxBoundItems = 24u;
-        item_count = (camp_item_cat < ITEM_STANDARD_CATEGORY_COUNT)
-                         ? BindStandardInventorySlice(ui, camp_item_cat, kMaxBoundItems, "camp.items")
-                         : BindVitalInventoryItems(ui);
-        gene_count = BindFoundDragonGenes(ui, "camp.genes");
-        for (u32 s = 0u; s < ABILITY_STOCK_SLOT_COUNT; ++s) {
-            if (g_SaveData.ability_stock[s] != 0u) ++ability_count;
-        }
-    }
-    BindInt(ui, "camp.items.size", static_cast<i64>(item_count));
-    BindInt(ui, "camp.genes.size", static_cast<i64>(gene_count));
-    BindInt(ui, "camp.abilities.size", static_cast<i64>(ability_count));
-    HookSystem::SetScreenReplacementReady(UiScreenId::CampMenu, world.party_count > 0u);
-}
-
-void BindDialogueBindings(const auto& ui, const Str& status_banner, const UiActionRouterState* router_state,
-                          bool booted_in_game, const auto& resolve_ui) {
-    Str speaker{ActiveTextI18nBridge().LiveDialogueSpeaker()};
-    Str body{ActiveTextI18nBridge().LiveDialogueBody()};
-    bool choice_active = false;
-    i64 choice_index = router_state != nullptr ? static_cast<i64>(router_state->dialogue_choice_index) : 0;
-    if (booted_in_game) {
-        if (body.empty() && g_UIMessageState.entry != nullptr) {
-            body = TextI18nBridge::DecodeBof3MessageBytes(g_UIMessageState.entry, TEXT_LENGTH_MAX);
-        }
-        choice_active = (g_UIMessageState.choice_mode != 0u);
-        if (choice_active) choice_index = static_cast<i64>(g_UIMessageChoice);
-    }
-    if (body.empty() && !status_banner.empty()) body = status_banner;
-    BindText(ui, "dialogue.speaker", speaker);
-    BindText(ui, "dialogue.body", body);
-    BindBool(ui, "dialogue.choice_active", choice_active);
-    BindInt(ui, "dialogue.choice_index", choice_index);
-    BindBool(ui, "dialogue.ready", !body.empty());
-    BindText(ui, "dialogue.label.continue", resolve_ui("ui.dialogue.continue", "Continue", "つづける"));
-    BindText(ui, "dialogue.label.skip", resolve_ui("ui.dialogue.skip", "Skip / Back", "スキップ / 戻る"));
-    HookSystem::SetScreenReplacementReady(UiScreenId::Dialogue, !body.empty());
-}
-
-void BindPartyRosterBindings(const auto& ui, const WorldState& world, const auto& resolve_ui,
-                             const auto& resolve_character) {
-    for (u32 i = 0u; i < world.party_count; ++i) {
-        const auto& m = world.party[i];
-        const Str prefix = std::format("party[{}].", i);
-        const Str tag = m.id < kPartyTags.size() ? Str{kPartyTags[m.id]} : Str{"PC"};
-        const Str portrait_src = m.id < kPartyPortraitSrc.size() ? Str{kPartyPortraitSrc[m.id]} : Str{};
-        const i64 hp_pct = SafePercent(m.hp, m.max_hp);
-        const i64 ap_pct = SafePercent(m.ap, m.max_ap);
-        BindText(ui, prefix + "name", resolve_character(m.id));
-        BindText(ui, prefix + "portrait_tag", tag);
-        BindText(ui, prefix + "portrait_src", portrait_src);
-        BindInt(ui, prefix + "level", std::max<i64>(1, static_cast<i64>(m.level)));
-        BindInt(ui, prefix + "hp", static_cast<i64>(m.hp));
-        BindInt(ui, prefix + "max_hp", std::max<i64>(1, static_cast<i64>(m.max_hp)));
-        BindInt(ui, prefix + "hp_percent", hp_pct);
-        BindInt(ui, prefix + "ap", static_cast<i64>(m.ap));
-        BindInt(ui, prefix + "max_ap", std::max<i64>(1, static_cast<i64>(m.max_ap)));
-        BindInt(ui, prefix + "ap_percent", ap_pct);
-        BindBool(ui, prefix + "is_low_hp", hp_pct <= 25 && m.hp > 0u);
-        BindBool(ui, prefix + "is_critical_hp", hp_pct <= 10 || m.hp == 0u);
-        const Str status_label = m.hp == 0u
-                                     ? resolve_ui("ui.status.ko", "KO", "戦闘不能")
-                                     : (hp_pct <= 25 ? resolve_ui("ui.status.low_hp", "Low HP", "ピンチ") : Str{});
-        BindText(ui, prefix + "status_label", status_label);
-    }
-    BindInt(ui, "party.size", static_cast<i64>(world.party_count));
-}
-
-const WorldEnemy* FindPrimaryBoss(const WorldState& world, u32& out_boss_idx) noexcept {
-    out_boss_idx = 0u;
-    if (!world.has_battle || !IsBossEncounterId(world.encounter) || world.enemy_count == 0u) return nullptr;
-    const WorldEnemy* boss = nullptr;
-    u32 best_max_hp = 0u;
-    for (u32 i = 0u; i < world.enemy_count; ++i) {
-        if (boss == nullptr || world.enemies[i].max_hp > best_max_hp) {
-            boss = &world.enemies[i];
-            out_boss_idx = i;
-            best_max_hp = world.enemies[i].max_hp;
-        }
-    }
-    return boss;
-}
-
-void BindBattleBossBindings(const auto& ui, const WorldEnemy* boss, u32 boss_idx, const auto& resolve_enemy) {
-    BindBool(ui, "battle.boss.active", boss != nullptr);
-    if (boss == nullptr) {
-        BindInt(ui, "battle.boss.index", 0);
-        BindText(ui, "battle.boss.name", "");
-        BindInt(ui, "battle.boss.hp", 0);
-        BindInt(ui, "battle.boss.max_hp", 1);
-        BindInt(ui, "battle.boss.hp_percent", 0);
-        return;
-    }
-    BindInt(ui, "battle.boss.index", static_cast<i64>(boss_idx));
-    BindText(ui, "battle.boss.name", resolve_enemy(*boss));
-    BindInt(ui, "battle.boss.phase", 1);
-    BindInt(ui, "battle.boss.phase_total", 1);
-    BindInt(ui, "battle.boss.hp", static_cast<i64>(boss->hp));
-    BindInt(ui, "battle.boss.max_hp", std::max<i64>(1, static_cast<i64>(boss->max_hp)));
-    BindInt(ui, "battle.boss.hp_percent", SafePercent(boss->hp, boss->max_hp));
-}
-
-void BindBattleHudBindings(const auto& ui, const WorldState& world, StrView battle_phase,
-                           const UiActionRouterState* router_state, bool booted_in_game, const auto& resolve_ui,
-                           const auto& resolve_enemy) {
-    BindText(ui, "battle.label.phase", resolve_ui("ui.battle.phase", "Phase", "フェーズ"));
-    BindText(ui, "battle.label.attack", resolve_ui("ui.battle.cmd.attack", "Attack", "こうげき"));
-    BindText(ui, "battle.label.ability", resolve_ui("ui.battle.cmd.ability", "Ability", "とくぎ"));
-    BindText(ui, "battle.label.item", resolve_ui("ui.battle.cmd.item", "Item", "アイテム"));
-    BindText(ui, "battle.label.gene", resolve_ui("ui.battle.cmd.gene", "Splice Gene", "ジーン"));
-    BindText(ui, "battle.label.defend", resolve_ui("ui.battle.cmd.defend", "Defend", "ぼうぎょ"));
-    BindText(ui, "battle.label.dragon_genes",
-             resolve_ui("ui.battle.dragon_genes", "Dragon Gene Splicing", "ドラゴン変身"));
-
-    u32 boss_idx = 0u;
-    const WorldEnemy* boss = FindPrimaryBoss(world, boss_idx);
-    // Consolidate boss HP into battle.boss.* only; emit solely non-boss enemies/adds into
-    // battle.enemies[*] so solo boss fights never render a duplicate HP card over the boss sprite.
-    u32 roster_out = 0u;
-    for (u32 i = 0u; i < world.enemy_count; ++i) {
-        if (boss != nullptr && i == boss_idx) continue;
-        const auto& e = world.enemies[i];
-        const Str prefix = std::format("battle.enemies[{}].", roster_out++);
-        BindInt(ui, prefix + "index", static_cast<i64>(i));
-        BindText(ui, prefix + "name", resolve_enemy(e));
-        BindInt(ui, prefix + "hp", static_cast<i64>(e.hp));
-        BindInt(ui, prefix + "max_hp", std::max<i64>(1, static_cast<i64>(e.max_hp)));
-        BindInt(ui, prefix + "hp_percent", SafePercent(e.hp, e.max_hp));
-    }
-    BindInt(ui, "battle.enemies.size", static_cast<i64>(roster_out));
-    BindInt(ui, "battle.round", std::max<i64>(1, static_cast<i64>(world.round)));
-    BindText(ui, "battle.command_phase", Str{battle_phase});
-    BindInt(ui, "battle.selected_enemy",
-            router_state != nullptr ? static_cast<i64>(router_state->selected_enemy_index) : 0);
-
-    constexpr u32 kMaxQuickItems = 8u;
-    const u32 gene_count = booted_in_game ? BindFoundDragonGenes(ui, "battle.dragon_genes") : 0u;
-    const u32 quick_item_count =
-        booted_in_game ? BindStandardInventorySlice(ui, 0u, kMaxQuickItems, "battle.quick_items") : 0u;
-    BindInt(ui, "battle.dragon_genes.size", static_cast<i64>(gene_count));
-    BindInt(ui, "battle.quick_items.size", static_cast<i64>(quick_item_count));
-
-    BindBattleBossBindings(ui, boss, boss_idx, resolve_enemy);
-    HookSystem::SetScreenReplacementReady(UiScreenId::BattleHud, true);
-}
-
-void BindFieldHudShared(const auto& ui, const WorldState& world, const Str& area_name, const Str& clock,
-                        const auto& resolve_ui) {
-    BindText(ui, "field.area_name", area_name);
-    BindText(ui, "field.play_clock", clock);
-    BindInt(ui, "field.currency", static_cast<i64>(world.zenny));
-    BindInt(ui, "field.party_count", static_cast<i64>(world.party_count));
-    BindText(ui, "field.label.play_time", resolve_ui("ui.field.play_time", "Play Time", "プレイ時間"));
-    BindText(ui, "field.label.zenny", resolve_ui("ui.field.zenny", "Zenny", "ゼニー"));
-    BindText(ui, "field.label.camp", resolve_ui("ui.field.camp", "Camp Menu", "キャンプ"));
-    BindText(ui, "field.label.settings", resolve_ui("ui.field.settings", "Settings", "設定"));
-}
-
-void BindAuxiliaryScreens(const auto& ui, u32 effective_mask, const WorldState& world, u32 viewport_w, u32 viewport_h,
-                          const auto& resolve_area) {
+void BindAuxiliaryScreens(const auto& ui, u32 effective_mask, const UiRmlBridge& bridge, u32 viewport_w, u32 viewport_h,
+                          DisplayPageBuffer* frontend) {
     if ((effective_mask & kBitTitle) != 0u) {
-        BindText(ui, "title.heading", "Breath of Fire III");
-        BindText(ui, "title.stage", world.scenario_id == 16 ? "Title" : "Continue");
-        BindBool(ui, "title.has_save", world.party_count > 0u || world.zenny > 0u);
+        HookSystem::SetScreenReplacementReady(UiScreenId::Title, false);
+        BindTitle(ui, bridge);
+        if (frontend)
+            BindSystemSprites(ui, *frontend);
+        else
+            BindInt(ui, "system_sprites.size", 0);
     }
-    if ((effective_mask & kBitWorldMap) != 0u) {
-        const Str area_name = resolve_area(world.area_id);
-        BindText(ui, "world.region_name", area_name);
-        BindText(ui, "world.vehicle", "Foot");
-        BindText(ui, "world.nearest_name", area_name);
-        BindText(ui, "world.coords",
-                 std::format("{}, {}", static_cast<i64>(world.pos_x), static_cast<i64>(world.pos_z)));
-        BindBool(ui, "world.desert_active", false);
-    }
-    if ((effective_mask & kBitFishing) != 0u) {
-        BindText(ui, "fishing.spot_name", resolve_area(world.area_id));
-        BindText(ui, "fishing.state", "Ready");
-    }
-    if ((effective_mask & kBitFairyVillage) != 0u) {
-        BindText(ui, "fairy.culture", "Balanced");
-    }
+
     if ((effective_mask & kBitSaveBrowser) != 0u) {
-        BindText(ui, "save.heading", "Memory Card");
-        BindText(ui, "save.port_label", "Port 1");
+        HookSystem::SetScreenReplacementReady(UiScreenId::SaveBrowser, false);
+        BindSaveBrowser(ui, bridge);
     }
+
     // settings_and_mods is owned by the host's UiSettingsController; only keep viewport resolution synced.
     if ((effective_mask & kBitSettings) != 0u) {
+        HookSystem::SetScreenReplacementReady(UiScreenId::Settings, false);
         BindText(ui, "settings.resolution", std::format("{}x{}", viewport_w, viewport_h));
     }
 }
 
-struct RouterBindingSelection {
-    StrView camp_tab = "Item";
-    u32 camp_item_cat = 0u;
-    StrView battle_phase = "root";
-};
-
-RouterBindingSelection ResolveRouterSelection(const UiActionRouterState* router_state) noexcept {
-    RouterBindingSelection sel{};
-    if (router_state == nullptr) return sel;
-    if (!router_state->camp_active_tab.empty()) sel.camp_tab = router_state->camp_active_tab;
-    sel.camp_item_cat = std::min<u32>(router_state->camp_item_category, 4u);
-    if (!router_state->battle_command_phase.empty()) sel.battle_phase = router_state->battle_command_phase;
-    return sel;
-}
-
-} // namespace
-
-u32 UiRmlBridge::SyncFrameVisibility(const sdk::HostServiceTable* services, const WorldState& world) {
-    const u32 prev_mask = m_last_mask;
-    const u32 mask = SyncReplacedScreensMask(services);
-    if (m_vanilla || !sdk::SupportsUI(services)) return 0u;
-
-    const sdk::HostServices host_svc{services};
-    const auto ui = host_svc.UI();
-
-    const StrView active_screen = SelectActiveOverlayScreen(world);
-    const bool screen_changed = !m_visibility_synced || active_screen != m_last_active_screen;
-    if (screen_changed || (mask & kBridgeManagedMask) != (prev_mask & kBridgeManagedMask)) {
-        SyncOverlayScreenVisibility(ui, active_screen, m_mod_widgets_visible);
-        m_last_active_screen = active_screen;
-        m_visibility_synced = true;
-    }
-
-    return mask | (screen_changed ? ScreenBitForId(active_screen) : 0u);
-}
-
-void UiRmlBridge::PushFrameBindings(const sdk::HostServiceTable* services, const WorldState& world, f64 play_seconds,
-                                    const Str& status_banner, const UiActionRouterState* router_state) {
-    const u32 effective_mask = SyncFrameVisibility(services, world);
-    if (effective_mask == 0u) return;
-
-    const sdk::HostServices host_svc{services};
-    const auto ui = host_svc.UI();
-    const bool booted_in_game = (g_SysThreads[0].entry == Game_UpdateMain);
-    const RouterBindingSelection sel = ResolveRouterSelection(router_state);
-    const auto resolve_ui = [&](StrView key, StrView en, StrView ja) -> Str { return ResolveUiText(key, en, ja); };
-    const auto resolve_area = [&](u16 area_id) -> Str { return ResolveAreaDisplayName(area_id); };
-    const auto resolve_character = [&](u8 char_id) -> Str { return ResolveCharacterName(char_id); };
-
-    if (!m_seeded) {
-        SeedInitialUiBindings(ui, sel.camp_tab, sel.camp_item_cat, resolve_ui);
-        m_seeded = true;
-    }
-
-    BindAuxiliaryScreens(ui, effective_mask, world, m_viewport_w, m_viewport_h, resolve_area);
-
-    if ((effective_mask & (kBitFieldHud | kBitCampMenu | kBitShop)) != 0u) {
-        const Str area_name = ResolveAreaDisplayName(world.area_id);
-        const Str clock = FormatPlayClock(play_seconds);
-        BindFieldHudShared(ui, world, area_name, clock, resolve_ui);
-        if ((effective_mask & kBitCampMenu) != 0u) {
-            BindCampMenuBindings(ui, world, area_name, clock, status_banner, sel.camp_tab, sel.camp_item_cat,
-                                 booted_in_game, resolve_ui);
-        }
-    }
-    if ((effective_mask & kBitDialogue) != 0u) {
-        BindDialogueBindings(ui, status_banner, router_state, booted_in_game, resolve_ui);
-    }
-    if ((effective_mask & (kBitFieldHud | kBitBattleHud | kBitCampMenu)) != 0u) {
-        BindPartyRosterBindings(ui, world, resolve_ui, resolve_character);
-    }
-    if ((effective_mask & kBitBattleHud) != 0u) {
-        const auto resolve_enemy = [&](const WorldEnemy& e) -> Str {
-            if (Str hit = ResolveLocalizedEnemyName(e.type); !hit.empty()) return hit;
-            if (Str live = ReadLiveBattleEnemyName(e.slot, e.type); !live.empty()) return live;
-            return ResolveEnemyName(e.type);
-        };
-        BindBattleHudBindings(ui, world, sel.battle_phase, router_state, booted_in_game, resolve_ui, resolve_enemy);
-    }
-}
-
-void UiRmlBridge::PushModWidgets(const sdk::HostServiceTable* services, const ::sim::ModGuiTree& tree) {
-    if (!sdk::SupportsUI(services)) return;
-    const sdk::HostServices host_svc{services};
-    const auto ui = host_svc.UI();
-
-    if (m_vanilla) {
-        if (m_mod_widgets_visible) {
-            BindInt(ui, "mod_widgets.size", 0);
-            (void)ui.HideScreen("mod_widgets");
-            m_mod_widgets_visible = false;
-        }
-        return;
-    }
-
+::core::usize BindWidgets(const auto& ui, const ::sim::ModGuiTree& tree) {
     std::vector<::core::u64> pending;
     pending.reserve(tree.NodeCount());
     for (const auto anchor : {::sim::ModGuiAnchor::Top, ::sim::ModGuiAnchor::Left, ::sim::ModGuiAnchor::Center,
@@ -886,6 +875,113 @@ void UiRmlBridge::PushModWidgets(const sdk::HostServiceTable* services, const ::
         BindInt(ui, prefix + "percent", pct);
     }
 
+    return count;
+}
+
+} // namespace
+
+u32 UiRmlBridge::SyncFrameVisibility(const sdk::HostServiceTable* services, OverlayFrame frame) {
+    const auto& [world, page] = frame;
+    const u32 prev_mask = m_last_mask;
+    const u32 mask = SyncReplacedScreensMask(services);
+    HookSystem::SetScreenReplacementReady(UiScreenId::CampMenu, false);
+    HookSystem::SetScreenReplacementReady(UiScreenId::BattleHud, false);
+    if (m_vanilla || !sdk::SupportsUI(services)) {
+        // The host can keep drawing documents when only the game overlay is disabled.
+        if (!m_last_active_screen.empty() &&
+            sdk::HostServices{services}.UI().HideScreen(Str{m_last_active_screen}.c_str()))
+            m_last_active_screen = {};
+        m_dialogue_art = DialogueArt::None;
+        m_dialogue_pens = {};
+        HookSystem::SetScreenReplacementReady(UiScreenId::Dialogue, false);
+        m_visibility_synced = false;
+        return 0u;
+    }
+
+    const sdk::HostServices host_svc{services};
+    const auto ui = host_svc.UI();
+
+    StrView active_screen = SelectOverlayForViewport(host_svc, world, m_viewport_w, m_viewport_h);
+    BindAuxiliaryHUD(ui, *this, active_screen, world);
+    const bool in_dialogue = active_screen == "dialogue_overlay";
+    const bool dialogue_ready = BindDialogue(host_svc, in_dialogue, page);
+    if (in_dialogue && !dialogue_ready) active_screen = {};
+    HookSystem::SetScreenReplacementReady(UiScreenId::Dialogue, dialogue_ready);
+    const bool screen_changed = !m_visibility_synced || active_screen != m_last_active_screen;
+    if (screen_changed) {
+        m_auxiliary_art_ready = false;
+        if ((ScreenBitForId(active_screen) & (kBitCampMenu | kBitShop | kBitSaveBrowser)) != 0u)
+            m_latin = ReadLatinSheet(host_svc.VFS());
+    }
+    if (screen_changed || (mask & kBridgeManagedMask) != (prev_mask & kBridgeManagedMask)) {
+        SyncOverlayScreenVisibility(ui, active_screen, m_last_active_screen, m_mod_widgets_visible);
+        m_last_active_screen = active_screen;
+        m_visibility_synced = true;
+    }
+
+    return mask | (screen_changed ? ScreenBitForId(active_screen) : 0u);
+}
+
+void UiRmlBridge::ProjectAuxiliaryInk(const sdk::HostServiceTable* services, DisplayPageBuffer* page,
+                                      u32 effective_mask) {
+    const u32 bit = effective_mask & ScreenBitForId(m_last_active_screen);
+    const auto model = AuxiliaryModel(m_last_active_screen);
+    if (!bit || model.empty()) {
+        m_auxiliary_art_ready = false;
+        return;
+    }
+    if (!page || !AuxiliaryGrid(m_viewport_w, m_viewport_h) || !engine_supports_replaced_ui_screens(services)) return;
+    const sdk::HostServices host{services};
+    const bool fishing = model == "fishing";
+    if (!SelectAuxiliaryInk(*page, fishing)) {
+        page->ClearUIProjection();
+        return;
+    }
+    m_auxiliary_art_ready =
+        host.VFS().Available() && (m_auxiliary_art_ready || HasAuxiliaryArt(host.VFS(), fishing, m_latin));
+    if (m_auxiliary_art_ready)
+        BindAuxiliaryInk({host.UI(), m_latin}, *page, model, bit);
+    else
+        page->ClearUIProjection();
+}
+
+void UiRmlBridge::PushFrameBindings(const sdk::HostServiceTable* services, const WorldState& world, f64 play_seconds,
+                                    const Str& status_banner, const UiActionRouterState* /*router_state*/,
+                                    DisplayPageBuffer* page) {
+    if (page) page->ClearUIProjection();
+    const u32 effective_mask = SyncFrameVisibility(services, {world, page});
+    ProjectAuxiliaryInk(services, page, effective_mask);
+    if (effective_mask == 0u) return;
+
+    const sdk::HostServices host_svc{services};
+    const auto ui = host_svc.UI();
+    const auto resolve_ui = [&](StrView key, StrView en, StrView ja) -> Str { return ResolveUiText(key, en, ja); };
+    if (!m_seeded) {
+        SeedInitialUiBindings(ui, resolve_ui);
+        m_seeded = true;
+    }
+
+    const StrView active_screen = m_last_active_screen;
+    const bool title_visible = active_screen == "title_screen" && (m_last_mask & kBitTitle) != 0u;
+    BindAuxiliaryScreens(ui, effective_mask, *this, m_viewport_w, m_viewport_h, title_visible ? page : nullptr);
+    BindGameplay(host_svc, world, effective_mask, play_seconds, status_banner, page);
+}
+
+void UiRmlBridge::PushModWidgets(const sdk::HostServiceTable* services, const ::sim::ModGuiTree& tree) {
+    if (!sdk::SupportsUI(services)) return;
+    const sdk::HostServices host_svc{services};
+    const auto ui = host_svc.UI();
+
+    if (m_vanilla) {
+        if (m_mod_widgets_visible) {
+            BindInt(ui, "mod_widgets.size", 0);
+            (void)ui.HideScreen("mod_widgets");
+            m_mod_widgets_visible = false;
+        }
+        return;
+    }
+
+    const auto count = BindWidgets(ui, tree);
     BindInt(ui, "mod_widgets.size", static_cast<i64>(count));
     if (count > 0u) {
         if (!m_mod_widgets_visible || (m_last_mask & kBitModWidgets) == 0u) {

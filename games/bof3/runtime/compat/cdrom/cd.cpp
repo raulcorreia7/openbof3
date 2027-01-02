@@ -120,6 +120,11 @@ enum class CdCommand : u8 {
     ReadS = CdlReadS,
 };
 
+constexpr bool IsSeekCommand(u8 raw_command) noexcept {
+    const auto command = static_cast<CdCommand>(raw_command);
+    return command == CdCommand::SeekL || command == CdCommand::SeekP;
+}
+
 struct CdSnapshotPod {
     std::array<u8, kRawSectorSize> raw{};
     std::array<u8, CdDrive::kResultBytes> last_result{};
@@ -279,8 +284,7 @@ u8 CdDrive::BuildStatusByte() const noexcept {
     if (m_reading || m_read_remaining > 0) {
         stat |= CdlStatRead;
     }
-    if (m_pending_cmd_cycles > 0U &&
-        (m_pending_cmd == static_cast<u8>(CdCommand::SeekL) || m_pending_cmd == static_cast<u8>(CdCommand::SeekP))) {
+    if (m_pending_cmd_cycles > 0U && IsSeekCommand(m_pending_cmd)) {
         stat |= CdlStatSeek;
     }
     stat |= (m_status & CdlStatError);
@@ -399,13 +403,13 @@ void CdDrive::NotifySyncComplete() {
 }
 
 void CdDrive::CompletePendingCommand() {
-    const auto cmd = static_cast<CdCommand>(m_pending_cmd);
+    const bool seek = IsSeekCommand(m_pending_cmd);
     const bool has_result = m_pending_has_result;
     const std::array<u8, kResultBytes> saved = m_pending_result;
     const usize saved_size = m_pending_result_size;
     CancelPendingCommand();
 
-    if (cmd == CdCommand::SeekL || cmd == CdCommand::SeekP) {
+    if (seek) {
         m_head_lba = m_lba;
     }
     m_status = BuildStatusByte();
@@ -744,7 +748,17 @@ int CdDrive::GetSector(void* destination, int words) {
 }
 
 int CdDrive::ReadSectors(int sectors, u32* buffer, int mode) {
-    if (sectors <= 0 || buffer == nullptr || m_source == nullptr) {
+    return buffer != nullptr ? BeginRead(sectors, buffer, mode) : 0;
+}
+
+void CdDrive::ReadForTiming(int sectors, int mode) {
+    SyncFromPsyqGlobals();
+    BeginRead(sectors, nullptr, mode);
+    SyncToPsyqGlobals();
+}
+
+int CdDrive::BeginRead(int sectors, u32* buffer, int mode) {
+    if (sectors <= 0 || m_source == nullptr) {
         return 0;
     }
     const auto bits = static_cast<u8>(mode & (CdlModeSize0 | CdlModeSize1));
@@ -804,7 +818,7 @@ int CdDrive::SetVolume(const CdAtvVolume& volume) const {
 }
 
 void CdDrive::AdvanceAsyncRead(u64 cycles) {
-    if (m_read_remaining <= 0 || m_source == nullptr || m_read_buffer == nullptr) {
+    if (m_read_remaining <= 0 || m_source == nullptr) {
         m_read_remaining = 0;
         return;
     }
@@ -819,14 +833,16 @@ void CdDrive::AdvanceAsyncRead(u64 cycles) {
     while (m_read_remaining > 0 && m_cycle_budget >= sector_cycles) {
         m_cycle_budget -= sector_cycles;
         const std::span<const u8> view = m_source->SectorView(m_read_lba, scratch);
-        if (view.empty() || m_read_buffer == nullptr || m_read_sector_offset > view.size() ||
+        if (view.empty() || m_read_sector_offset > view.size() ||
             m_read_sector_size > view.size() - m_read_sector_offset) {
             m_read_remaining = 0;
             m_status |= CdlStatError;
             break;
         }
-        const usize dst_offset = static_cast<usize>(m_read_written) * static_cast<usize>(m_read_sector_size);
-        psx::compat::MemoryCopy(m_read_buffer + dst_offset, view.data() + m_read_sector_offset, m_read_sector_size);
+        if (m_read_buffer != nullptr) {
+            const usize dst_offset = m_read_written * m_read_sector_size;
+            psx::compat::MemoryCopy(m_read_buffer + dst_offset, view.data() + m_read_sector_offset, m_read_sector_size);
+        }
         ++m_read_lba;
         m_head_lba = m_read_lba;
         ++m_read_written;
@@ -854,12 +870,19 @@ void CdDrive::DeliverFastSectors(usize fast_cap) {
 void CdDrive::DeliverSectors(usize fast_cap, bool is_pal) {
     u64 cycles = CyclesPerVBlank(is_pal);
     if (m_pending_cmd_cycles > 0U) {
-        if (cycles < m_pending_cmd_cycles) {
-            m_pending_cmd_cycles -= cycles;
+        // XA position queries run alongside the spindle. Charging their ACK time to the
+        // stream delays playback completion and shifts the next field encounter.
+        const bool blocks_read = !IsReading() || IsSeekCommand(m_pending_cmd);
+        const u64 elapsed = std::min(cycles, m_pending_cmd_cycles);
+        m_pending_cmd_cycles -= elapsed;
+        if (blocks_read) {
+            cycles -= elapsed;
+        }
+        if (m_pending_cmd_cycles == 0U) {
+            CompletePendingCommand();
+        } else if (blocks_read) {
             return;
         }
-        cycles -= m_pending_cmd_cycles;
-        CompletePendingCommand();
     }
     if (m_read_remaining > 0) {
         AdvanceAsyncRead(cycles);

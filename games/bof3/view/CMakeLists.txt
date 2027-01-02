@@ -5,6 +5,9 @@ set(_games_root "${CMAKE_CURRENT_SOURCE_DIR}/../..")
 
 add_library(bof3_view STATIC
 	scene_projector.cpp
+	scene_assets.cpp
+	scene_materials.cpp
+	scene_terrain.cpp
 	shadow_projector.cpp
 	audio_ui_projector.cpp
 	modern_game_session.cpp
@@ -39,6 +42,7 @@ target_link_libraries(bof3_view
 		bof3::sim_minigames
 		bof3::sim_field
 	PRIVATE
+		bof3::field_assets
 		bof3::formats
 		engine::warnings
 )

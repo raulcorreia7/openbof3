@@ -1,5 +1,7 @@
 #include "compat/bus/address_space.h"
 
+#include <engine/core/hash.hpp>
+
 #include "compat/bus/arena.h"
 #include "compat/compat_platform.hpp"
 
@@ -11,15 +13,16 @@
 
 #if defined(__linux__) || defined(__FreeBSD__) || defined(__NetBSD__) || defined(__OpenBSD__)
   #include <link.h>
-#elif defined(__APPLE__)
+#elifdef __APPLE__
   #include <mach-o/dyld.h>
   #include <mach-o/loader.h>
 #elif defined(_WIN32)
   #ifndef WIN32_LEAN_AND_MEAN
     #define WIN32_LEAN_AND_MEAN
   #endif
-  #include <psapi.h>
   #include <windows.h>
+  // psapi.h requires the Windows handle and calling convention declarations.
+  #include <psapi.h>
 #endif
 
 namespace psx {
@@ -28,15 +31,51 @@ namespace {
 struct ProcessImageRange {
     uptr begin = 0u;
     uptr end = 0u;
+    u64 build_id = 0u;
 };
 
 #if defined(__linux__) || defined(__FreeBSD__) || defined(__NetBSD__) || defined(__OpenBSD__)
 struct ElfModuleSearch {
     uptr target = 0u;
-    uptr module_base = 0u;
-    uptr module_end = 0u;
-    bool found = false;
+    ProcessImageRange image{};
 };
+
+[[nodiscard]] u64 ReadBuildId(std::span<const u8> notes) noexcept {
+    // The GNU build-id descriptor follows the four-byte, null-terminated owner name.
+    constexpr usize kWord = sizeof(u32);
+    const auto padded = [](u32 bytes) {
+        return (static_cast<u64>(bytes) + kWord - 1u) & ~(static_cast<u64>(kWord) - 1u);
+    };
+    while (notes.size() >= sizeof(ElfW(Nhdr))) {
+        ElfW(Nhdr) header{};
+        std::memcpy(&header, notes.data(), sizeof(header));
+        notes = notes.subspan(sizeof(header));
+        const auto size = padded(header.n_namesz) + padded(header.n_descsz);
+        if (size > notes.size()) break;
+        if (header.n_type == NT_GNU_BUILD_ID && header.n_namesz == sizeof("GNU") && header.n_descsz != 0u &&
+            std::memcmp(notes.data(), "GNU", sizeof("GNU")) == 0) {
+            return ::core::Fnv1a64(notes.subspan(sizeof("GNU"), header.n_descsz));
+        }
+        notes = notes.subspan(static_cast<usize>(size));
+    }
+    return 0u;
+}
+
+[[nodiscard]] u64 ElfBuildId(const dl_phdr_info& info) noexcept {
+    const std::span headers{info.dlpi_phdr, info.dlpi_phnum};
+    for (const auto& note : headers) {
+        if (note.p_type != PT_NOTE || !note.p_filesz) continue;
+        const auto contains = [&note](const auto& segment) {
+            return segment.p_type == PT_LOAD && (segment.p_flags & PF_R) && segment.p_vaddr <= note.p_vaddr &&
+                   segment.p_filesz >= note.p_filesz &&
+                   note.p_vaddr - segment.p_vaddr <= segment.p_filesz - note.p_filesz;
+        };
+        if (!std::ranges::any_of(headers, contains)) continue;
+        const auto* start = reinterpret_cast<const u8*>(info.dlpi_addr + note.p_vaddr);
+        if (const auto id = ReadBuildId({start, note.p_filesz}); id != 0u) return id;
+    }
+    return 0u;
+}
 
 int FindModulePhdrCallback(struct dl_phdr_info* info, usize /*size*/, void* data) noexcept {
     auto* search = static_cast<ElfModuleSearch*>(data);
@@ -62,9 +101,7 @@ int FindModulePhdrCallback(struct dl_phdr_info* info, usize /*size*/, void* data
         }
     }
     if (contains_target && min_addr < max_addr) {
-        search->module_base = min_addr;
-        search->module_end = max_addr;
-        search->found = true;
+        search->image = {.begin = min_addr, .end = max_addr, .build_id = ElfBuildId(*info)};
         return 1;
     }
     return 0;
@@ -73,23 +110,23 @@ int FindModulePhdrCallback(struct dl_phdr_info* info, usize /*size*/, void* data
 ProcessImageRange QueryImageRange(uptr target) noexcept {
     ElfModuleSearch search{.target = target};
     dl_iterate_phdr(&FindModulePhdrCallback, &search);
-    if (search.found && search.module_base < search.module_end) {
-        return {.begin = search.module_base, .end = search.module_end};
-    }
-    return {};
+    return search.image;
 }
-#elif defined(__APPLE__)
+#elifdef __APPLE__
 ProcessImageRange QueryMacImageRange(u32 idx) noexcept {
     const struct mach_header* hdr = _dyld_get_image_header(idx);
     if (hdr == nullptr) return {};
     const auto slide = static_cast<uptr>(_dyld_get_image_vmaddr_slide(idx));
+    u64 build_id = 0u;
     uptr min_addr = std::numeric_limits<uptr>::max();
     uptr max_addr = 0u;
     if (hdr->magic == MH_MAGIC_64) {
         const auto* hdr64 = reinterpret_cast<const struct mach_header_64*>(hdr);
         const auto* cmd = reinterpret_cast<const struct load_command*>(hdr64 + 1);
         for (u32 i = 0u; i < hdr64->ncmds; ++i) {
-            if (cmd->cmd == LC_SEGMENT_64) {
+            if (cmd->cmd == LC_UUID) {
+                build_id = ::core::Fnv1a64(std::span{reinterpret_cast<const uuid_command*>(cmd)->uuid});
+            } else if (cmd->cmd == LC_SEGMENT_64) {
                 const auto* seg = reinterpret_cast<const struct segment_command_64*>(cmd);
                 if (seg->vmsize > 0u && std::strcmp(seg->segname, "__PAGEZERO") != 0) {
                     const uptr b = slide + static_cast<uptr>(seg->vmaddr);
@@ -103,7 +140,8 @@ ProcessImageRange QueryMacImageRange(u32 idx) noexcept {
             cmd = reinterpret_cast<const struct load_command*>(reinterpret_cast<const u8*>(cmd) + cmd->cmdsize);
         }
     }
-    return min_addr < max_addr ? ProcessImageRange{.begin = min_addr, .end = max_addr} : ProcessImageRange{};
+    return min_addr < max_addr ? ProcessImageRange{.begin = min_addr, .end = max_addr, .build_id = build_id}
+                               : ProcessImageRange{};
 }
 
 ProcessImageRange QueryImageRange(uptr target) noexcept {
@@ -128,7 +166,10 @@ ProcessImageRange QueryImageRange(uptr target) noexcept {
     MODULEINFO mod{};
     if (GetModuleInformation(GetCurrentProcess(), mod_handle, &mod, sizeof(mod)) != 0) {
         const auto base = reinterpret_cast<uptr>(mod.lpBaseOfDll);
-        return {.begin = base, .end = base + static_cast<uptr>(mod.SizeOfImage)};
+        const auto* dos = static_cast<const IMAGE_DOS_HEADER*>(mod.lpBaseOfDll);
+        const auto* image = reinterpret_cast<const IMAGE_NT_HEADERS*>(base + static_cast<uptr>(dos->e_lfanew));
+        const auto stamp = ::core::Fnv1a64MixU64(image->FileHeader.TimeDateStamp, image->OptionalHeader.CheckSum);
+        return {.begin = base, .end = base + static_cast<uptr>(mod.SizeOfImage), .build_id = stamp};
     }
     return {};
 }
@@ -257,6 +298,13 @@ u8* UnpackStaticAddress(u32 address) noexcept {
 }
 
 } // namespace
+
+u64 NativeImageLayout(uptr anchor) noexcept {
+    const auto image = QueryImageRange(anchor);
+    if (anchor < image.begin || anchor >= image.end) return 0u;
+    const auto identity = ::core::Fnv1a64MixU64(image.build_id, image.end - image.begin);
+    return ::core::Fnv1a64MixU64(identity, anchor - image.begin);
+}
 
 void SetStaticImageAnchor(const void* anchor) noexcept {
     s_static_anchor_override = static_cast<const u8*>(anchor);

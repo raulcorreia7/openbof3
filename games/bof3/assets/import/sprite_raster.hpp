@@ -3,6 +3,7 @@
 #include <bof3/assets/formats/packed_sprite.hpp>
 
 #include "area_sprites.hpp"
+#include "pixel_decode.hpp"
 
 #include <algorithm>
 #include <limits>
@@ -33,6 +34,12 @@ constexpr usize kSlotMomo = 4u;
 constexpr usize kSlotPeco = 5u;
 constexpr usize kSlotGarr = 6u;
 
+// BPLD group names identify characters by section. Garr and Momo have distinct ready poses.
+constexpr usize ReadyRecord(char id) noexcept {
+    constexpr usize kGarr = 5u, kMomo = 8u, kDefault = 4u;
+    return id == '2' ? kGarr : id == '5' ? kMomo : kDefault;
+}
+
 struct FrameBounds {
     i32 left = std::numeric_limits<i32>::max();
     i32 top = std::numeric_limits<i32>::max();
@@ -49,22 +56,36 @@ inline i32 CellHeight(SpriteCell cell) noexcept {
                             (1u + ((u32{cell.size_flags} >> kSpriteCellHeightShift) & kSpriteCellSizeMask)));
 }
 
-inline void PaintCell(RenderImage& image, const auto& sample, const FrameBounds& bounds, SpriteCell cell, bool mirror) {
-    const auto width = static_cast<u32>(CellWidth(cell));
-    const auto height = static_cast<u32>(CellHeight(cell));
+// A composed region can extend beyond the signed byte coordinates of the source cells.
+struct RasterRegion {
+    i32 x, y, u, v, w, h;
+    bool flip = false;
+};
+
+inline void PaintRegion(RenderImage& image, const auto& sample, const FrameBounds& bounds, const RasterRegion& cell,
+                        bool mirror) {
+    const auto width = static_cast<u32>(cell.w);
+    const auto height = static_cast<u32>(cell.h);
     const auto left = static_cast<u32>(cell.x - bounds.left);
     const auto top = static_cast<u32>(cell.y - bounds.top);
     for (u32 y = 0; y < height; ++y) {
         for (u32 x = 0; x < width; ++x) {
-            const u32 color = sample(cell.u + x, cell.v + y);
+            const u32 color = sample(static_cast<u32>(cell.u) + x, static_cast<u32>(cell.v) + y);
             if (color == 0u) continue;
-            const u32 local = (cell.size_flags & kSpriteCellFlipFlag) != 0u ? width - 1u - x : x;
+            const u32 local = cell.flip ? width - 1u - x : x;
             const u32 col = left + local;
             const usize row = top + y;
             const usize pixel = (row * image.width + (mirror ? image.width - 1u - col : col)) * kRgbaBytesPerPixel;
             WriteRgb555Rgba(image.rgba, pixel, color);
         }
     }
+}
+
+inline void PaintCell(RenderImage& image, const auto& sample, const FrameBounds& bounds, SpriteCell cell, bool mirror) {
+    PaintRegion(image, sample, bounds,
+                {cell.x, cell.y, cell.u, cell.v, CellWidth(cell), CellHeight(cell),
+                 (cell.size_flags & kSpriteCellFlipFlag) != 0u},
+                mirror);
 }
 
 inline void Extend(FrameBounds& bounds, Span<const SpriteCell> cells, i32 x = 0, i32 y = 0) noexcept {
@@ -92,13 +113,11 @@ inline RenderImage Composite(Span<const SpriteCell> cells, bool mirror, const au
     return image;
 }
 
-// Render referenced frames once, sharing a canvas so local offsets survive playback.
-// A high-bit delay is a jump to another step, including the final-pose holds on attacks.
-inline BattleClip Animate(const SpriteAnimation& clip, bool mirror, const auto& sample) {
-    BattleClip result;
+// The high delay bit signals a jump by step index. Repeated poses share pixels and retain their own duration.
+inline std::vector<usize> ResolveFrames(const SpriteAnimation& clip, BattleClip& result, FrameBounds& bounds) {
     std::vector<Opt<u32>> mapped(clip.frames.size());
     std::vector<usize> frames;
-    FrameBounds bounds;
+    result.steps.reserve(clip.steps.size());
     for (const auto step : clip.steps) {
         if (step.delay >= kSpriteLoopDelayBit) {
             if (step.target >= result.steps.size()) throw std::runtime_error("invalid sprite loop");
@@ -112,6 +131,18 @@ inline BattleClip Animate(const SpriteAnimation& clip, bool mirror, const auto& 
             Extend(bounds, clip.frames.at(step.target));
         }
         result.steps.push_back({result.Duration() + step.delay, *index});
+    }
+    return frames;
+}
+
+// All poses use the same canvas to preserve offsets during playback.
+inline BattleClip Animate(const SpriteAnimation& clip, bool mirror, const auto& sample,
+                          FrameBounds* placement = nullptr) {
+    BattleClip result;
+    FrameBounds bounds;
+    const auto frames = ResolveFrames(clip, result, bounds);
+    if (placement != nullptr && bounds.left < bounds.right) {
+        *placement = mirror ? FrameBounds{-bounds.right, bounds.top, -bounds.left, bounds.bottom} : bounds;
     }
     result.frames.reserve(frames.size());
     for (const auto frame : frames) result.frames.push_back(Composite(clip.frames.at(frame), mirror, sample, bounds));

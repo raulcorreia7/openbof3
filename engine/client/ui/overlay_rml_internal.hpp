@@ -9,9 +9,10 @@
 #include <ankerl/unordered_dense.h>
 #include <memory>
 #include <mutex>
+#include <utility>
 #include <vector>
 
-#if defined(ENGINE_HAS_RMLUI)
+#ifdef ENGINE_HAS_RMLUI
   #include <RmlUi/Core.h>
 #endif
 
@@ -34,14 +35,31 @@ inline constexpr core::f32 kFontXHeightRatio = 0.50f;
 inline constexpr core::i32 kInitialAtlasSize = 256;
 inline constexpr core::i32 kAtlasGlyphPad = 1;
 
-#if defined(ENGINE_HAS_RMLUI)
+#ifdef ENGINE_HAS_RMLUI
+// Control attributes and change payloads are scalars. Rml's generic vector
+// formatter indexes across distinct members of its vector and colour structs.
+[[nodiscard]] inline Rml::String ScalarText(const Rml::Variant* value, Rml::String fallback = {}) {
+    if (!value) return fallback;
+    switch (value->GetType()) {
+    case Rml::Variant::VECTOR2:
+    case Rml::Variant::VECTOR3:
+    case Rml::Variant::VECTOR4:
+    case Rml::Variant::COLOURF:
+    case Rml::Variant::COLOURB:
+        return fallback;
+    default:
+        return value->Get<Rml::String>(std::move(fallback));
+    }
+}
 
 struct StoredGeometry {
+    Rml::Vector2f uv_scale{1.0f, 1.0f};
     std::vector<OverlayVertex> vertices{};
     std::vector<core::u32> indices{};
 };
 
 struct StoredTexture {
+    rhi::BlendState blend = rhi::BlendState::PremultipliedAlpha;
     core::i32 width = 0;
     core::i32 height = 0;
     core::u64 revision = 1u;
@@ -177,6 +195,7 @@ public:
     Rml::TextureHandle GenerateTexture(Rml::Span<const Rml::byte> source, Rml::Vector2i source_dimensions) override;
     void ReleaseTexture(Rml::TextureHandle texture) override;
 
+    void SetTransform(const Rml::Matrix4f* transform) override;
     void EnableScissorRegion(bool enable) override;
     void SetScissorRegion(Rml::Rectanglei region) override;
 
@@ -186,6 +205,7 @@ private:
     OverlayFrameOutput* m_frame = nullptr;
     OverlayTextureFallback m_fallback{};
     OverlayScissorRect m_scissor{};
+    core::Opt<Rml::Matrix4f> m_transform{};
     core::u64 m_next_geometry_id = 1u;
     core::u64 m_next_texture_id = 1u;
     core::u64 m_next_texture_revision = 1u;
@@ -242,8 +262,8 @@ private:
     [[nodiscard]] const FontSource* ResolveFontSource(core::StrView normalized_family, core::u8 style,
                                                       core::u16 weight) const noexcept;
     void ConfigureFaceShaper(FaceRecord& rec);
-    void AppendGlyphQuad(Rml::Mesh& mesh, const PackedGlyph& glyph, core::f32 x0, core::f32 y0,
-                         Rml::ColourbPremultiplied colour) const;
+    static void AppendGlyphQuad(Rml::Mesh& mesh, const PackedGlyph& glyph, core::f32 x0, core::f32 y0,
+                                Rml::ColourbPremultiplied colour);
     [[nodiscard]] core::i32 EmitShapedGlyphQuads(FaceRecord& face, core::StrView text, Rml::Vector2f position,
                                                  Rml::ColourbPremultiplied colour, Rml::Mesh& mesh);
     [[nodiscard]] core::i32 EmitFallbackGlyphQuads(core::u32 face_id, core::i32 size_px, core::StrView text,

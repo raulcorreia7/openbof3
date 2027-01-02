@@ -40,3 +40,31 @@ close = "Close"
 [ui.dialogue]
 continue = "Continue"
 skip = "Skip / Back"
+
+[title]
+settings = "Settings"
+
+[menu.hint]
+back = "Back"
+open = "Open"
+compare = "Compare"
+unavailable = "Unavailable"
+
+[ui.settings.compare]
+label = "Compare menu size"
+help = "Switch between the original and current menu sizes."
+
+[submenu.accessibility]
+label = "Accessibility"
+
+[submenu.mods]
+label = "Mods"
+
+[submenu.mod_store]
+label = "Mod Store"
+
+[ui.tab]
+display = "Display"
+audio = "Audio"
+controls = "Controls"
+system = "System"

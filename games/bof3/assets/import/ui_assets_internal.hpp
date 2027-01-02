@@ -4,6 +4,8 @@
 #include <bof3/assets/schema/ui_art.hpp>
 
 #include "area_sprites.hpp"
+#include "catalog.hpp"
+#include "pixel_decode.hpp"
 
 #include <array>
 #include <stdexcept>
@@ -20,6 +22,25 @@ inline constexpr u32 kWordBits = 16u;
 inline constexpr usize kRgbaBytesPerPixel = 4u;
 inline constexpr u32 kBpp4 = 4u;
 inline constexpr u32 kBpp8 = 8u;
+
+// START and FIRST uploads shared by the retail art catalog and the UI chrome atlases.
+inline constexpr u32 kLabelUpload = 0x1c000200u;
+inline constexpr u32 kLabelPalette = 0x80033e00u;
+inline constexpr u32 kFontUpload = 0x1e000200u;
+inline constexpr u32 kFaceUpload = 0x1c080200u;
+inline constexpr u32 kCommandUpload = 0x080f0201u;
+inline constexpr u32 kTextPalette = 0x80033800u;
+inline constexpr u32 kFramePalette = 0x80033a00u;
+inline constexpr u32 kFacePalette = 0x80033c00u;
+inline constexpr u32 kCmdCount = 14u;
+inline constexpr u32 kCmdCols = 7u;
+inline constexpr u32 kCmdClutBase = 8u;
+inline constexpr u32 kCmdSize = 24u;
+
+struct RegionSpec {
+    u32 clut, x, y, w, h;
+};
+inline constexpr RegionSpec kCursor{2u, 204u, 156u, 24u, 12u};
 
 inline WordGrid Texture(const EmiArchive& archive, u32 upload) {
     return bof3::assets::formats::ParseTexture(upload, Entry(archive, upload, kUiTextureFileType)).image;
@@ -45,7 +66,7 @@ struct Sheet {
     }
 };
 
-inline RenderImage Decode(u32 width, u32 height, const auto& sample) {
+template <const auto& Channels = kRgb5To8Exact> inline RenderImage Decode(u32 width, u32 height, const auto& sample) {
     RenderImage image{};
     image.width = width;
     image.height = height;
@@ -54,14 +75,25 @@ inline RenderImage Decode(u32 width, u32 height, const auto& sample) {
         for (u32 x = 0; x < width; ++x) {
             const u32 color = sample(x, y);
             if (color == 0u) continue;
-            WriteRgb555Rgba(image.rgba, (usize{y} * width + x) * kRgbaBytesPerPixel, color);
+            WriteRgb555Rgba<Channels>(image.rgba, (usize{y} * width + x) * kRgbaBytesPerPixel, color);
         }
     }
     return image;
 }
 
+template <const auto& Channels = kRgb5To8Exact>
 inline RenderImage Region(Sheet sheet, u32 clut, u32 left, u32 top, u32 width, u32 height) {
-    return Decode(width, height, [&](u32 x, u32 y) { return sheet.Sample(left + x, top + y, clut); });
+    return Decode<Channels>(width, height, [&](u32 x, u32 y) { return sheet.Sample(left + x, top + y, clut); });
+}
+
+// The second band uses palette 7, which omits the shadow on selected rows.
+inline RenderImage DecodeLatin(Sheet font) {
+    constexpr u32 kMenuFontRows = 3u;
+    constexpr u32 kWidth = 248u, kGlyphHeight = 12u, kFirstRow = 72u, kSelectedClut = 7u;
+    constexpr u32 kBandHeight = kMenuFontRows * kGlyphHeight;
+    return Decode(kWidth, 2u * kBandHeight, [&](u32 x, u32 y) {
+        return font.Sample(x, kFirstRow + y % kBandHeight, y < kBandHeight ? 0u : kSelectedClut);
+    });
 }
 
 inline constexpr u32 kFaceCols = 6u;

@@ -1,6 +1,11 @@
+#include <engine/core/json/json.hpp>
+#include <engine/core/raii/scope_exit.hpp>
 #include <engine/core/utf8.hpp>
 #include <engine/core/vfs/text.hpp>
+#include <engine/modding/pack_planner.hpp>
+#include <engine/modding/provider_mount.hpp>
 #include <engine/platform/fs/directory_mount.hpp>
+#include <engine/platform/fs/source_mount.hpp>
 #include <engine/platform/zip/file_mount.hpp>
 
 #include "editor_session_internal.hpp"
@@ -11,6 +16,8 @@
 #include <cstring>
 #include <filesystem>
 #include <numeric>
+#include <span>
+#include <utility>
 
 namespace editor_ffi {
 
@@ -39,12 +46,72 @@ namespace {
     return true;
 }
 
+[[nodiscard]] engine_editor_status_t MountDisc(engine_editor_session_t& session, StrView path) {
+    if (path.empty() || path.contains('\0'))
+        return SetError(&session, ENGINE_EDITOR_INVALID_ARGUMENT, "invalid disc source");
+    auto source = platform::MakeSourceMount(core::PathFromUtf8(path));
+    if (!source) {
+        return SetError(&session, ENGINE_EDITOR_IO_ERROR,
+                        Str{"failed to mount disc: "} + Str{io::VfsErrorName(source.error())});
+    }
+    session.base_mounts.push_back(modding::MakePrefixedMount("disc", std::move(*source)));
+    return ENGINE_EDITOR_OK;
+}
+
+[[nodiscard]] auto OpenEditorPack(StrView path) {
+    const auto fs_path = core::PathFromUtf8(path);
+    std::error_code ec;
+    return std::filesystem::is_directory(fs_path, ec) ? platform::MakeDirectoryMount(fs_path)
+                                                      : platform::MakeZipMount(fs_path);
+}
+
+[[nodiscard]] engine_editor_status_t MountPreviewPacks(engine_editor_session_t& session,
+                                                       const core::json::Value& pack) {
+    const auto paths = pack.IsArray() ? std::span{*pack.AsArray()} : std::span{&pack, 1u};
+    if (paths.empty()) return SetError(&session, ENGINE_EDITOR_INVALID_ARGUMENT, "missing preview pack");
+
+    std::vector<modding::MountStageInput> inputs;
+    for (const auto& item : paths) {
+        const auto path = item.AsString().value_or("");
+        if (path.empty() || path.contains('\0'))
+            return SetError(&session, ENGINE_EDITOR_INVALID_ARGUMENT, "invalid preview pack path");
+        auto mount = OpenEditorPack(path);
+        if (!mount) return SetError(&session, ENGINE_EDITOR_IO_ERROR, io::VfsErrorName(mount.error()));
+        inputs.push_back({modding::MountLayerKind::DeclaredPack, Str{path}, std::move(*mount)});
+    }
+    const auto staged = modding::PackPlanner::StageMountStack(inputs);
+    if (!staged) return SetError(&session, ENGINE_EDITOR_INVALID_ARGUMENT, staged.error().detail);
+    if (staged->total_conversion.active)
+        return SetError(&session, ENGINE_EDITOR_INVALID_ARGUMENT, "total conversions exclude the disc");
+    auto scripts = modding::PrepareScriptPacks(*staged, true);
+    if (!scripts) return SetError(&session, ENGINE_EDITOR_INVALID_ARGUMENT, scripts.error());
+
+    for (const auto& entry : staged->entries) session.base_mounts.push_back(entry.mount);
+    session.host->SetPackVfs(scripts->Pin());
+    for (auto& entry : scripts->packs) session.base_mounts.push_back(std::move(entry.second));
+    session.base_mounts.push_back(std::move(scripts->order));
+    return ENGINE_EDITOR_OK;
+}
+
+[[nodiscard]] engine_editor_status_t InitPackPreview(engine_editor_session_t& session, StrView spec) {
+    const auto request = core::json::ParseText(spec);
+    const auto* disc = request ? request->find("disc") : nullptr;
+    const auto* pack = request ? request->find("pack") : nullptr;
+    if (!disc || !pack || request->AsObject()->size() != 2u)
+        return SetError(&session, ENGINE_EDITOR_INVALID_ARGUMENT, "expected disc and pack in preview");
+    const auto status = MountDisc(session, disc->AsString().value_or(""));
+    if (status != ENGINE_EDITOR_OK) return status;
+    return MountPreviewPacks(session, *pack);
+}
+
 [[nodiscard]] engine_editor_status_t InitStandalonePack(engine_editor_session_t& session, StrView pack_path,
                                                         sim::ModScriptSet& out_scripts) {
-    const auto fs_path = core::PathFromUtf8(pack_path);
-    std::error_code ec;
-    const bool is_dir = std::filesystem::is_directory(fs_path, ec);
-    auto mount = is_dir ? platform::MakeDirectoryMount(fs_path) : platform::MakeZipMount(fs_path);
+    constexpr StrView kDiscPrefix = "disc:";
+    constexpr StrView kPreviewPrefix = "preview:";
+    if (pack_path.starts_with(kDiscPrefix)) return MountDisc(session, pack_path.substr(kDiscPrefix.size()));
+    if (pack_path.starts_with(kPreviewPrefix)) return InitPackPreview(session, pack_path.substr(kPreviewPrefix.size()));
+
+    auto mount = OpenEditorPack(pack_path);
     if (!mount) {
         return SetError(&session, ENGINE_EDITOR_IO_ERROR,
                         Str{"failed to mount pack: "} + Str{io::VfsErrorName(mount.error())});
@@ -56,6 +123,7 @@ namespace {
         !ReadOptionalScript(**mount, "control.luau", out_scripts.control_luau)) {
         return SetError(&session, ENGINE_EDITOR_IO_ERROR, "failed to read pack scripts");
     }
+    session.luau->SetModMount(out_scripts.mod_id, *mount);
     session.base_mounts.push_back(std::move(*mount));
     return ENGINE_EDITOR_OK;
 }
@@ -63,6 +131,12 @@ namespace {
 [[nodiscard]] engine_editor_status_t FinishRewindRestore(engine_editor_session_t& session, u64* out_restored_tick) {
     const u64 restored = session.rewind.LatestTick().value_or(0u);
     session.current_tick = restored;
+    ResetStandaloneInput(session);
+#ifdef ENGINE_EDITOR_NATIVE_RENDERER
+    if (session.owned.renderer) {
+        session.owned.renderer->SeekVisualFx(static_cast<f32>(static_cast<f64>(restored) * session.fixed_dt));
+    }
+#endif
     if (session.luau) session.luau->RestoreModSaves();
     session.host->RenderExtract(1.0);
     ApplyCameraOverride(session);
@@ -80,7 +154,7 @@ constexpr u8 kOpaqueAlpha = 255u;
 constexpr f32 kColorScale = 255.0f;
 constexpr f32 kQuarterAdditiveScale = 0.25f;
 constexpr u32 kGridStep = 32u;
-constexpr u32 kGridMask = 31u;
+constexpr u32 kGridMask = kGridStep - 1u;
 constexpr u32 kGridBoostR = 18u;
 constexpr u32 kGridBoostG = 24u;
 constexpr u32 kGridBoostB = 32u;
@@ -133,27 +207,26 @@ void BlendPixel(u8* dst, f32 sr, f32 sg, f32 sb, f32 sa, sim::BlendMode blend) n
 
 void FillStudioBackdrop(u8* out_rgba, u32 width, u32 height, u64 tick, const sim::SceneCamera& cam) noexcept {
     const u32 scroll = static_cast<u32>((tick * 2u) & kGridMask);
-    const i32 cam_shift = static_cast<i32>(std::lround(cam.target.x * kCamShiftScale)) & static_cast<i32>(kGridMask);
+    const auto shift = static_cast<u32>(std::lround(cam.target.x * kCamShiftScale));
+    const u32 vertical = (0u - shift) & kGridMask;
+    using Pixel = std::array<u8, kRgbaChannels>;
+    std::array<Pixel, kGridStep> period;
     for (u32 y = 0u; y < height; ++y) {
         const f32 t = height > 1u ? static_cast<f32>(y) / static_cast<f32>(height - 1u) : 0.0f;
         const u8 base_r = static_cast<u8>(kBackdropBaseR + t * kBackdropSpanR);
         const u8 base_g = static_cast<u8>(kBackdropBaseG + t * kBackdropSpanG);
         const u8 base_b = static_cast<u8>(kBackdropBaseB + t * kBackdropSpanB);
-        const bool h_line = ((y + scroll) % kGridStep) == 0u;
-        for (u32 x = 0u; x < width; ++x) {
-            const bool v_line = ((x + static_cast<u32>(cam_shift)) % kGridStep) == 0u;
-            u8* px = out_rgba + ((static_cast<usize>(y) * width + x) * kRgbaChannels);
-            if (h_line || v_line) {
-                px[0] = static_cast<u8>(std::min<u32>(kOpaqueAlpha, base_r + kGridBoostR));
-                px[1] = static_cast<u8>(std::min<u32>(kOpaqueAlpha, base_g + kGridBoostG));
-                px[2] = static_cast<u8>(std::min<u32>(kOpaqueAlpha, base_b + kGridBoostB));
-            } else {
-                px[0] = base_r;
-                px[1] = base_g;
-                px[2] = base_b;
-            }
-            px[kChannelA] = kOpaqueAlpha;
-        }
+        const Pixel base{base_r, base_g, base_b, kOpaqueAlpha};
+        const Pixel grid{static_cast<u8>(base_r + kGridBoostR), static_cast<u8>(base_g + kGridBoostG),
+                         static_cast<u8>(base_b + kGridBoostB), kOpaqueAlpha};
+        // Every grid cell in a scanline has the same gradient and camera offset.
+        period.fill(((y + scroll) & kGridMask) == 0u ? grid : base);
+        period[vertical] = grid;
+        auto* row = out_rgba + static_cast<usize>(y) * width * kRgbaChannels;
+        u32 x = 0u;
+        for (; x + kGridStep <= width; x += kGridStep)
+            std::memcpy(row + x * kRgbaChannels, period.data(), kGridStep * kRgbaChannels);
+        std::memcpy(row + x * kRgbaChannels, period.data(), (width - x) * kRgbaChannels);
     }
 }
 
@@ -242,6 +315,13 @@ void RasterizeTriangle(u8* out_rgba, u32 width, u32 height, const sim::RenderTri
     }
 }
 
+[[nodiscard]] std::pair<u32, u32> ResolveRenderDimensions(const sim::HostBridge& bridge, u32 width,
+                                                          u32 height) noexcept {
+    if (width != 0u && height != 0u) return {width, height};
+    return {bridge.width > 0u ? bridge.width : kFallbackRenderWidth,
+            bridge.height > 0u ? bridge.height : kFallbackRenderHeight};
+}
+
 void RasterizeFrameSoftware(const sim::RenderFrameOutput& frame, u64 tick, u8* out_rgba, u32 width, u32 height) {
     const bool has_2d = !frame.images.empty() || !frame.quads.empty() || !frame.triangles.empty();
     const bool has_clear = (frame.clear_color.x > 0.0f || frame.clear_color.y > 0.0f || frame.clear_color.z > 0.0f);
@@ -313,6 +393,7 @@ engine_editor_status_t SetupStandaloneRuntime(engine_editor_session_t& session, 
     session.owned.rng = std::make_unique<core::RNGHub>(cfg.rng_seed > 0u ? cfg.rng_seed : 1u);
     session.owned.runtime = std::make_unique<sim::SimRuntime>();
     auto& bridge = session.owned.runtime->Bridge();
+    bridge.collect_ui_commands = false;
     bridge.width = cfg.viewport_width > 0u ? cfg.viewport_width : sim::kDefaultViewportWidth;
     bridge.height = cfg.viewport_height > 0u ? cfg.viewport_height : sim::kDefaultViewportHeight;
 
@@ -356,6 +437,47 @@ engine_editor_status_t SetupStandaloneRuntime(engine_editor_session_t& session, 
     return ENGINE_EDITOR_OK;
 }
 
+engine_editor_status_t SelectEditorRenderer(engine_editor_session_t& session, StrView name, Str& reply) {
+    if (name.empty()) {
+        reply = "software";
+#ifdef ENGINE_EDITOR_NATIVE_RENDERER
+        if (session.owned.renderer) reply = "gpu";
+#endif
+        return ENGINE_EDITOR_OK;
+    }
+    if (name != "software" && name != "gpu") {
+        return SetError(&session, ENGINE_EDITOR_INVALID_ARGUMENT, "expected gpu or software");
+    }
+#ifdef ENGINE_EDITOR_NATIVE_RENDERER
+    auto& renderer = session.owned.renderer;
+    auto& bridge = session.host->Runtime().Bridge();
+    if (name == "software") {
+        renderer.reset();
+        bridge.track_retired_meshes = false;
+        bridge.retired_mesh_ids.clear();
+    } else if (!renderer) {
+        auto candidate = std::make_unique<client::Renderer>();
+        if (!candidate->Open(nullptr)) {
+            return SetError(&session, ENGINE_EDITOR_IO_ERROR, "offscreen renderer initialization failed");
+        }
+        candidate->SetPostConfig(client::MakeHd2dPostPreset(client::Hd2dPresetId::Hd2dBalanced));
+        candidate->SeekVisualFx(static_cast<f32>(static_cast<f64>(session.current_tick) * session.fixed_dt));
+        renderer = std::move(candidate);
+        bridge.track_retired_meshes = true;
+    }
+#else
+    if (name == "gpu") return SetError(&session, ENGINE_EDITOR_NOT_FOUND, "GPU renderer unavailable in this build");
+#endif
+    reply = "ok";
+    return ENGINE_EDITOR_OK;
+}
+
+void ResetStandaloneInput(engine_editor_session_t& session) noexcept {
+    if (!session.is_standalone) return;
+    session.input_mask = 0u;
+    session.host->Runtime().Bridge().input = {};
+}
+
 engine_editor_status_t StepSessionTicks(engine_editor_session_t& session, u32 tick_count) {
     if (session.rewind.Empty() && session.host->IsLoaded()) {
         (void)session.rewind.Push(session.current_tick, *session.host);
@@ -366,11 +488,16 @@ engine_editor_status_t StepSessionTicks(engine_editor_session_t& session, u32 ti
             (void)session.pie.ApplyPreSimPatches();
             (void)session.pie.StepFrame(session.fixed_dt, session.fixed_dt);
         }
+        if (session.is_standalone) world.Bridge().input.SetDigitalMask(session.input_mask);
         world.BeginFrame(session.fixed_dt);
         session.host->Tick(session.fixed_dt);
+#ifdef ENGINE_EDITOR_NATIVE_RENDERER
+        if (session.owned.renderer) session.owned.renderer->StepVisualFx(static_cast<f32>(session.fixed_dt));
+#endif
         session.host->RenderExtract(1.0);
         ApplyCameraOverride(session);
         world.EndFrame();
+        if (session.is_standalone) world.Bridge().frame.DiscardUnmixedAudio();
         ++session.current_tick;
         if (session.host->IsLoaded()) {
             (void)session.rewind.Push(session.current_tick, *session.host);
@@ -402,35 +529,42 @@ engine_editor_status_t RenderSessionRgba(engine_editor_session_t& session, u8* o
         return SetError(&session, ENGINE_EDITOR_INVALID_ARGUMENT, "null width/height output pointer");
     }
     auto& bridge = session.host->Runtime().Bridge();
-    const u32 default_w = bridge.width > 0u ? bridge.width : kFallbackRenderWidth;
-    const u32 default_h = bridge.height > 0u ? bridge.height : kFallbackRenderHeight;
-    const u32 width = (*inout_width > 0u && *inout_height > 0u) ? *inout_width : default_w;
-    const u32 height = (*inout_width > 0u && *inout_height > 0u) ? *inout_height : default_h;
-    if (width == 0u || height == 0u || width > kMaxRenderDim || height > kMaxRenderDim) {
+    const auto [width, height] = ResolveRenderDimensions(bridge, *inout_width, *inout_height);
+    if (width > kMaxRenderDim || height > kMaxRenderDim) {
         return SetError(&session, ENGINE_EDITOR_INVALID_ARGUMENT, "invalid RGBA viewport dimensions");
     }
     *inout_width = width;
     *inout_height = height;
 
-    const usize required = static_cast<usize>(width) * static_cast<usize>(height) * 4u;
+    const usize required = static_cast<usize>(width) * height * kRgbaChannels;
     if (out_rgba == nullptr || rgba_cap < required) {
         return SetError(&session, ENGINE_EDITOR_BUFFER_TOO_SMALL, "RGBA framebuffer too small");
     }
 
+    const u32 prev_w = bridge.width;
+    const u32 prev_h = bridge.height;
+    const core::raii::ScopeExit restore_dimensions{[&bridge, prev_w, prev_h] {
+        bridge.width = prev_w;
+        bridge.height = prev_h;
+    }};
     if (session.host->IsLoaded()) {
-        const u32 prev_w = bridge.width;
-        const u32 prev_h = bridge.height;
         bridge.width = width;
         bridge.height = height;
         session.host->RenderExtract(1.0);
         ApplyCameraOverride(session);
-        RasterizeFrameSoftware(bridge.frame, session.current_tick, out_rgba, width, height);
-        bridge.width = prev_w;
-        bridge.height = prev_h;
-    } else {
-        RasterizeFrameSoftware(bridge.frame, session.current_tick, out_rgba, width, height);
     }
-
+#ifdef ENGINE_EDITOR_NATIVE_RENDERER
+    if (auto& renderer = session.owned.renderer) {
+        renderer->DrainRetiredMeshes(bridge);
+        const auto pixels = std::as_writable_bytes(MutSpan<u8>{out_rgba, required});
+        if (!renderer->Draw(bridge.frame, width, height, nullptr, &bridge) || !renderer->ReadOffscreenRgba8(pixels)) {
+            return SetError(&session, ENGINE_EDITOR_IO_ERROR, "offscreen frame readback failed");
+        }
+        ClearError(&session);
+        return ENGINE_EDITOR_OK;
+    }
+#endif
+    RasterizeFrameSoftware(bridge.frame, session.current_tick, out_rgba, width, height);
     ClearError(&session);
     return ENGINE_EDITOR_OK;
 }

@@ -68,20 +68,22 @@ constexpr usize kZipMagicBytes = 4u;
 class NormalizedMode2FileSource final : public ByteSource {
 public:
     explicit NormalizedMode2FileSource(std::unique_ptr<ByteSource> inner)
-        : m_inner(std::move(inner)), m_size((m_inner->size() / kRawSectorBytes) * kMode2SectorBytes) {}
+        : m_owner(std::move(inner)), m_inner(*m_owner) {}
+    explicit NormalizedMode2FileSource(const ByteSource& inner) : m_inner(inner) {}
 
-    [[nodiscard]] u64 size() const noexcept override { return m_size; }
+    [[nodiscard]] u64 size() const noexcept override { return (m_inner.size() / kRawSectorBytes) * kMode2SectorBytes; }
 
     [[nodiscard]] core::Expected<usize, ReadError> ReadAt(u64 offset, MutByteSpan out) const override {
-        if (offset > m_size) return std::unexpected(ReadError::OutOfRange);
-        const auto count = static_cast<usize>(std::min<u64>(m_size - offset, out.size()));
+        const auto length = size();
+        if (offset > length) return std::unexpected(ReadError::OutOfRange);
+        const auto count = static_cast<usize>(std::min<u64>(length - offset, out.size()));
         MutByteSpan dst = out.first(count);
         while (!dst.empty()) {
             const u64 sector = offset / kMode2SectorBytes;
             const auto inner = static_cast<usize>(offset % kMode2SectorBytes);
             const usize chunk = std::min(dst.size(), kMode2SectorBytes - inner);
             const u64 pos = sector * kRawSectorBytes + kRawMode2SubheaderOffset + inner;
-            if (!ReadExact(*m_inner, pos, dst.first(chunk)).has_value()) {
+            if (!ReadExact(m_inner, pos, dst.first(chunk)).has_value()) {
                 return std::unexpected(ReadError::SourceFailed);
             }
             dst = dst.subspan(chunk);
@@ -91,8 +93,8 @@ public:
     }
 
 private:
-    std::unique_ptr<ByteSource> m_inner;
-    u64 m_size = 0u;
+    std::unique_ptr<ByteSource> m_owner;
+    const ByteSource& m_inner;
 };
 
 // Wraps a directory Mount to normalize raw 2352-byte Mode-2 stream files into canonical 2336-byte
@@ -107,11 +109,12 @@ public:
         auto info = m_inner->Stat(path);
         if (!info || info->directory) return info;
         if (info->size >= kRawSectorBytes && info->size % kRawSectorBytes == 0u) {
-            auto opened = m_inner->Open(path);
-            if (!opened) return std::unexpected(opened.error());
-            if (IsRawMode2Stream(**opened)) {
-                return EntryInfo{((*opened)->size() / kRawSectorBytes) * kMode2SectorBytes, false};
-            }
+            const auto checked =
+                m_inner->WithFile(path, [&](const ByteSource& source) -> core::Expected<void, VfsError> {
+                    if (IsRawMode2Stream(source)) info->size = NormalizedMode2FileSource{source}.size();
+                    return {};
+                });
+            if (!checked) return std::unexpected(checked.error());
         }
         return info;
     }
@@ -124,6 +127,14 @@ public:
             return std::make_unique<NormalizedMode2FileSource>(std::move(*opened));
         }
         return opened;
+    }
+
+    [[nodiscard]] core::Expected<void, VfsError> WithFile(core::StrView path, FileVisitor visit) const override {
+        if (IsExcluded(path)) return std::unexpected(VfsError::NotFound);
+        return m_inner->WithFile(path, [visit](const ByteSource& source) {
+            if (IsRawMode2Stream(source)) return visit(NormalizedMode2FileSource{source});
+            return visit(source);
+        });
     }
 
     [[nodiscard]] core::Expected<std::vector<DirEntry>, VfsError> List(core::StrView directory) const override {
@@ -152,6 +163,10 @@ public:
 
     [[nodiscard]] core::Expected<std::unique_ptr<ByteSource>, VfsError> Open(core::StrView path) const override {
         return m_vfs.Open(path);
+    }
+
+    [[nodiscard]] core::Expected<void, VfsError> WithFile(core::StrView path, FileVisitor visit) const override {
+        return m_vfs.WithFile(path, visit);
     }
 
     [[nodiscard]] core::Expected<std::vector<DirEntry>, VfsError> List(core::StrView directory) const override {

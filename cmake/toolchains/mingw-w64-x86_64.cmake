@@ -21,9 +21,10 @@ set(CMAKE_FIND_ROOT_PATH_MODE_LIBRARY ONLY)
 set(CMAKE_FIND_ROOT_PATH_MODE_INCLUDE ONLY)
 set(CMAKE_FIND_ROOT_PATH_MODE_PACKAGE ONLY)
 
-# Link libgcc, libstdc++, and winpthread statically into every Windows target.
+# The C driver rejects the C++ runtime option under strict diagnostics.
+add_link_options("$<$<LINK_LANGUAGE:CXX>:-static-libstdc++>")
 set(_mingw_static_runtime
-	"-static-libgcc -static-libstdc++ -Wl,-Bstatic,-lwinpthread,-Bdynamic")
+	"-static-libgcc -Wl,-Bstatic,-lwinpthread,-Bdynamic")
 set(CMAKE_EXE_LINKER_FLAGS_INIT "${_mingw_static_runtime}")
 set(CMAKE_SHARED_LINKER_FLAGS_INIT "${_mingw_static_runtime}")
 set(CMAKE_MODULE_LINKER_FLAGS_INIT "${_mingw_static_runtime}")

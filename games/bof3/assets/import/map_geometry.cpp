@@ -139,7 +139,8 @@ std::vector<MapQuad> DecodeMapGeometry(const bof3::assets::formats::MapLayout& m
     // and cell-side fences across handler opcodes 0x3f..0x4c.
     for (const auto& cell : map.cells) {
         for (const auto& command : cell.commands) {
-            if (command.opcode >= kFenceOpcodeMin && command.opcode <= kFenceOpcodeMax) {
+            // Archive-only callers lack the executable descriptor table used exclusively by fences.
+            if (!executable.empty() && command.opcode >= kFenceOpcodeMin && command.opcode <= kFenceOpcodeMax) {
                 const u32 kind = (command.opcode - kFenceOpcodeMin) / 2u;
                 const u32 first =
                     kind < kFenceDescriptorCount ? kind : ((kind - kFenceDescriptorCount) * 2u) % kFenceDescriptorCount;

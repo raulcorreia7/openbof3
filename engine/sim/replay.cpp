@@ -1,4 +1,5 @@
 #include <engine/core/bytes.hpp>
+#include <engine/sim/game_host.hpp>
 #include <engine/sim/replay.hpp>
 
 #include <algorithm>
@@ -30,14 +31,14 @@ struct ButtonAlias {
     u32 mask;
 };
 
-constexpr std::array<ButtonAlias, 34> kButtonAliases{{
+constexpr auto kButtonAliases = std::to_array<ButtonAlias>({
     {"none", HostInputNone},         {"up", HostInputUp},
     {"down", HostInputDown},         {"left", HostInputLeft},
     {"right", HostInputRight},       {"confirm", HostInputConfirm},
     {"cross", HostInputConfirm},     {"a", HostInputConfirm},
     {"cancel", HostInputCancel},     {"circle", HostInputCancel},
     {"b", HostInputCancel},          {"menu", HostInputMenu},
-    {"triangle", HostInputMenu},     {"start", HostInputMenu},
+    {"triangle", HostInputAuxNorth}, {"start", HostInputMenu},
     {"action", HostInputAction},     {"square", HostInputAction},
     {"x", HostInputAction},          {"leader", HostInputLeader},
     {"aux_west", HostInputAuxWest},  {"aux_north", HostInputAuxNorth},
@@ -48,9 +49,9 @@ constexpr std::array<ButtonAlias, 34> kButtonAliases{{
     {"select", HostInputSelect},     {"l3", HostInputLeftStick},
     {"r3", HostInputRightStick},     {"save", HostInputSave},
     {"load", HostInputLoad},         {"all", kAllLogicalButtons},
-}};
+});
 
-constexpr std::array<ButtonAlias, 20> kCanonicalFormatButtons{{
+constexpr auto kCanonicalFormatButtons = std::to_array<ButtonAlias>({
     {"up", HostInputUp},
     {"down", HostInputDown},
     {"left", HostInputLeft},
@@ -71,7 +72,7 @@ constexpr std::array<ButtonAlias, 20> kCanonicalFormatButtons{{
     {"r3", HostInputRightStick},
     {"save", HostInputSave},
     {"load", HostInputLoad},
-}};
+});
 
 [[nodiscard]] StrView TrimAscii(StrView sv) noexcept {
     while (!sv.empty() && IsAsciiSpace(sv.front())) sv.remove_prefix(1u);
@@ -218,6 +219,14 @@ constexpr std::array<ButtonAlias, 20> kCanonicalFormatButtons{{
     return false;
 }
 
+[[nodiscard]] bool ParseTaggedTarget(Span<const Str>& words, ReplayStatement& stmt, Str& error) {
+    const auto original = words;
+    ReplayStatement target{};
+    if (!ParseEventTarget(words, target, error)) return false;
+    stmt.target = ToLowerAscii(original.front()) + ":" + target.target;
+    return ConsumeTimeout(words, stmt.timeout, error);
+}
+
 struct ScriptParser {
     ReplayScript& out;
     const ReplayIncludeResolver& include_resolver;
@@ -230,331 +239,200 @@ struct ScriptParser {
         return true;
     }
 
+    bool Reject(Str message) {
+        error = std::move(message);
+        return false;
+    }
+
+    bool ParseInclude(Span<const Str> rest, u32 depth) {
+        if (rest.size() != 1u) return Reject("expected single include target");
+        if (depth >= kMaxIncludeDepth) return Reject("include depth limit exceeded");
+        if (!include_resolver) return true;
+        const auto included = include_resolver(rest.front());
+        if (!included.has_value()) return Reject("failed to resolve include '" + rest.front() + "'");
+        return ParseText(*included, depth + 1u);
+    }
+
+    bool PushWait(u64 ticks, usize line) {
+        return Push(ReplayStatement{.op = ReplayOp::WaitTicks, .amount = ticks, .target = {}}, line);
+    }
+
+    bool ParseStep(Span<const Str> rest, usize line) {
+        if (rest.empty()) return Reject("expected tick count or step label");
+        u64 ticks = 0u;
+        if (rest.size() == 1u && ConsumeU64(rest, ticks)) return PushWait(ticks, line);
+        Str label = rest.front();
+        for (const Str& word : rest.subspan(1u)) {
+            label.push_back(' ');
+            label += word;
+        }
+        out.steps.push_back(std::move(label));
+        return true;
+    }
+
+    bool ParseAt(Span<const Str> rest, StrView raw_line, usize line, u32 depth) {
+        ReplayStatement stmt{};
+        if (!ConsumeU64(rest, stmt.amount)) return Reject("expected tick number after 'at'");
+        if (rest.empty()) return Reject("expected statement after 'at <tick>'");
+        if (rest.size() == 1u && EqualsIgnoreCaseAscii(rest.front(), "card_save")) {
+            stmt.op = ReplayOp::CardSave;
+            return Push(std::move(stmt), line);
+        }
+        stmt.op = ReplayOp::WaitAt;
+        Push(std::move(stmt), line);
+        return ParseStatementWords(rest, SkipFirstWord(SkipFirstWord(raw_line)), line, depth);
+    }
+
+    bool ParseWait(Span<const Str> rest, usize line) {
+        (void)ConsumeKeyword(rest, "until");
+        u64 ticks = 0u;
+        if (ConsumeKeyword(rest, "vblanks") || ConsumeKeyword(rest, "ticks")) {
+            if (!ConsumeU64(rest, ticks) || !rest.empty()) return Reject("expected 'wait vblanks|ticks <N>'");
+            return PushWait(ticks, line);
+        }
+        if (ConsumeU64(rest, ticks) && rest.empty()) return PushWait(ticks, line);
+        ReplayStatement stmt{};
+        if (!ParseEventTarget(rest, stmt, error) || !ConsumeTimeout(rest, stmt.timeout, error)) return false;
+        if (!rest.empty()) return Reject("unexpected token '" + rest.front() + "' in wait statement");
+        return Push(std::move(stmt), line);
+    }
+
+    bool ParsePeriodic(Span<const Str> rest, ReplayStatement stmt, usize line) {
+        stmt.op = ReplayOp::PressEvery;
+        if (!ConsumeU64(rest, stmt.period) || stmt.period == 0u)
+            return Reject("expected positive period after 'every'");
+        if (ConsumeKeyword(rest, "for")) {
+            if (!ConsumeU64(rest, stmt.amount) || !rest.empty()) return Reject("expected duration after 'for'");
+        } else if (ConsumeKeyword(rest, "until")) {
+            if (!ParseTaggedTarget(rest, stmt, error)) return false;
+            if (!rest.empty()) return Reject("unexpected token '" + rest.front() + "'");
+        } else {
+            return Reject("expected 'for <N>' or 'until <event>' after 'every <P>'");
+        }
+        return Push(std::move(stmt), line);
+    }
+
+    bool ParsePress(Span<const Str> rest, usize line) {
+        ReplayStatement stmt{};
+        if (!ConsumeButtons(rest, stmt.button_mask)) return Reject("expected button name after 'press'");
+        if (rest.empty()) {
+            stmt.op = ReplayOp::Press;
+            return Push(std::move(stmt), line);
+        }
+        if (ConsumeKeyword(rest, "every")) return ParsePeriodic(rest, std::move(stmt), line);
+        stmt.op = ReplayOp::Hold;
+        const bool has_for = ConsumeKeyword(rest, "for");
+        if (!ConsumeU64(rest, stmt.amount) || !rest.empty()) {
+            if (has_for) return Reject("expected duration after 'press <btn> for'");
+            return Reject("unexpected token '" + rest.front() + "' in press statement");
+        }
+        return Push(std::move(stmt), line);
+    }
+
+    bool ParseHold(Span<const Str> rest, usize line, bool tap) {
+        ReplayStatement stmt{};
+        stmt.op = ReplayOp::Hold;
+        if (!ConsumeButtons(rest, stmt.button_mask)) {
+            return Reject(tap ? "expected button name after 'tap'" : "expected button name after 'hold'");
+        }
+        if (tap && rest.empty()) {
+            stmt.amount = kDefaultTapTicks;
+        } else {
+            (void)ConsumeKeyword(rest, "for");
+            if (!ConsumeU64(rest, stmt.amount) || !rest.empty() || (tap && stmt.amount == 0u)) {
+                return Reject(tap ? "expected positive duration in 'tap <btn> [for] [N]'"
+                                  : "expected duration after 'hold <btn> [for] <N>'");
+            }
+        }
+        return Push(std::move(stmt), line);
+    }
+
+    bool ParseWalk(Span<const Str> rest, usize line) {
+        ReplayStatement stmt{};
+        stmt.op = ReplayOp::Walk;
+        if (!ConsumeButtons(rest, stmt.button_mask)) return Reject("expected direction button(s) after 'walk'");
+        if (ConsumeKeyword(rest, "until")) {
+            if (!ParseTaggedTarget(rest, stmt, error)) return false;
+            if (!rest.empty()) return Reject("unexpected token '" + rest.front() + "' in walk statement");
+        } else {
+            (void)ConsumeKeyword(rest, "for");
+            if (!ConsumeU64(rest, stmt.amount) || !rest.empty()) {
+                return Reject("expected tick count or 'until <event>' after 'walk <dir>'");
+            }
+        }
+        return Push(std::move(stmt), line);
+    }
+
+    bool ParseExpectation(Span<const Str> rest, usize line) {
+        if (rest.empty()) return Reject("expected assertion after 'expect'");
+        ReplayStatement stmt{};
+        stmt.op = ReplayOp::Expect;
+        if (rest.size() >= 2u && EqualsIgnoreCaseAscii(rest[0], "no") && EqualsIgnoreCaseAscii(rest[1], "crash")) {
+            stmt.expect.expect_no_crash = true;
+            return Push(std::move(stmt), line);
+        }
+        if (rest.size() >= 2u && EqualsIgnoreCaseAscii(rest[0], "image")) {
+            stmt.expect.event_name = rest[1];
+            return Push(std::move(stmt), line);
+        }
+        for (const Str& tok : rest) {
+            const usize eq = tok.find('=');
+            if (eq == Str::npos || eq == 0u || eq + 1u >= tok.size()) {
+                return Reject("expected key=value pair in expect statement, got '" + tok + "'");
+            }
+            const StrView key = StrView{tok}.substr(0u, eq);
+            const StrView val = StrView{tok}.substr(eq + 1u);
+            if (EqualsIgnoreCaseAscii(key, "mode")) {
+                stmt.expect.mode = val;
+            } else if (EqualsIgnoreCaseAscii(key, "area")) {
+                stmt.expect.area = val;
+            } else {
+                return Reject("unsupported expect key '" + Str{key} + "'");
+            }
+        }
+        return Push(std::move(stmt), line);
+    }
+
+    bool ParseCommand(StrView verb, Span<const Str> rest, StrView raw_line, usize line) {
+        ReplayStatement stmt{};
+        if (EqualsIgnoreCaseAscii(verb, "release")) {
+            stmt.op = ReplayOp::Release;
+            if (!ConsumeButtons(rest, stmt.button_mask) || !rest.empty()) {
+                return Reject("expected button name(s) after 'release'");
+            }
+        } else if (EqualsIgnoreCaseAscii(verb, "shot")) {
+            if (rest.empty()) return Reject("expected screenshot path after 'shot'");
+            stmt.op = ReplayOp::Shot;
+            stmt.target = rest.front();
+        } else if (EqualsIgnoreCaseAscii(verb, "dev")) {
+            stmt.op = ReplayOp::DevCommand;
+            stmt.target = JoinRestRaw(SkipFirstWord(raw_line));
+            if (stmt.target.empty()) return Reject("expected command after 'dev'");
+        } else {
+            return Reject("unknown replay statement '" + Str{verb} + "'");
+        }
+        return Push(std::move(stmt), line);
+    }
+
     bool ParseStatementWords(Span<const Str> words, StrView raw_line, usize line, u32 depth) {
         if (words.empty()) return true;
         const StrView verb = words.front();
-        Span<const Str> rest = words.subspan(1u);
-
-        if (EqualsIgnoreCaseAscii(verb, "include")) {
-            if (rest.size() != 1u) {
-                error = "expected single include target";
-                return false;
-            }
-            if (depth >= kMaxIncludeDepth) {
-                error = "include depth limit exceeded";
-                return false;
-            }
-            if (!include_resolver) return true;
-            const auto included = include_resolver(rest.front());
-            if (!included.has_value()) {
-                error = "failed to resolve include '" + rest.front() + "'";
-                return false;
-            }
-            return ParseText(*included, depth + 1u);
-        }
-
+        const auto rest = words.subspan(1u);
+        if (EqualsIgnoreCaseAscii(verb, "include")) return ParseInclude(rest, depth);
         if (EqualsIgnoreCaseAscii(verb, "require")) {
-            if (rest.empty()) {
-                error = "expected rule name after require";
-                return false;
-            }
+            if (rest.empty()) return Reject("expected rule name after require");
             out.required_rules.push_back(rest.front());
             return true;
         }
-
-        if (EqualsIgnoreCaseAscii(verb, "step")) {
-            if (rest.empty()) {
-                error = "expected tick count or step label";
-                return false;
-            }
-            u64 ticks = 0u;
-            if (rest.size() == 1u && ConsumeU64(rest, ticks)) {
-                ReplayStatement stmt{};
-                stmt.op = ReplayOp::WaitTicks;
-                stmt.amount = ticks;
-                return Push(std::move(stmt), line);
-            }
-            Str label;
-            for (usize i = 0u; i < rest.size(); ++i) {
-                if (i > 0u) label.push_back(' ');
-                label += rest[i];
-            }
-            out.steps.push_back(std::move(label));
-            return true;
-        }
-
-        if (EqualsIgnoreCaseAscii(verb, "at")) {
-            u64 target_tick = 0u;
-            if (!ConsumeU64(rest, target_tick)) {
-                error = "expected tick number after 'at'";
-                return false;
-            }
-            if (rest.empty()) {
-                error = "expected statement after 'at <tick>'";
-                return false;
-            }
-            if (rest.size() == 1u && EqualsIgnoreCaseAscii(rest.front(), "card_save")) {
-                ReplayStatement stmt{};
-                stmt.op = ReplayOp::CardSave;
-                stmt.amount = target_tick;
-                return Push(std::move(stmt), line);
-            }
-            ReplayStatement wait{};
-            wait.op = ReplayOp::WaitAt;
-            wait.amount = target_tick;
-            Push(std::move(wait), line);
-            const StrView after_at = SkipFirstWord(SkipFirstWord(raw_line));
-            return ParseStatementWords(rest, after_at, line, depth);
-        }
-
-        if (EqualsIgnoreCaseAscii(verb, "wait")) {
-            (void)ConsumeKeyword(rest, "until");
-            if (ConsumeKeyword(rest, "vblanks") || ConsumeKeyword(rest, "ticks")) {
-                u64 count = 0u;
-                if (!ConsumeU64(rest, count) || !rest.empty()) {
-                    error = "expected 'wait vblanks|ticks <N>'";
-                    return false;
-                }
-                ReplayStatement stmt{};
-                stmt.op = ReplayOp::WaitTicks;
-                stmt.amount = count;
-                return Push(std::move(stmt), line);
-            }
-            u64 bare_count = 0u;
-            if (ConsumeU64(rest, bare_count) && rest.empty()) {
-                ReplayStatement stmt{};
-                stmt.op = ReplayOp::WaitTicks;
-                stmt.amount = bare_count;
-                return Push(std::move(stmt), line);
-            }
-            ReplayStatement stmt{};
-            if (!ParseEventTarget(rest, stmt, error)) return false;
-            if (!ConsumeTimeout(rest, stmt.timeout, error)) return false;
-            if (!rest.empty()) {
-                error = "unexpected token '" + rest.front() + "' in wait statement";
-                return false;
-            }
-            return Push(std::move(stmt), line);
-        }
-
-        if (EqualsIgnoreCaseAscii(verb, "press")) {
-            u32 mask = HostInputNone;
-            if (!ConsumeButtons(rest, mask)) {
-                error = "expected button name after 'press'";
-                return false;
-            }
-            if (rest.empty()) {
-                ReplayStatement stmt{};
-                stmt.op = ReplayOp::Press;
-                stmt.button_mask = mask;
-                return Push(std::move(stmt), line);
-            }
-            if (ConsumeKeyword(rest, "for")) {
-                u64 dur = 0u;
-                if (!ConsumeU64(rest, dur) || !rest.empty()) {
-                    error = "expected duration after 'press <btn> for'";
-                    return false;
-                }
-                ReplayStatement stmt{};
-                stmt.op = ReplayOp::Hold;
-                stmt.button_mask = mask;
-                stmt.amount = dur;
-                return Push(std::move(stmt), line);
-            }
-            if (ConsumeKeyword(rest, "every")) {
-                ReplayStatement stmt{};
-                stmt.op = ReplayOp::PressEvery;
-                stmt.button_mask = mask;
-                if (!ConsumeU64(rest, stmt.period) || stmt.period == 0u) {
-                    error = "expected positive period after 'every'";
-                    return false;
-                }
-                if (ConsumeKeyword(rest, "for")) {
-                    if (!ConsumeU64(rest, stmt.amount) || !rest.empty()) {
-                        error = "expected duration after 'for'";
-                        return false;
-                    }
-                    return Push(std::move(stmt), line);
-                }
-                if (ConsumeKeyword(rest, "until")) {
-                    ReplayStatement ev{};
-                    if (!ParseEventTarget(rest, ev, error)) return false;
-                    stmt.target = ev.op == ReplayOp::WaitMode    ? ("mode:" + ev.target)
-                                  : ev.op == ReplayOp::WaitArea  ? ("area:" + ev.target)
-                                  : ev.op == ReplayOp::WaitImage ? ("image:" + ev.target)
-                                                                 : ("display:" + ev.target);
-                    if (!ConsumeTimeout(rest, stmt.timeout, error)) return false;
-                    if (!rest.empty()) {
-                        error = "unexpected token '" + rest.front() + "'";
-                        return false;
-                    }
-                    return Push(std::move(stmt), line);
-                }
-                error = "expected 'for <N>' or 'until <event>' after 'every <P>'";
-                return false;
-            }
-            u64 bare_dur = 0u;
-            if (ConsumeU64(rest, bare_dur) && rest.empty()) {
-                ReplayStatement stmt{};
-                stmt.op = ReplayOp::Hold;
-                stmt.button_mask = mask;
-                stmt.amount = bare_dur;
-                return Push(std::move(stmt), line);
-            }
-            error = "unexpected token '" + rest.front() + "' in press statement";
-            return false;
-        }
-
-        if (EqualsIgnoreCaseAscii(verb, "release")) {
-            u32 mask = HostInputNone;
-            if (!ConsumeButtons(rest, mask) || !rest.empty()) {
-                error = "expected button name(s) after 'release'";
-                return false;
-            }
-            ReplayStatement stmt{};
-            stmt.op = ReplayOp::Release;
-            stmt.button_mask = mask;
-            return Push(std::move(stmt), line);
-        }
-
-        if (EqualsIgnoreCaseAscii(verb, "hold")) {
-            u32 mask = HostInputNone;
-            if (!ConsumeButtons(rest, mask)) {
-                error = "expected button name after 'hold'";
-                return false;
-            }
-            (void)ConsumeKeyword(rest, "for");
-            u64 dur = 0u;
-            if (!ConsumeU64(rest, dur) || !rest.empty()) {
-                error = "expected duration after 'hold <btn> [for] <N>'";
-                return false;
-            }
-            ReplayStatement stmt{};
-            stmt.op = ReplayOp::Hold;
-            stmt.button_mask = mask;
-            stmt.amount = dur;
-            return Push(std::move(stmt), line);
-        }
-
-        if (EqualsIgnoreCaseAscii(verb, "tap")) {
-            u32 mask = HostInputNone;
-            if (!ConsumeButtons(rest, mask)) {
-                error = "expected button name after 'tap'";
-                return false;
-            }
-            u64 dur = kDefaultTapTicks;
-            if (!rest.empty()) {
-                (void)ConsumeKeyword(rest, "for");
-                if (!ConsumeU64(rest, dur) || dur == 0u || !rest.empty()) {
-                    error = "expected positive duration in 'tap <btn> [for] [N]'";
-                    return false;
-                }
-            }
-            ReplayStatement stmt{};
-            stmt.op = ReplayOp::Hold;
-            stmt.button_mask = mask;
-            stmt.amount = dur;
-            return Push(std::move(stmt), line);
-        }
-
-        if (EqualsIgnoreCaseAscii(verb, "walk")) {
-            u32 mask = HostInputNone;
-            if (!ConsumeButtons(rest, mask)) {
-                error = "expected direction button(s) after 'walk'";
-                return false;
-            }
-            ReplayStatement stmt{};
-            stmt.op = ReplayOp::Walk;
-            stmt.button_mask = mask;
-            if (ConsumeKeyword(rest, "until")) {
-                ReplayStatement ev{};
-                if (!ParseEventTarget(rest, ev, error)) return false;
-                stmt.target = ev.op == ReplayOp::WaitMode    ? ("mode:" + ev.target)
-                              : ev.op == ReplayOp::WaitArea  ? ("area:" + ev.target)
-                              : ev.op == ReplayOp::WaitImage ? ("image:" + ev.target)
-                                                             : ("display:" + ev.target);
-                if (!ConsumeTimeout(rest, stmt.timeout, error)) return false;
-                if (!rest.empty()) {
-                    error = "unexpected token '" + rest.front() + "' in walk statement";
-                    return false;
-                }
-                return Push(std::move(stmt), line);
-            }
-            (void)ConsumeKeyword(rest, "for");
-            if (!ConsumeU64(rest, stmt.amount) || !rest.empty()) {
-                error = "expected tick count or 'until <event>' after 'walk <dir>'";
-                return false;
-            }
-            return Push(std::move(stmt), line);
-        }
-
-        if (EqualsIgnoreCaseAscii(verb, "shot")) {
-            if (rest.empty()) {
-                error = "expected screenshot path after 'shot'";
-                return false;
-            }
-            ReplayStatement stmt{};
-            stmt.op = ReplayOp::Shot;
-            stmt.target = rest.front();
-            return Push(std::move(stmt), line);
-        }
-
-        if (EqualsIgnoreCaseAscii(verb, "dev")) {
-            const Str payload = JoinRestRaw(SkipFirstWord(raw_line));
-            if (payload.empty()) {
-                error = "expected command after 'dev'";
-                return false;
-            }
-            ReplayStatement stmt{};
-            stmt.op = ReplayOp::DevCommand;
-            stmt.target = payload;
-            return Push(std::move(stmt), line);
-        }
-
-        if (EqualsIgnoreCaseAscii(verb, "expect")) {
-            if (rest.empty()) {
-                error = "expected assertion after 'expect'";
-                return false;
-            }
-            ReplayStatement stmt{};
-            stmt.op = ReplayOp::Expect;
-            if (rest.size() >= 2u && EqualsIgnoreCaseAscii(rest[0], "no") && EqualsIgnoreCaseAscii(rest[1], "crash")) {
-                stmt.expect.expect_no_crash = true;
-                return Push(std::move(stmt), line);
-            }
-            if (rest.size() >= 2u && EqualsIgnoreCaseAscii(rest[0], "image")) {
-                stmt.expect.event_name = rest[1];
-                return Push(std::move(stmt), line);
-            }
-            bool any_kv = false;
-            for (const Str& tok : rest) {
-                const usize eq = tok.find('=');
-                if (eq == Str::npos || eq == 0u || eq + 1u >= tok.size()) {
-                    error = "expected key=value pair in expect statement, got '" + tok + "'";
-                    return false;
-                }
-                const StrView key = StrView{tok}.substr(0u, eq);
-                const StrView val = StrView{tok}.substr(eq + 1u);
-                if (EqualsIgnoreCaseAscii(key, "mode")) {
-                    stmt.expect.mode = Str{val};
-                    any_kv = true;
-                } else if (EqualsIgnoreCaseAscii(key, "area")) {
-                    stmt.expect.area = Str{val};
-                    any_kv = true;
-                } else {
-                    error = "unsupported expect key '" + Str{key} + "'";
-                    return false;
-                }
-            }
-            if (!any_kv) {
-                error = "expect statement had no recognized assertions";
-                return false;
-            }
-            return Push(std::move(stmt), line);
-        }
-
-        error = "unknown replay statement '" + Str{verb} + "'";
-        return false;
+        if (EqualsIgnoreCaseAscii(verb, "step")) return ParseStep(rest, line);
+        if (EqualsIgnoreCaseAscii(verb, "at")) return ParseAt(rest, raw_line, line, depth);
+        if (EqualsIgnoreCaseAscii(verb, "wait")) return ParseWait(rest, line);
+        if (EqualsIgnoreCaseAscii(verb, "press")) return ParsePress(rest, line);
+        if (EqualsIgnoreCaseAscii(verb, "hold")) return ParseHold(rest, line, false);
+        if (EqualsIgnoreCaseAscii(verb, "tap")) return ParseHold(rest, line, true);
+        if (EqualsIgnoreCaseAscii(verb, "walk")) return ParseWalk(rest, line);
+        if (EqualsIgnoreCaseAscii(verb, "expect")) return ParseExpectation(rest, line);
+        return ParseCommand(verb, rest, raw_line, line);
     }
 
     bool ParseText(StrView text, u32 depth) {
@@ -570,11 +448,9 @@ struct ScriptParser {
                 StrView comment = TrimAscii(trimmed.substr(1u));
                 const usize sp = comment.find_first_of(" \t");
                 const StrView first = sp == StrView::npos ? comment : comment.substr(0u, sp);
-                if (first.ends_with("-replay-v1")) {
-                    if (out.header_tag.empty()) {
-                        out.header_tag = Str{first};
-                        if (sp != StrView::npos) out.header_rules = Str{TrimAscii(comment.substr(sp + 1u))};
-                    }
+                if (first.ends_with("-replay-v1") && out.header_tag.empty()) {
+                    out.header_tag = Str{first};
+                    if (sp != StrView::npos) out.header_rules = Str{TrimAscii(comment.substr(sp + 1u))};
                 }
             } else if (!trimmed.empty()) {
                 const auto words = TokenizeLine(trimmed);
@@ -595,39 +471,37 @@ struct ScriptParser {
     }
 };
 
-[[nodiscard]] bool MatchSemanticImageEvent(StrView event_target, const ReplayWorldView& world) noexcept {
-    if (!world.last_event.empty() && world.last_event.contains(event_target)) return true;
-    const Str lower = ToLowerAscii(event_target);
-    if (!world.area.empty()) {
-        const Str area_lower = ToLowerAscii(world.area);
-        if (lower.contains("/" + area_lower + "/") || lower.ends_with("/" + area_lower) || lower == area_lower) {
-            return true;
-        }
-    }
-    if (!world.mode.empty()) {
-        const Str mode_lower = ToLowerAscii(world.mode);
-        if (lower.contains("/start/") && mode_lower == "startmenu") return true;
-        if ((lower.contains("/boss/") || lower.contains("/battle/")) && mode_lower == "battle") return true;
-    }
-    return false;
+[[nodiscard]] bool MatchImageEvent(StrView target, const ReplayWorldView& world) {
+    if (target.empty()) return false;
+    if (!world.host) return world.last_event == target;
+    Str query{"image:"};
+    query += target;
+    bool loaded = false;
+    return world.host->VisitDomainJson(query, [&](StrView json) {
+        loaded = ExtractOracleJsonField(json, "loaded") == "true";
+    }) && loaded;
 }
 
-[[nodiscard]] bool MatchTaggedEvent(StrView tagged, const ReplayWorldView& world) noexcept {
-    if (tagged.starts_with("mode:")) return EqualsIgnoreCaseAscii(world.mode, tagged.substr(5u));
-    if (tagged.starts_with("area:")) return EqualsIgnoreCaseAscii(world.area, tagged.substr(5u));
-    if (tagged.starts_with("image:")) return MatchSemanticImageEvent(tagged.substr(6u), world);
-    if (tagged.starts_with("display:")) {
-        const StrView target = tagged.substr(8u);
+[[nodiscard]] bool MatchTaggedEvent(StrView tagged, const ReplayWorldView& world) {
+    const auto separator = tagged.find(':');
+    if (separator == StrView::npos) return MatchImageEvent(tagged, world);
+    const auto kind = tagged.substr(0u, separator);
+    const auto target = tagged.substr(separator + 1u);
+    if (kind == "mode") return EqualsIgnoreCaseAscii(world.mode, target);
+    if (kind == "area") return EqualsIgnoreCaseAscii(world.area, target);
+    if (kind == "image") return MatchImageEvent(target, world);
+    if (kind == "display") {
         return (!world.last_event.empty() && world.last_event.contains(target)) ||
                EqualsIgnoreCaseAscii(world.mode, target);
     }
-    return MatchSemanticImageEvent(tagged, world);
+    return MatchImageEvent(tagged, world);
 }
 
-constexpr std::array<StrView, 22> kOracleCompareFields{
-    "mode",      "rng",        "area",       "scene",   "step",      "flags_crc",  "party_hp", "party_ap",
-    "party_xp",  "inv_crc",    "x",          "y",       "z",         "camera_yaw", "boss_id",  "boss_phase",
-    "plchar_id", "clock_mode", "rng_policy", "rng_lcg", "state_crc", "card_crc",
+constexpr std::array<StrView, 25> kOracleCompareFields{
+    "tick",       "game_tick", "mode",       "active_mode", "rng",        "area",      "scene",
+    "step",       "flags_crc", "party_hp",   "party_ap",    "party_xp",   "inv_crc",   "x",
+    "y",          "z",         "camera_yaw", "boss_id",     "boss_phase", "plchar_id", "clock_mode",
+    "rng_policy", "rng_lcg",   "state_crc",  "card_crc",
 };
 
 } // namespace
@@ -667,6 +541,38 @@ Expected<ReplayScript, Str> ParseReplayScript(StrView text, const ReplayIncludeR
     return script;
 }
 
+Opt<Str> ExtractOracleString(StrView json, StrView key) {
+    const auto raw = ExtractOracleJsonField(json, key);
+    if (!raw.has_value()) return std::nullopt;
+    StrView sv = *raw;
+    if (sv.size() >= 2u && sv.front() == '"' && sv.back() == '"') {
+        sv.remove_prefix(1u);
+        sv.remove_suffix(1u);
+    }
+    return Str{sv};
+}
+
+void QueryLiveReplayWorld(const GameHost* host, const HostBridge& bridge, Str& out_mode, Str& out_area) {
+    out_mode = bridge.frame.active_mode;
+    out_area = bridge.frame.location;
+    if (host == nullptr || !host->IsLoaded()) return;
+
+    (void)host->VisitDomainJson("world", [&](StrView world_json) {
+        if (auto mode = ExtractOracleString(world_json, "mode"); mode.has_value()) {
+            out_mode = std::move(*mode);
+        }
+    });
+    (void)host->VisitDomainJson("field", [&](StrView field_json) {
+        if (auto area = ExtractOracleString(field_json, "area"); area.has_value() && !area->empty()) {
+            out_area = std::move(*area);
+        } else if (out_mode == "WorldMap") {
+            out_area = "world";
+        } else {
+            out_area.clear();
+        }
+    });
+}
+
 ReplayPlayer::ReplayPlayer(ReplayScript script) {
     Reset(std::move(script));
 }
@@ -693,14 +599,14 @@ StrView ReplayPlayer::CurrentStepName() const noexcept {
     return m_script.steps.back();
 }
 
-bool ReplayPlayer::MatchesEvent(const ReplayStatement& stmt, const ReplayWorldView& world) const noexcept {
+bool ReplayPlayer::MatchesEvent(const ReplayStatement& stmt, const ReplayWorldView& world) {
     switch (stmt.op) {
     case ReplayOp::WaitMode:
         return EqualsIgnoreCaseAscii(world.mode, stmt.target);
     case ReplayOp::WaitArea:
         return EqualsIgnoreCaseAscii(world.area, stmt.target);
     case ReplayOp::WaitImage:
-        return MatchSemanticImageEvent(stmt.target, world);
+        return MatchImageEvent(stmt.target, world);
     case ReplayOp::WaitDisplay:
         return (!world.last_event.empty() && world.last_event.contains(stmt.target)) ||
                EqualsIgnoreCaseAscii(world.mode, stmt.target);
@@ -709,8 +615,12 @@ bool ReplayPlayer::MatchesEvent(const ReplayStatement& stmt, const ReplayWorldVi
     }
 }
 
-bool ReplayPlayer::CheckExpectation(const ReplayStatement& stmt, const ReplayWorldView& world, Str& out_error) const {
+bool ReplayPlayer::CheckExpectation(const ReplayStatement& stmt, const ReplayWorldView& world, Str& out_error) {
     if (stmt.expect.expect_no_crash) return true;
+    if (!stmt.expect.event_name.empty() && !MatchImageEvent(stmt.expect.event_name, world)) {
+        out_error = "expected image '" + stmt.expect.event_name + "' to have loaded";
+        return false;
+    }
     if (!stmt.expect.mode.empty() && !EqualsIgnoreCaseAscii(world.mode, stmt.expect.mode)) {
         out_error = "expect mode=" + stmt.expect.mode + " failed (actual=" + Str{world.mode} + ")";
         return false;
@@ -730,16 +640,114 @@ void ReplayPlayer::FailAt(const ReplayStatement& stmt, StrView detail) {
     if (stmt.step_index < m_script.steps.size()) {
         m_failure_reason += " [";
         m_failure_reason += m_script.steps[stmt.step_index];
-        m_failure_reason += "]";
+        m_failure_reason += ']';
     }
     m_failure_reason += ": ";
     m_failure_reason += detail;
 }
 
-ReplayTickAction ReplayPlayer::StepTick(const ReplayWorldView& world) {
-    ReplayTickAction action{};
-    action.input.tick = m_tick;
+bool ReplayPlayer::WaitingForEvent(const ReplayStatement& stmt, const ReplayWorldView& world) {
+    const bool tagged = stmt.op == ReplayOp::Walk || stmt.op == ReplayOp::PressEvery;
+    if (tagged ? MatchTaggedEvent(stmt.target, world) : MatchesEvent(stmt, world)) return false;
+    if (stmt.timeout == 0u || m_tick - m_op_start_tick < stmt.timeout) return true;
 
+    Str message = "wait target '";
+    if (stmt.op == ReplayOp::Walk) message = "walk until '";
+    if (stmt.op == ReplayOp::PressEvery) message = "press every until '";
+    message += stmt.target;
+    message += "' timed out after ";
+    AppendInt(message, stmt.timeout);
+    message += " ticks";
+    if (!tagged) {
+        message += " (mode=";
+        message += world.mode;
+        message += " area=";
+        message += world.area;
+        message += ')';
+    }
+    FailAt(stmt, message);
+    return false;
+}
+
+ReplayPlayer::TickResult ReplayPlayer::StepButtons(const ReplayStatement& stmt, const ReplayWorldView& world,
+                                                   CanonicalInputFrame& input) {
+    const u64 elapsed = m_tick - m_op_start_tick;
+    const bool timed = stmt.op == ReplayOp::Hold || stmt.target.empty();
+    if (timed && elapsed >= stmt.amount) return TickResult::Advance;
+    if (!timed && !WaitingForEvent(stmt, world)) return TickResult::Advance;
+
+    const bool periodic = stmt.op == ReplayOp::PressEvery;
+    const u64 phase = periodic ? elapsed % std::max<u64>(1u, stmt.period) : elapsed;
+    if (!periodic || phase < kPeriodicTapTicks) {
+        input.held_mask |= stmt.button_mask;
+        if (phase == 0u) input.pressed_edges |= stmt.button_mask;
+    }
+    return timed && elapsed + 1u >= stmt.amount ? TickResult::AdvanceAfterTick : TickResult::Wait;
+}
+
+ReplayPlayer::TickResult ReplayPlayer::StepWait(const ReplayStatement& stmt, const ReplayWorldView& world) {
+    if (stmt.op == ReplayOp::WaitAt) return m_tick < stmt.amount ? TickResult::Wait : TickResult::Advance;
+    if (stmt.op == ReplayOp::WaitTicks) {
+        return m_tick - m_op_start_tick < stmt.amount ? TickResult::Wait : TickResult::Advance;
+    }
+    return WaitingForEvent(stmt, world) ? TickResult::Wait : TickResult::Advance;
+}
+
+ReplayPlayer::TickResult ReplayPlayer::StepStatement(const ReplayStatement& stmt, const ReplayWorldView& world,
+                                                     ReplayTickView& action) {
+    switch (stmt.op) {
+    case ReplayOp::Press:
+        m_persistent_held |= stmt.button_mask;
+        action.input.pressed_edges |= stmt.button_mask;
+        break;
+    case ReplayOp::Release:
+        m_persistent_held &= ~stmt.button_mask;
+        break;
+    case ReplayOp::CardSave:
+        if (m_tick < stmt.amount) return TickResult::Wait;
+        [[fallthrough]];
+    case ReplayOp::DevCommand:
+        if (!action.issued.empty() && action.issued.back().op == ReplayOp::Shot) {
+            // Capture the current frame before executing the command.
+            m_op_started = false;
+            return TickResult::Wait;
+        }
+        [[fallthrough]];
+    case ReplayOp::Shot:
+        action.issued = {action.issued.empty() ? &stmt : action.issued.data(), &stmt + 1};
+        break;
+    case ReplayOp::Expect: {
+        Str err;
+        if (!CheckExpectation(stmt, world, err)) FailAt(stmt, err);
+        break;
+    }
+    case ReplayOp::Hold:
+    case ReplayOp::Walk:
+    case ReplayOp::PressEvery:
+        return StepButtons(stmt, world, action.input);
+    default:
+        return StepWait(stmt, world);
+    }
+    return TickResult::Advance;
+}
+
+ReplayTickAction ReplayPlayer::StepTick(const ReplayWorldView& world) {
+    const ReplayTickView view = StepTickView(world);
+    ReplayTickAction action{};
+    action.input = view.input;
+    action.finished = view.finished;
+    action.failed = view.failed;
+    action.failure_reason = view.failure_reason;
+    for (const auto& stmt : view.issued) {
+        if (stmt.op == ReplayOp::Shot) action.shots.push_back(stmt.target);
+        if (const auto command = stmt.Command()) action.dev_commands.emplace_back(*command);
+    }
+    return action;
+}
+
+ReplayTickView ReplayPlayer::StepTickView(const ReplayWorldView& world) & {
+    ReplayTickView action{};
+    action.input.tick = m_tick;
     if (m_finished || m_failed) {
         action.finished = true;
         action.failed = m_failed;
@@ -747,220 +755,41 @@ ReplayTickAction ReplayPlayer::StepTick(const ReplayWorldView& world) {
         return action;
     }
 
-    u32 transient_held = HostInputNone;
-    u32 forced_pressed = HostInputNone;
-    bool tick_consumed = false;
-
-    while (m_pc < m_script.statements.size() && !tick_consumed && !m_failed) {
-        const ReplayStatement& stmt = m_script.statements[m_pc];
+    TickResult result = TickResult::Advance;
+    while (m_pc < m_script.statements.size() && result == TickResult::Advance) {
         if (!m_op_started) {
             m_op_start_tick = m_tick;
             m_op_started = true;
         }
-
-        switch (stmt.op) {
-        case ReplayOp::Press:
-            m_persistent_held |= stmt.button_mask;
-            forced_pressed |= stmt.button_mask;
-            ++m_pc;
-            m_op_started = false;
-            break;
-
-        case ReplayOp::Release:
-            m_persistent_held &= ~stmt.button_mask;
-            ++m_pc;
-            m_op_started = false;
-            break;
-
-        case ReplayOp::Shot:
-            action.shots.push_back(stmt.target);
-            ++m_pc;
-            m_op_started = false;
-            break;
-
-        case ReplayOp::DevCommand:
-            if (!action.shots.empty()) {
-                // Yield so queued pre-dev screenshot(s) capture the current frame before this dev command runs.
-                m_op_started = false;
-                tick_consumed = true;
-                break;
-            }
-            action.dev_commands.push_back(stmt.target);
-            ++m_pc;
-            m_op_started = false;
-            break;
-
-        case ReplayOp::CardSave:
-            ++m_pc;
-            m_op_started = false;
-            break;
-
-        case ReplayOp::Expect: {
-            Str err;
-            if (!CheckExpectation(stmt, world, err)) {
-                FailAt(stmt, err);
-                break;
-            }
-            ++m_pc;
-            m_op_started = false;
-            break;
-        }
-
-        case ReplayOp::WaitAt:
-            if (m_tick < stmt.amount) {
-                tick_consumed = true;
-            } else {
-                ++m_pc;
-                m_op_started = false;
-            }
-            break;
-
-        case ReplayOp::WaitTicks:
-            if (stmt.amount == 0u || (m_tick - m_op_start_tick) >= stmt.amount) {
-                ++m_pc;
-                m_op_started = false;
-            } else {
-                tick_consumed = true;
-            }
-            break;
-
-        case ReplayOp::WaitMode:
-        case ReplayOp::WaitArea:
-        case ReplayOp::WaitImage:
-        case ReplayOp::WaitDisplay:
-            if (MatchesEvent(stmt, world)) {
-                ++m_pc;
-                m_op_started = false;
-            } else if (stmt.timeout > 0u && (m_tick - m_op_start_tick) >= stmt.timeout) {
-                Str msg = "wait target '" + stmt.target + "' timed out after ";
-                AppendInt(msg, stmt.timeout);
-                msg += " ticks (mode=";
-                msg += world.mode;
-                msg += " area=";
-                msg += world.area;
-                msg += ')';
-                FailAt(stmt, msg);
-            } else {
-                tick_consumed = true;
-            }
-            break;
-
-        case ReplayOp::Hold:
-            if (stmt.amount == 0u) {
-                ++m_pc;
-                m_op_started = false;
-            } else {
-                const u64 elapsed = m_tick - m_op_start_tick;
-                if (elapsed < stmt.amount) {
-                    transient_held |= stmt.button_mask;
-                    if (elapsed == 0u) forced_pressed |= stmt.button_mask;
-                    tick_consumed = true;
-                    if (elapsed + 1u >= stmt.amount) {
-                        ++m_pc;
-                        m_op_started = false;
-                    }
-                } else {
-                    ++m_pc;
-                    m_op_started = false;
-                }
-            }
-            break;
-
-        case ReplayOp::Walk:
-            if (stmt.target.empty()) {
-                if (stmt.amount == 0u) {
-                    ++m_pc;
-                    m_op_started = false;
-                } else {
-                    const u64 elapsed = m_tick - m_op_start_tick;
-                    if (elapsed < stmt.amount) {
-                        transient_held |= stmt.button_mask;
-                        if (elapsed == 0u) forced_pressed |= stmt.button_mask;
-                        tick_consumed = true;
-                        if (elapsed + 1u >= stmt.amount) {
-                            ++m_pc;
-                            m_op_started = false;
-                        }
-                    } else {
-                        ++m_pc;
-                        m_op_started = false;
-                    }
-                }
-            } else {
-                if (MatchTaggedEvent(stmt.target, world)) {
-                    ++m_pc;
-                    m_op_started = false;
-                } else if (stmt.timeout > 0u && (m_tick - m_op_start_tick) >= stmt.timeout) {
-                    Str msg = "walk until '" + stmt.target + "' timed out after ";
-                    AppendInt(msg, stmt.timeout);
-                    msg += " ticks";
-                    FailAt(stmt, msg);
-                } else {
-                    transient_held |= stmt.button_mask;
-                    if (m_tick == m_op_start_tick) forced_pressed |= stmt.button_mask;
-                    tick_consumed = true;
-                }
-            }
-            break;
-
-        case ReplayOp::PressEvery: {
-            const u64 elapsed = m_tick - m_op_start_tick;
-            if (!stmt.target.empty()) {
-                if (MatchTaggedEvent(stmt.target, world)) {
-                    ++m_pc;
-                    m_op_started = false;
-                    break;
-                }
-                if (stmt.timeout > 0u && elapsed >= stmt.timeout) {
-                    Str msg = "press every until '" + stmt.target + "' timed out after ";
-                    AppendInt(msg, stmt.timeout);
-                    msg += " ticks";
-                    FailAt(stmt, msg);
-                    break;
-                }
-            } else if (elapsed >= stmt.amount) {
-                ++m_pc;
-                m_op_started = false;
-                break;
-            }
-            const u64 phase = elapsed % std::max<u64>(1u, stmt.period);
-            const u64 pulse_len = std::min<u64>(kPeriodicTapTicks, std::max<u64>(1u, stmt.period));
-            if (phase < pulse_len) {
-                transient_held |= stmt.button_mask;
-                if (phase == 0u) forced_pressed |= stmt.button_mask;
-            }
-            tick_consumed = true;
-            if (stmt.target.empty() && elapsed + 1u >= stmt.amount) {
-                ++m_pc;
-                m_op_started = false;
-            }
-            break;
-        }
-        }
+        result = StepStatement(m_script.statements[m_pc], world, action);
+        if (m_failed || result == TickResult::Wait) break;
+        ++m_pc;
+        m_op_started = false;
     }
 
-    const u32 effective_held = m_persistent_held | transient_held;
-    action.input.held_mask = effective_held;
-    action.input.pressed_edges = (effective_held & ~m_prev_held) | forced_pressed;
-    m_prev_held = effective_held;
+    action.input.held_mask |= m_persistent_held;
+    action.input.pressed_edges |= action.input.held_mask & ~m_prev_held;
+    m_prev_held = action.input.held_mask;
 
-    if (!m_failed && m_pc >= m_script.statements.size() && !tick_consumed && action.dev_commands.empty() &&
-        action.shots.empty() && effective_held == HostInputNone && forced_pressed == HostInputNone) {
-        m_finished = true;
-    } else if (!m_failed && m_pc >= m_script.statements.size() && !tick_consumed) {
-        // Emit the final tick's instant dev/shot actions, then mark finished on next StepTick.
-        ++m_tick;
-        return action;
-    }
-
+    // Deliver the final frame's input and commands before reporting completion.
+    const bool idle =
+        action.issued.empty() && action.input.held_mask == HostInputNone && action.input.pressed_edges == HostInputNone;
+    if (m_pc == m_script.statements.size() && result == TickResult::Advance && idle) m_finished = true;
     ++m_tick;
-    if (!m_failed && m_pc >= m_script.statements.size() && !tick_consumed) {
-        m_finished = true;
-    }
     action.finished = m_finished;
     action.failed = m_failed;
     action.failure_reason = m_failure_reason;
     return action;
+}
+
+void ReplayPlayer::Finish(const ReplayWorldView& world) {
+    if (m_finished || m_pc == m_script.statements.size()) {
+        m_finished = true;
+        return;
+    }
+    const usize pending = m_pc;
+    if (!StepTickView(world).finished)
+        FailAt(m_script.statements[pending], "replay stopped with pending input or wait");
 }
 
 void ReplayRecorder::Clear() noexcept {
@@ -1025,7 +854,9 @@ Str ReplayRecorder::FormatScript(StrView header_tag, StrView rules) const {
 
 std::vector<byte> EncodeCanonicalReplayLog(Span<const CanonicalInputFrame> frames) {
     std::vector<byte> out;
-    out.reserve(16u + frames.size() * 32u);
+    constexpr usize kHeaderBytes = sizeof(kCanonicalLogMagic) + sizeof(kCanonicalLogVersion) + sizeof(u64);
+    constexpr usize kFrameBytes = sizeof(u64) + 4u * sizeof(u32) + 4u * sizeof(u16) + sizeof(u8);
+    out.reserve(kHeaderBytes + frames.size() * (sizeof(u32) + kFrameBytes));
     AppendLe(out, kCanonicalLogMagic);
     AppendLe(out, kCanonicalLogVersion);
     AppendLe(out, static_cast<u64>(frames.size()));

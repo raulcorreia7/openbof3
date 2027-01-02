@@ -1,13 +1,11 @@
 #include <bof3/assets/formats/addresses.hpp>
 
 #include "area_sprites.hpp"
+#include "catalog.hpp"
 #include "field_actors_internal.hpp"
-#include "field_conditions.hpp"
-#include "field_records.hpp"
 #include "field_routes.hpp"
 
 #include <algorithm>
-#include <array>
 #include <cmath>
 #include <stdexcept>
 #include <utility>
@@ -15,37 +13,35 @@
 namespace bof3::assets::import {
 namespace {
 
+using actors::ActorCoordinate;
 using actors::Big;
+using actors::DecodePanelActor;
+using actors::HeaderOffset;
 using actors::Inside;
-using actors::kAreaDirectoryOffset;
+using actors::kFacingLeftMin;
+using actors::kFacingMask;
+using actors::kFamilyPanelMax;
+using actors::kFamilyPanelMin;
+using actors::kFamilyShiftBits;
 using actors::kFieldHeaderBytes;
+using actors::kNoTalkRef;
 using actors::kOverlayBase;
+using actors::kPanelTalkRefOffset;
 using actors::Octet;
-using actors::OffsetOf;
 using actors::Region;
+using actors::WalkActors;
 using bof3::FieldMap;
 using bof3::Placement;
 using bof3::PlacementKind;
 
-constexpr u32 kNoTalkRef = 0xFFFFu;
 constexpr u32 kDirectSpriteFlag = 0x10000u;
-constexpr u32 kActorStopOpcode = 0xFFu;
-constexpr u32 kActorControlBase = 0xF0u;
-constexpr u32 kFacingMask = 7u;
-constexpr u32 kFacingLeftMin = 5u;
-constexpr u32 kFamilyShiftBits = 4u;
 constexpr u32 kFamilyShopInn = 5u;
 constexpr u32 kFamilyDirectSprite = 6u;
-constexpr u32 kFamilyScriptedSpawn = 7u;
 constexpr u32 kFamilyBlocker = 8u;
 constexpr u32 kFamilyContainer = 9u;
-constexpr u32 kFamilyPanelMin = 10u;
-constexpr u32 kFamilyPanelMax = 11u;
 constexpr u32 kFamilyUnusedMin = 12u;
 constexpr u32 kFamilyUnusedMax = 13u;
 constexpr u32 kFamilyProp = 14u;
-constexpr usize kPanelTalkRefOffset = 12u;
-constexpr usize kPanelModelOffset = 9u;
 constexpr usize kShopKindOffset = 16u;
 constexpr usize kShopValueOffset = 17u;
 constexpr usize kContainerFlagOffset = 8u;
@@ -54,37 +50,6 @@ constexpr usize kContainerCategoryOffset = 10u;
 constexpr usize kContainerStateOffset = 12u;
 constexpr usize kDirectSpritePosOffset = 5u;
 constexpr usize kStandardTalkRefRelOffset = 7u;
-constexpr usize kAreaDirEntryBytes = 4u;
-constexpr usize kDuelPosOffset = 4u;
-constexpr usize kDuelActorPosOffset = 6u;
-constexpr usize kGarrDuelAreaIndex = 85u;
-
-Vec2 ActorCoordinate(ByteSpan row, usize at) noexcept {
-    return Vec2{static_cast<f32>(Octet(row, at)) + (Octet(row, at - 1u) ? 0.5f : 0.0f),
-                static_cast<f32>(Octet(row, at + 2u)) + (Octet(row, at + 1u) ? 0.5f : 0.0f)};
-}
-
-SpawnState WalkActors(ByteSpan module, ByteSpan header, const auto& visit) {
-    SpawnState state;
-    usize at = OffsetOf(header, 0u);
-    if (!at) return state;
-    for (;;) {
-        const u32 op = Octet(Region(module, at, 1u), 0u);
-        if (op == kActorStopOpcode) break;
-        if (op < kActorControlBase) {
-            const auto row = Region(module, at, field::kActorRecords[op >> kFamilyShiftBits].size);
-            visit(at, row, state.guard);
-            at += row.size();
-        } else {
-            const usize size = field::kControlSizes[op - kActorControlBase];
-            if (!size) throw std::runtime_error("invalid field condition");
-            state.Control(Region(module, at, size));
-            at += size;
-        }
-    }
-    if (!state.branches.empty()) throw std::runtime_error("unterminated field condition");
-    return state;
-}
 
 bool OverlapsWarp(const FieldMap& area, Vec2 pos) noexcept {
     return std::ranges::any_of(area.placements, [&](const Placement& placement) {
@@ -92,26 +57,6 @@ bool OverlapsWarp(const FieldMap& area, Vec2 pos) noexcept {
                std::abs(pos.x - placement.position.x) <= placement.half_extent.x + 0.5f &&
                std::abs(pos.y - placement.position.y) <= placement.half_extent.y + 0.5f;
     });
-}
-
-void DecodePanelActor(FieldMap& area, u32 family, usize offset, ByteSpan row, const FieldGuard& guard) {
-    // Def-row actors reference area-defined 3D PanelPiece models rather than 2D AreaSprites entries.
-    const Vec2 pos = ActorCoordinate(row, 2u);
-    if (!Inside(area, pos) || pos == Vec2{}) return;
-    const u16 talk_ref = Big(row, kPanelTalkRefOffset);
-    Placement prop{};
-    prop.position = pos;
-    prop.id = static_cast<u32>(offset);
-    prop.guard = guard;
-    prop.value = Octet(row, kPanelModelOffset);
-    prop.direction = static_cast<u8>(Octet(row, 0u) & kFacingMask);
-    prop.facing_left = prop.direction >= kFacingLeftMin;
-    if (prop.value < area.models.size() && !area.models[prop.value].quads.empty()) prop.model_index = prop.value;
-    const bool talks = talk_ref != kNoTalkRef;
-    prop.talk_ref = talk_ref;
-    if (family == kFamilyPanelMax && !talks && !prop.model_index) return;
-    prop.kind = talks ? PlacementKind::Actor : PlacementKind::Decoration;
-    area.placements.push_back(std::move(prop));
 }
 
 void DecodePropActor(FieldMap& area, usize offset, ByteSpan row, const FieldGuard& guard) {
@@ -207,36 +152,7 @@ void Actor(FieldMap& area, ByteSpan module, usize offset, ByteSpan row, const Fi
     }
 }
 
-usize HeaderOffset(ByteSpan executable, usize index) {
-    return OffsetOf(Region(executable, kAreaDirectoryOffset + index * kAreaDirEntryBytes, kAreaDirEntryBytes), 0u);
-}
-
-ByteSpan FieldHeader(ByteSpan module, ByteSpan executable, usize index) {
-    return Region(module, HeaderOffset(executable, index), kFieldHeaderBytes);
-}
-
 } // namespace
-
-std::array<Opt<u16>, kMaxScriptedActors> ScriptedActors(const bof3::assets::formats::EmiArchive& archive,
-                                                        ByteSpan executable, usize index) {
-    std::array<Opt<u16>, kMaxScriptedActors> result{};
-    const auto module = Entry(archive, kOverlayBase);
-    Opt<u32> duel_position;
-    WalkActors(module, FieldHeader(module, executable, index), [&](usize, ByteSpan row, const FieldGuard&) {
-        const auto family = Octet(row, 0u) >> kFamilyShiftBits;
-        // The Garr duel replaces the party sprite at the same coordinates with a local battle actor.
-        if (index == kGarrDuelAreaIndex && family == kFamilyDirectSprite && Octet(row, 1u) == 2u) {
-            duel_position = core::LoadLe<u32>(row.data() + kDuelPosOffset);
-        }
-        if (family == 0u && duel_position && *duel_position == core::LoadLe<u32>(row.data() + kDuelActorPosOffset)) {
-            result[0] = Big(row, 1u);
-        }
-        if (family != kFamilyScriptedSpawn) return;
-        const auto slot = Octet(row, kShopKindOffset);
-        if (slot < result.size() && !result[slot]) result[slot] = Big(row, 1u);
-    });
-    return result;
-}
 
 void DecodeFieldActors(const bof3::assets::formats::EmiArchive& archive, ByteSpan executable, usize index,
                        const bof3::assets::formats::WordGrid& stage_texture, Span<const u16> stage_palette,

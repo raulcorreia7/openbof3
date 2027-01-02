@@ -305,12 +305,14 @@ bool Renderer::Impl::UploadRetainedMesh(u64 handle, const sim::SceneMesh& mesh) 
         }
     }
     retained_gpu_meshes.emplace(handle, GpuRetainedMesh{
+                                            ShadowBounds{retained_upload_verts},
                                             vb,
                                             ib,
                                             static_cast<u32>(mesh.vertices.size()),
                                             static_cast<u32>(mesh.indices.size()),
                                             mesh.texture_id,
                                             mesh.brightmap_id,
+                                            {mesh.palette_id, mesh.palette_row},
                                             static_cast<i32>(mesh.layer),
                                             mesh.blend,
                                             mesh.depth_test,

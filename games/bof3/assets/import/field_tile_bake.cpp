@@ -6,10 +6,17 @@
 #include <stdexcept>
 #include <utility>
 
+namespace bof3::assets::import {
+std::vector<MapQuad> DecodeMapGeometry(const bof3::assets::formats::MapLayout& map, ByteSpan executable,
+                                       std::vector<u32>& descriptors);
+} // namespace bof3::assets::import
+
 namespace bof3::assets::import::field_bake {
 
 using namespace bof3::assets::formats;
 
+constexpr u32 kBankShift = 28u;
+constexpr u32 kBankMask = 3u;
 constexpr u32 kDescriptorQuadFlag = 0x800u;
 constexpr u32 kDescriptorQuadMask = 0x7ffu;
 constexpr u32 kDescriptorRectMask = 0x700u;
@@ -34,8 +41,12 @@ TextureQuad TileUv(const MapBank& bank, u32 descriptor) {
     if ((descriptor & kDescriptorQuadFlag) != 0u) return bank.quads.at(descriptor & kDescriptorQuadMask);
 
     const u32 index = descriptor & kDescriptorIndexMask;
-    MapRect rect{static_cast<u8>((index % kTileSize) * kTileSize), static_cast<u8>((index / kTileSize) * kTileSize),
-                 static_cast<u8>(kDefaultTileSpan), static_cast<u8>(kDefaultTileSpan)};
+    MapRect rect{
+        static_cast<u8>((index % kTileSize) * kTileSize),
+        static_cast<u8>((index / kTileSize) * kTileSize),
+        static_cast<u8>(kDefaultTileSpan),
+        static_cast<u8>(kDefaultTileSpan),
+    };
     if ((descriptor & kDescriptorRectMask) != 0u) rect = bank.rectangles.at(index);
     const auto right = static_cast<u8>(rect.u + rect.du);
     const auto bottom = static_cast<u8>(rect.v + rect.dv);
@@ -57,13 +68,15 @@ MapUv Texel(const TextureQuad& quad, u32 orientation, u32 x, u32 y) {
         return static_cast<u8>((top * (kEdge - y) + bottom * y + kScale / 2u) / kScale);
     };
     constexpr usize kBottomRightCorner = 3u;
-    return {sample(quad[0].u, quad[1].u, quad[2].u, quad[kBottomRightCorner].u),
-            sample(quad[0].v, quad[1].v, quad[2].v, quad[kBottomRightCorner].v)};
+    return {
+        sample(quad[0].u, quad[1].u, quad[2].u, quad[kBottomRightCorner].u),
+        sample(quad[0].v, quad[1].v, quad[2].v, quad[kBottomRightCorner].v),
+    };
 }
 
 bool TextureCopy::Touches(const MapLayout& map, u32 descriptor) const {
     if (!descriptor) return false;
-    const u32 bank = (descriptor >> 28u) & 3u;
+    const u32 bank = (descriptor >> kBankShift) & kBankMask;
     const u32 pixels = (descriptor >> 31u) != 0u ? 4u : 2u;
     const auto quad = TileUv(map.banks[bank], descriptor);
     const auto [left, right] = std::ranges::minmax(quad, {}, &MapUv::u);
@@ -180,8 +193,8 @@ constexpr u32 kOrientationMask = 7u;
     constexpr u8 kHalfAlpha = 128u;
     if (color == 0u) return {};
     const u8 r = light_lut[color & kChannelMask];
-    const u8 g = light_lut[(color >> 5u) & kChannelMask];
-    const u8 b = light_lut[(color >> 10u) & kChannelMask];
+    const u8 g = light_lut[(u32{color} >> 5u) & kChannelMask];
+    const u8 b = light_lut[(u32{color} >> 10u) & kChannelMask];
     if (!semi || (color & kStpBit) == 0u) return {r, g, b, kMaxAlpha};
     if ((abr & kAbrMask) == 0u) return {r, g, b, kHalfAlpha};
     if (std::max({r, g, b}) == 0u) return {};
@@ -335,7 +348,7 @@ bool FieldTexture::UsesPaletteStrip(const MapLayout& map, u32 desc, const Textur
     const u32 clut = (desc >> 24u) & 15u;
     if (indexed4) return dst_row == 0u && dst_sub == clut;
     if (dst_row != clut) return false;
-    const u32 bank = (desc >> 28u) & 3u;
+    const u32 bank = (desc >> kBankShift) & kBankMask;
     const auto quad = TileUv(map.banks[bank], desc);
     for (u32 y = 0u; y < kTileSize; ++y) {
         for (u32 x = 0u; x < kTileSize; ++x) {
@@ -348,12 +361,14 @@ bool FieldTexture::UsesPaletteStrip(const MapLayout& map, u32 desc, const Textur
 }
 
 TextureCopy MakeTextureCopy(const WordGrid& image, u32 target, u32 source) {
-    const TextureCopy copy{((target >> 20u) & 15u) * 128u + ((target >> 8u) & 255u) / 2u,
-                           target & 255u,
-                           source >> 24u,
-                           ((source >> 16u) & 255u) + 1u,
-                           ((target >> 16u) & 15u) * 128u + ((source >> 8u) & 255u) / 2u,
-                           source & 255u};
+    const TextureCopy copy{
+        ((target >> 20u) & 15u) * 128u + ((target >> 8u) & 255u) / 2u,
+        target & 255u,
+        source >> 24u,
+        ((source >> 16u) & 255u) + 1u,
+        ((target >> 16u) & 15u) * 128u + ((source >> 8u) & 255u) / 2u,
+        source & 255u,
+    };
     if (std::max(copy.x, copy.source_x) + copy.width > image.width ||
         std::max(copy.y, copy.source_y) + copy.height > image.height) {
         throw std::runtime_error("field animation outside texture upload");
@@ -363,7 +378,7 @@ TextureCopy MakeTextureCopy(const WordGrid& image, u32 target, u32 source) {
 
 bool DescriptorValid(const MapLayout& map, u32 desc) noexcept {
     if (desc == 0u) return true;
-    const u32 bank_idx = (desc >> 28u) & 3u;
+    const u32 bank_idx = (desc >> kBankShift) & kBankMask;
     const auto& bank = map.banks[bank_idx];
     if ((desc & kDescriptorQuadFlag) != 0u) return (desc & kDescriptorQuadMask) < bank.quads.size();
     if ((desc & kDescriptorRectMask) != 0u) return (desc & kDescriptorIndexMask) < bank.rectangles.size();
@@ -375,7 +390,7 @@ u32 BakeTile(const MapLayout& map, const FieldTexture& texture, bof3::FieldMap& 
              const AtlasSlot& source) {
     const u32 desc = source.descriptor;
     if (desc == 0u) return 0u;
-    const u32 bank = (desc >> 28u) & 3u;
+    const u32 bank = (desc >> kBankShift) & kBankMask;
     const u32 clut = (desc >> 24u) & 15u;
     const bool indexed4 = (desc & 0x80000000u) != 0u;
     const u32 light = (desc >> 16u) & 0xf8u;
@@ -408,6 +423,83 @@ u32 BakeTile(const MapLayout& map, const FieldTexture& texture, bof3::FieldMap& 
     if (count == 0u) return 0u;
     return kOpaqueAlphaMask | (sum[0] / count) | ((sum[1] / count) << kGreenShiftBits) |
            ((sum[2] / count) << kBlueShiftBits);
+}
+
+constexpr f32 kCornerHeightScale = 16.0f;
+constexpr usize kCornerBackRight = 3u;
+
+FieldTexture DecodeTerrain(const EmiArchive& archive, ByteSpan executable, FieldMap& area,
+                           std::vector<TileSource>* sources) {
+    const auto map = ParseArea(Entry(archive, kUsaAddresses.map));
+    const auto& layout = map.Layout();
+    FieldTexture texture{
+        ParseTexture(kFieldUpload, Entry(archive, kFieldUpload, kFieldTextureType)).image,
+        ParsePalette(kFieldPalette, Entry(archive, kFieldPalette)).colors,
+    };
+    area.width = layout.width;
+    area.height = layout.height;
+    area.decoded_cell_count = static_cast<u32>(layout.cells.size());
+    const u32 bg = layout.colors[0];
+    const f32 bg_r = static_cast<f32>(bg & 31u) / 31.0f;
+    const f32 bg_g = static_cast<f32>((bg >> 5u) & 31u) / 31.0f;
+    const f32 bg_b = static_cast<f32>((bg >> 10u) & 31u) / 31.0f;
+    area.clear_color = Vec4{bg_r, bg_g, bg_b, 1.0f};
+    auto descriptors = layout.descriptors;
+    area.geometry = DecodeMapGeometry(layout, executable, descriptors);
+    DecodeCellPatches(layout, descriptors, area);
+    const auto slots = BuildAnimatedSlots(layout, texture, descriptors, area);
+    area.atlas_width = kAtlasColumns * kTileSize;
+    area.atlas_height = static_cast<u32>((slots.size() + kAtlasColumns - 1u) / kAtlasColumns) * kTileSize;
+    area.atlas.resize(usize{area.atlas_width} * area.atlas_height * kRgbaChannels);
+    area.tile_blend.resize(slots.size(), 0u);
+    if (sources) sources->assign(slots.size(), TileSource{});
+    std::vector<u32> colors(slots.size());
+    for (usize i = 0u; i < colors.size(); ++i) {
+        const u32 desc = slots[i].descriptor;
+        if (sources && desc && DescriptorValid(layout, desc)) {
+            const auto& bank = layout.banks[(desc >> kBankShift) & kBankMask];
+            (*sources)[i] = {desc, TileUv(bank, desc)};
+        }
+        const u32 semi = (desc >> 15u) & 1u;
+        const u32 abr = (desc >> 12u) & kAbrMask;
+        area.tile_blend[i] = static_cast<u8>(semi | (abr << 1u));
+        colors[i] = BakeTile(layout, texture, area, i, slots[i]);
+    }
+
+    area.tiles.reserve(layout.tiles.size());
+    area.cell_codes.reserve(layout.tiles.size());
+    area.corner_heights.reserve(layout.tiles.size());
+    area.cell_flags.reserve(layout.tiles.size());
+    area.grid.reserve(layout.tiles.size());
+    area.colors.reserve(layout.tiles.size());
+    for (const auto& tile : layout.tiles) {
+        const auto flags = bof3::DecodeCellCodeFlags(tile.code);
+        area.tiles.push_back(bof3::HasFlag(flags, bof3::CellFlags::Blocked) ? 1u : 0u);
+        area.cell_codes.push_back(tile.code);
+        area.cell_flags.push_back(flags);
+        area.grid.push_back(tile.grid);
+        area.corner_heights.push_back({
+            static_cast<f32>(tile.corners[0]) / kCornerHeightScale,
+            static_cast<f32>(tile.corners[1]) / kCornerHeightScale,
+            static_cast<f32>(tile.corners[2]) / kCornerHeightScale,
+            static_cast<f32>(tile.corners[kCornerBackRight]) / kCornerHeightScale,
+        });
+        area.colors.push_back(colors.at(tile.grid));
+    }
+    if (!layout.heights.empty()) {
+        area.lifted_corner_heights.reserve(layout.tiles.size());
+        for (usize i = 0u; i < layout.tiles.size(); ++i) {
+            const i32 lift = i < layout.heights.size() ? static_cast<i8>(std::to_integer<u8>(layout.heights[i])) : 0;
+            const auto& tc = layout.tiles[i].corners;
+            area.lifted_corner_heights.push_back({
+                static_cast<f32>(static_cast<i8>(tc[0] + lift)) / kCornerHeightScale,
+                static_cast<f32>(static_cast<i8>(tc[1] + lift)) / kCornerHeightScale,
+                static_cast<f32>(static_cast<i8>(tc[2] + lift)) / kCornerHeightScale,
+                static_cast<f32>(static_cast<i8>(tc[kCornerBackRight] + lift)) / kCornerHeightScale,
+            });
+        }
+    }
+    return texture;
 }
 
 } // namespace bof3::assets::import::field_bake

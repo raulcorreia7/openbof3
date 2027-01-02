@@ -18,6 +18,7 @@
 #include <bof3/view/view_policy.hpp>
 #include <engine/core/i18n/catalog.hpp>
 
+#include <array>
 #include <sdk/game_api.hpp>
 #include <vector>
 
@@ -71,6 +72,7 @@ struct PartyMemberCardView {
 
 struct BattleCombatantBarView {
     u32 slot = 0u;
+    u32 character_id = 0u;
     Str name{};
     bool is_party = false;
     bool is_boss = false;
@@ -117,11 +119,16 @@ struct DialogueUiView {
     u64 catalog_revision = 0u;
 };
 
+// Shop zero falls back to the first active shop only when there is no exact match.
+[[nodiscard]] const data::ShopPrototype* ResolveShopPrototype(const data::PrototypeCatalog* catalog,
+                                                              u32 shop_id) noexcept;
+
 struct ShopStockItemView {
     u32 category = 0u;
     u32 item_id = 0u;
     Str name{};
     i64 buy_price = 0;
+    i64 sell_price = 0;
     i64 owned_count = 0;
 };
 
@@ -136,6 +143,17 @@ struct ShopUiView {
     u32 elapsed_ticks = 0u;
     std::vector<ShopStockItemView> stock{};
 };
+
+struct CampCommand {
+    u32 slot;
+    StrView label;
+};
+
+// Saves hold the original cursor slots. The visible commands share their order with navigation.
+inline constexpr CampCommand kCampRest{0u, "Rest"};
+inline constexpr CampCommand kCampFormation{1u, "Formation"};
+inline constexpr CampCommand kCampLeave{4u, "Leave"};
+inline constexpr std::array kCampCommands{kCampRest, kCampFormation, kCampLeave};
 
 struct CampUiView {
     bool active = false;
@@ -220,6 +238,9 @@ struct UiBindingEntry {
 };
 
 struct UiTextCommand {
+    static constexpr f32 kLineHeight = 20.0f;
+    static constexpr sdk::ColorRGBA kShadowColor{0.04f, 0.04f, 0.06f, 0.85f};
+
     Str utf8{};
     f32 x = 0.0f;
     f32 y = 0.0f;
@@ -232,6 +253,8 @@ struct UiTextCommand {
 
 struct UiViewSnapshot {
     u64 tick = 0u;
+    u32 viewport_width = 320u;
+    u32 viewport_height = 240u;
     sim_world::GamePhase active_phase = sim_world::GamePhase::Title;
     Str phase_name{};
     usize phase_stack_depth = 0u;
@@ -240,6 +263,7 @@ struct UiViewSnapshot {
     f32 title_safe_margin_pct = 5.0f; // SMPTE ST 2046-1 90% title safe (5% per edge)
     bool i18n_active = false;
     bool rmlui_overlay_enabled = false;
+    bool document_ready = true;
     bool vanilla_bypass = false;
 
     i64 zenny = 0;
@@ -260,10 +284,14 @@ struct UiViewSnapshot {
 
     std::vector<UiBindingEntry> bindings{};
     std::vector<UiTextCommand> text_commands{};
+
+    [[nodiscard]] static Span<const char* const> ManagedScreens() noexcept;
+    [[nodiscard]] StrView Document() const noexcept;
 };
 
 struct UiProjectionInput {
     u64 tick = 0u;
+    Opt<u32> area_id{};
     u32 viewport_width = 1280u;
     u32 viewport_height = 720u;
     const data::PrototypeCatalog* catalog = nullptr;
@@ -315,16 +343,23 @@ class AudioUiProjector {
 public:
     AudioUiProjector() = default;
 
-    [[nodiscard]] AudioProjectionResult ProjectAudio(Span<const sim_field::AudioCue> field_cues,
-                                                     Span<const sim_minigames::FishingAudioCue> fishing_cues,
-                                                     sim_world::GamePhase phase, const EnhancementPolicy& policy) const;
+    [[nodiscard]] static AudioProjectionResult ProjectAudio(Span<const sim_field::AudioCue> field_cues,
+                                                            Span<const sim_minigames::FishingAudioCue> fishing_cues,
+                                                            sim_world::GamePhase phase,
+                                                            const EnhancementPolicy& policy);
 
-    [[nodiscard]] UiViewSnapshot ProjectUi(const UiProjectionInput& input, const EnhancementPolicy& policy) const;
+    [[nodiscard]] static UiViewSnapshot ProjectUi(const UiProjectionInput& input, const EnhancementPolicy& policy);
 
-    [[nodiscard]] bool SubmitToAudio(const sdk::HostServiceTable& services,
-                                     const AudioProjectionResult& audio) const noexcept;
+    [[nodiscard]] static bool SubmitToAudio(const sdk::HostServiceTable& services,
+                                            const AudioProjectionResult& audio) noexcept;
 
+    // Load seeds the data model before the host mounts hidden documents. Extraction owns visibility.
+    [[nodiscard]] bool SubmitUiBindings(const sdk::HostServiceTable& services, const UiViewSnapshot& ui) const noexcept;
     [[nodiscard]] bool SubmitToUi(const sdk::HostServiceTable& services, const UiViewSnapshot& ui) const noexcept;
+
+private:
+    mutable const void* m_ui_host = nullptr;
+    mutable const char* m_visible_screen = nullptr;
 };
 
 } // namespace bof3::view

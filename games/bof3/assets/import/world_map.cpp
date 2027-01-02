@@ -2,6 +2,7 @@
 #include <engine/core/bytes.hpp>
 
 #include "area_sprites.hpp"
+#include "catalog.hpp"
 #include "world_map_layout.hpp"
 
 #include <algorithm>

@@ -196,12 +196,16 @@ TEST_CASE("save_archive & mod_bag_codec: dynamic slots, errors, memory store, an
 }
 
 TEST_CASE("json & toml: escaping, round-trip serialization, and error rejection") {
-    CHECK(json::Escape("plain utf8") == "plain utf8");
+    Str alias{"~ plain / text ~"};
+    json::AppendEscaped(alias, alias);
+    CHECK(alias == "~ plain / text ~~ plain / text ~");
     CHECK(json::Escape("a\"b\\c\b\f\n\r\t") == R"(a\"b\\c\b\f\n\r\t)");
     CHECK(json::Escape(StrView{"\x00\x01\x1f", 3u}) == R"(\u0000\u0001\u001f)");
     CHECK(json::Escape("caf\xC3\xA9") == "caf\xC3\xA9");
 
     json::Writer w;
+    w.BeginObject().Key("").value(StrView{}).Key("~").value("/").EndObject();
+    CHECK(w.Take() == R"({"":"","~":"/"})");
     w.BeginObject()
         .Key("name")
         .value("hero \"one\"\nline2")

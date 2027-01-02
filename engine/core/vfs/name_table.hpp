@@ -22,6 +22,18 @@ public:
 
     [[nodiscard]] core::Opt<core::usize> find(core::StrView path) const;
     [[nodiscard]] bool IsDirectory(core::StrView path) const;
+    [[nodiscard]] core::Expected<core::usize, VfsError> FileIndex(core::StrView path) const {
+        if (const auto index = find(path)) return *index;
+        return std::unexpected(VfsError::NotFound);
+    }
+
+    template <class Size>
+    [[nodiscard]] core::Expected<EntryInfo, VfsError> Stat(core::StrView path, Size file_size) const {
+        const auto index = FileIndex(path);
+        if (!index && IsDirectory(path)) return EntryInfo{0u, true};
+        return index.transform([&](core::usize i) { return EntryInfo{file_size(i), false}; });
+    }
+
     [[nodiscard]] core::Expected<std::vector<DirEntry>, VfsError> List(core::StrView directory) const;
 
 private:

@@ -38,6 +38,12 @@ public:
         return now < m_next ? (m_next - now) : std::chrono::nanoseconds{0};
     }
 
+    // A presentation consumes one slot. Only simulation can run multiple steps.
+    void BeginPresentation(Clock::time_point start) noexcept {
+        if (start - m_next > m_period / 4) m_next = start;
+        m_next += m_period;
+    }
+
     [[nodiscard]] u32 Advance(Clock::time_point now) noexcept {
         if (now < m_next) return 0;
         const auto behind = (now - m_next) / m_period;

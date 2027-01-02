@@ -18,14 +18,16 @@ using namespace core::literals;
 
 TEST_CASE("luau_mod: two_stage_loader, hot_reload, sandbox, docs, and binary saves") {
     SimRuntime world;
-    u32 cpp_dis = 0, cpp_rep = 0;
+    u32 cpp_dis = 0;
+    u32 cpp_rep = 0;
     world.Scheduler().RegisterSystem(SimPhase::Sim, "cpp_to_disable"_id, [&](f64) { ++cpp_dis; });
     world.Scheduler().RegisterSystem(SimPhase::Sim, "cpp_to_replace"_id, [&](f64) { ++cpp_rep; });
     auto& dmg = world.Rules().GetOrCreate<LuauRuleContext>("damage_formula"_id);
     dmg.AddRule("cpp_base"_id, RuleStage::Resolve, 10, [](LuauRuleContext& c, bool&) { c.value *= 2.0; });
 
     LuauHost luau{world, LuauQuotas{usize{16} * 1024 * 1024, 50'000}};
-    ModScriptSet base_m{}, exp_m{};
+    ModScriptSet base_m{};
+    ModScriptSet exp_m{};
     base_m.mod_id = "base_pack";
     base_m.data_luau = "data.extend({{type='item',id='item_1',power=5}})";
     exp_m.mod_id = "expansion_mod";
@@ -205,6 +207,44 @@ TEST_CASE("luau_extensibility: systems wrap/replace/priority, structured events,
     CHECK(trace == std::vector<Str>{"nat_a:10", "nat_b"});
 }
 
+TEST_CASE("luau_mod: vfs and require use only the current mod's bounded pack mount") {
+    SimRuntime world;
+    constexpr usize kReadLimit = 1024u;
+    LuauHost luau{world, LuauQuotas{.max_script_bytes = kReadLimit}};
+    auto first = io::MakeMemoryMount({{"data/name", fixtures::ToBytes("first")},
+                                      {"empty", {}},
+                                      {"large.luau", fixtures::ToBytes(Str(kReadLimit + 1u, ' '))},
+                                      {"scripts/name.luau", fixtures::ToBytes("return vfs.read_text('data/name')")}});
+    auto second = io::MakeMemoryMount({{"data/name", fixtures::ToBytes("second")},
+                                       {"scripts/name.luau", fixtures::ToBytes("return vfs.read_text('data/name')")}});
+    REQUIRE(first);
+    REQUIRE(second);
+    luau.SetModMount("a", *first);
+    luau.SetModMount("b", *second);
+    const auto mounted = luau.EvalModChunk("a", "mounted", R"luau(
+        assert(vfs.exists("data") and vfs.is_directory("DATA/") and vfs.is_directory("."))
+        assert(vfs.resolve_path("./DATA\\NAME") == "data/name" and vfs.file_size("data/name") == 5)
+        assert(not vfs.is_directory("data/name") and vfs.file_size("data") == nil)
+        assert(vfs.read_text("empty") == "" and vfs.read_text("data") == nil)
+        assert(vfs.exists("large.luau") and vfs.read_text("large.luau") == nil)
+        assert(not pcall(require, "large") and not pcall(require, "missing"))
+        assert(require("NAME.LUAU") == "first")
+        for _, path in {"missing", "../data/name", "/data/name", "C:/data/name", "data/name\000"} do
+            assert(not vfs.exists(path) and not vfs.is_directory(path) and vfs.file_size(path) == nil)
+            assert(vfs.resolve_path(path) == nil and vfs.read_text(path) == nil)
+        end
+        assert(not pcall(vfs.exists, 1) and not pcall(function() vfs.read_text = nil end))
+    )luau");
+    REQUIRE_MESSAGE(mounted.has_value(), (mounted ? Str{} : mounted.error().message));
+    CHECK(luau.EvalModChunk("b", "isolated", "assert(require('name') == 'second' and not vfs.exists('empty'))")
+              .has_value());
+    luau.SetModMount("a", nullptr);
+    CHECK(luau.EvalModChunk("a", "detached", "assert(vfs.read_text('data/name') == nil and not pcall(require, 'name'))")
+              .has_value());
+    luau.SetModMount("a", *second);
+    CHECK(luau.EvalModChunk("a", "replaced", "assert(require('name') == 'second')").has_value());
+}
+
 TEST_CASE("luau_extensibility: Stage 0/1/2 pipeline, storage, ModGuiTree, quotas, and capability namespaces") {
     SimRuntime w;
     LuauHost luau{w, LuauQuotas{usize{16} * 1024 * 1024, 50'000}};
@@ -235,6 +275,7 @@ TEST_CASE("luau_extensibility: Stage 0/1/2 pipeline, storage, ModGuiTree, quotas
         })
     )luau";
     ma.data_luau = R"luau(
+        assert(vfs.exists("scripts/helpers/loot.luau"))
         assert(settings.startup["xp"].value == 5 and require("helpers.loot").val == 50)
         assert(not pcall(function() require("../secret") end))
         local c = util.deepcopy(data.raw.weapon.steel_blade); c.id = "mythril_blade"; c.power = 55
@@ -365,7 +406,8 @@ TEST_CASE("luau_mod: live Stage-2 mutation, tombstones, delta persistence, per-m
         quotas.max_interrupt_ticks = 200'000u;
         LuauHost luau{w, quotas};
 
-        ModScriptSet mod_a{}, mod_b{};
+        ModScriptSet mod_a{};
+        ModScriptSet mod_b{};
         mod_a.mod_id = "iso_a";
         mod_a.control_luau = R"luau(
             assert(getfenv == nil and setfenv == nil)

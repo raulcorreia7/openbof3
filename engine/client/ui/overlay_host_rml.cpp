@@ -9,10 +9,11 @@
 
 #include <algorithm>
 #include <filesystem>
+#include <limits>
 #include <mutex>
 #include <utility>
 
-#if defined(ENGINE_HAS_RMLUI)
+#ifdef ENGINE_HAS_RMLUI
   #include <RmlUi/Core/BaseXMLParser.h>
   #include <RmlUi/Core/StreamMemory.h>
 #endif
@@ -49,7 +50,7 @@ void IOverlayHost::SyncTypedBinding(core::StrView key, const ui::ViewModelValue&
     SyncBinding(key, value.ToString());
 }
 
-#if defined(ENGINE_HAS_RMLUI)
+#ifdef ENGINE_HAS_RMLUI
 
 namespace {
 
@@ -191,7 +192,7 @@ public:
     core::StringSet names{};
     void HandleElementStart(const Rml::String&, const Rml::XMLAttributes& attributes) override {
         const auto it = attributes.find("data-model");
-        if (it != attributes.end()) names.insert(it->second.Get<Rml::String>());
+        if (it != attributes.end()) names.insert(internal::ScalarText(&it->second));
     }
 };
 
@@ -257,15 +258,18 @@ struct OverlayHost::Impl final : Rml::EventListener {
             return;
         }
         while (target && target != doc) {
-            const auto action = target->GetAttribute<Rml::String>("data-action", {});
+            const auto action = internal::ScalarText(target->GetAttribute("data-action"));
             if (!action.empty() || target->GetTagName() == "button" || event.GetId() == Rml::EventId::Change) {
                 const auto& id = action.empty() ? target->GetId() : action;
-                if (!id.empty())
-                    actions.push_back(
-                        {core::Str{screen}, id,
-                         event.GetParameter<Rml::String>("value", target->GetAttribute<Rml::String>("value", {})),
-                         event.GetId() == Rml::EventId::Change ? OverlayAction::Kind::ValueChanged
-                                                               : OverlayAction::Kind::Click});
+                if (!id.empty()) {
+                    const auto& params = event.GetParameters();
+                    const auto value = params.find("value");
+                    const auto* fallback = target->GetAttribute("value");
+                    actions.push_back({core::Str{screen}, id,
+                                       internal::ScalarText(value == params.end() ? fallback : &value->second),
+                                       event.GetId() == Rml::EventId::Change ? OverlayAction::Kind::ValueChanged
+                                                                             : OverlayAction::Kind::Click});
+                }
                 return;
             }
             target = target->GetParentNode();
@@ -350,6 +354,7 @@ struct OverlayHost::Impl final : Rml::EventListener {
             }
             model.GetModelHandle().DirtyVariable(name);
         }
+        bindings_dirty = true;
         ++content_generation;
     }
 
@@ -357,9 +362,11 @@ struct OverlayHost::Impl final : Rml::EventListener {
     Rml::String context_name{};
     Rml::Context* context = nullptr;
     core::f64 elapsed = 0.0;
+    core::f64 next_update = std::numeric_limits<core::f64>::infinity();
     core::i32 viewport_width = 0;
     core::i32 viewport_height = 0;
     core::u64 content_generation = 0u;
+    bool bindings_dirty = false;
     bool initialized = false;
 };
 
@@ -598,6 +605,8 @@ void OverlayHost::ForwardInput(const OverlayInputEvent& ev) {
     std::scoped_lock lock{runtime.mutex};
     ScopedHostBindings bindings{runtime, m_impl->file_loader, m_impl->tex_fallback, m_impl->elapsed};
     auto& context = *m_impl->context;
+    // Simulation can change the active controls between two presentations.
+    if (std::exchange(m_impl->bindings_dirty, false)) context.Update();
     using Kind = OverlayInputEvent::Kind;
     switch (ev.kind) {
     case Kind::Move:
@@ -629,7 +638,12 @@ std::vector<OverlayAction> OverlayHost::DrainActions() {
 }
 
 void OverlayHost::AdvanceClock(core::f64 dt_seconds) noexcept {
-    if (m_impl != nullptr && dt_seconds > 0.0) m_impl->elapsed += dt_seconds;
+    if (!m_impl || !(dt_seconds > 0.0)) return;
+    m_impl->elapsed += dt_seconds;
+    if (m_impl->elapsed >= m_impl->next_update) {
+        ++m_impl->content_generation;
+        m_impl->next_update = std::numeric_limits<core::f64>::infinity();
+    }
 }
 
 void OverlayHost::MarkContentDirty() noexcept {
@@ -753,14 +767,20 @@ core::i32 OverlayHost::MeasureTextWidth(core::StrView text, core::i32 font_size_
 }
 
 void OverlayHost::UpdateAndRender(OverlayFrameOutput& out_frame) {
-    out_frame.ClearFrame();
-    if (!IsInitialized() || m_impl->context == nullptr) return;
+    if (!IsInitialized() || m_impl->context == nullptr) {
+        out_frame.ClearFrame();
+        return;
+    }
+    out_frame.InvalidateCache();
     auto& runtime = GlobalRmlRuntime();
     std::scoped_lock lock{runtime.mutex};
     ScopedHostBindings bindings{runtime, m_impl->file_loader, m_impl->tex_fallback, m_impl->elapsed};
+    m_impl->bindings_dirty = false;
     m_impl->context->Update();
     runtime.render.BeginFrame(out_frame);
     m_impl->context->Render();
+    // A zero delay requests the next clock tick. Interpolated frames still share this render.
+    m_impl->next_update = m_impl->elapsed + m_impl->context->GetNextUpdateDelay();
     runtime.render.EndFrame(m_impl->viewport_width, m_impl->viewport_height, m_impl->content_generation);
     runtime.font.PurgeRetiredTextures(m_impl->context->GetRenderManager());
 }

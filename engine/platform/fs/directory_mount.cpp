@@ -36,14 +36,24 @@ public:
 
     core::Expected<io::EntryInfo, VfsError> Stat(core::StrView path) const override {
         if (m_names.IsDirectory(path)) return io::EntryInfo{0, true};
-        return Open(path).transform(
-            [](const std::unique_ptr<io::ByteSource>& file) { return io::EntryInfo{file->size()}; });
+        io::EntryInfo info{};
+        const auto read = WithFile(path, [&](const io::ByteSource& file) -> core::Expected<void, VfsError> {
+            info.size = file.size();
+            return {};
+        });
+        if (!read) return std::unexpected(read.error());
+        return info;
     }
 
     core::Expected<std::unique_ptr<io::ByteSource>, VfsError> Open(core::StrView path) const override {
         const auto index = m_names.find(path);
         if (!index) return std::unexpected(VfsError::NotFound);
         return backend::OpenRelative(m_root, m_files[*index]);
+    }
+
+    core::Expected<void, VfsError> WithFile(core::StrView path, FileVisitor visit) const override {
+        return m_names.FileIndex(path).and_then(
+            [this, visit](core::usize index) { return backend::WithRelativeFile(m_root, m_files[index], visit); });
     }
 
     core::Expected<std::vector<io::DirEntry>, VfsError> List(core::StrView directory) const override {

@@ -57,39 +57,28 @@ constexpr usize kMaxBulkReadBytes = 2u * core::kBytesPerMiB;
     return count;
 }
 
-class IsoForm1Source final : public ByteSource {
-public:
-    IsoForm1Source(std::shared_ptr<const ByteSource> backing, u64 lba, u64 size, IsoSectorLayout layout)
-        : m_backing(std::move(backing)), m_lba(lba), m_size(size), m_layout(layout) {}
-
-    [[nodiscard]] u64 size() const noexcept override { return m_size; }
-
-    [[nodiscard]] core::Expected<usize, ReadError> ReadAt(u64 offset, MutByteSpan out) const override {
-        return ReadIsoSectorRange(*m_backing, m_layout, m_lba, m_size, kIsoSectorBytes, false, offset, out);
-    }
-
-private:
-    std::shared_ptr<const ByteSource> m_backing;
-    u64 m_lba = 0u;
-    u64 m_size = 0u;
-    IsoSectorLayout m_layout{};
+struct IsoFile {
+    u64 lba;
+    u64 size;
+    bool stream;
 };
 
-class IsoMode2StreamSource final : public ByteSource {
+class IsoFileSource final : public ByteSource {
 public:
-    IsoMode2StreamSource(std::shared_ptr<const ByteSource> backing, u64 lba, u64 sector_count, IsoSectorLayout layout)
-        : m_backing(std::move(backing)), m_lba(lba), m_size(sector_count * kMode2SectorBytes), m_layout(layout) {}
+    IsoFileSource(std::shared_ptr<const ByteSource> backing, IsoFile file, IsoSectorLayout layout)
+        : m_backing(std::move(backing)), m_file(file), m_layout(layout) {}
 
-    [[nodiscard]] u64 size() const noexcept override { return m_size; }
+    [[nodiscard]] u64 size() const noexcept override { return m_file.size; }
 
     [[nodiscard]] core::Expected<usize, ReadError> ReadAt(u64 offset, MutByteSpan out) const override {
-        return ReadIsoSectorRange(*m_backing, m_layout, m_lba, m_size, kMode2SectorBytes, true, offset, out);
+        const usize sector_bytes = m_file.stream ? kMode2SectorBytes : kIsoSectorBytes;
+        return ReadIsoSectorRange(*m_backing, m_layout, m_file.lba, m_file.size, sector_bytes, m_file.stream, offset,
+                                  out);
     }
 
 private:
     std::shared_ptr<const ByteSource> m_backing;
-    u64 m_lba = 0u;
-    u64 m_size = 0u;
+    IsoFile m_file;
     IsoSectorLayout m_layout{};
 };
 
@@ -103,27 +92,18 @@ public:
     }
 
     [[nodiscard]] core::Expected<EntryInfo, VfsError> Stat(core::StrView path) const override {
-        if (const auto index = m_names.find(path)) {
-            const detail::IsoEntry& entry = m_entries[*index];
-            if (IsMode2StreamEntry(*index)) {
-                const u64 sectors = (u64{entry.logical_size} + kIsoSectorBytes - 1u) / kIsoSectorBytes;
-                return EntryInfo{sectors * kMode2SectorBytes, false};
-            }
-            return EntryInfo{entry.logical_size, false};
-        }
-        if (m_names.IsDirectory(path)) return EntryInfo{0u, true};
-        return std::unexpected(VfsError::NotFound);
+        return m_names.Stat(path, [this](usize index) { return DescribeFile(index).size; });
     }
 
     [[nodiscard]] core::Expected<std::unique_ptr<ByteSource>, VfsError> Open(core::StrView path) const override {
-        const auto index = m_names.find(path);
-        if (!index) return std::unexpected(VfsError::NotFound);
-        const detail::IsoEntry& entry = m_entries[*index];
-        if (IsMode2StreamEntry(*index)) {
-            const u64 sectors = (u64{entry.logical_size} + kIsoSectorBytes - 1u) / kIsoSectorBytes;
-            return std::make_unique<IsoMode2StreamSource>(m_backing, entry.lba, sectors, m_layout);
-        }
-        return std::make_unique<IsoForm1Source>(m_backing, entry.lba, entry.logical_size, m_layout);
+        return m_names.FileIndex(path).transform([this](usize index) -> std::unique_ptr<ByteSource> {
+            return std::make_unique<IsoFileSource>(m_backing, DescribeFile(index), m_layout);
+        });
+    }
+
+    [[nodiscard]] core::Expected<void, VfsError> WithFile(core::StrView path, FileVisitor visit) const override {
+        return m_names.FileIndex(path).and_then(
+            [this, visit](usize index) { return visit(IsoFileSource{m_backing, DescribeFile(index), m_layout}); });
     }
 
     [[nodiscard]] core::Expected<std::vector<DirEntry>, VfsError> List(core::StrView directory) const override {
@@ -131,6 +111,13 @@ public:
     }
 
 private:
+    [[nodiscard]] IsoFile DescribeFile(usize index) const {
+        const auto& entry = m_entries[index];
+        if (!IsMode2StreamEntry(index)) return IsoFile{entry.lba, entry.logical_size, false};
+        const u64 sectors = (u64{entry.logical_size} + kIsoSectorBytes - 1u) / kIsoSectorBytes;
+        return IsoFile{entry.lba, sectors * kMode2SectorBytes, true};
+    }
+
     [[nodiscard]] bool IsMode2StreamEntry(usize index) const noexcept {
         {
             std::scoped_lock lock{m_mode2_mutex};

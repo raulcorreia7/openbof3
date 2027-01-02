@@ -15,6 +15,7 @@
 #include <cstring>
 #include <doctest/doctest.h>
 #include <filesystem>
+#include <fixtures/allocation_counter.hpp>
 #include <fixtures/test_helpers.hpp>
 #include <limits>
 #include <span>
@@ -24,14 +25,14 @@
 #include <utility>
 #include <vector>
 
-#if defined(ENGINE_PLATFORM_HAS_ZIP)
+#ifdef ENGINE_PLATFORM_HAS_ZIP
   #include <engine/core/vfs/async_vfs.hpp>
   #include <engine/platform/zip/file_mount.hpp>
 
   #include <zlib.h>
 #endif
 
-#if !defined(_WIN32)
+#ifndef _WIN32
   #include <csignal>
   #include <sys/resource.h>
   #include <sys/stat.h>
@@ -180,7 +181,7 @@ std::vector<byte> BuildSyntheticImage(const std::vector<SyntheticEntry>& entries
     return out;
 }
 
-#if defined(ENGINE_PLATFORM_HAS_ZIP)
+#ifdef ENGINE_PLATFORM_HAS_ZIP
 struct ZipSpec {
     std::string name, data;
     bool stored = false;
@@ -249,7 +250,8 @@ void AppendEocd(std::vector<byte>& out, const std::vector<byte>& cd, u16 count, 
     AppendLe16(out, 0u);
 }
 void MakeZip(const fs::path& path, const std::vector<ZipSpec>& files) {
-    std::vector<byte> out, cd;
+    std::vector<byte> out;
+    std::vector<byte> cd;
     for (const auto& f : files) {
         const auto off = static_cast<u32>(out.size());
         const auto crc = static_cast<u32>(
@@ -294,7 +296,8 @@ public:
         total_bytes_read += n;
         std::memset(out.data(), m_fill, n);
         auto copy = [&](u64 ro, const std::vector<byte>& src) {
-            const u64 lo = std::max(off, ro), hi = std::min(off + n, ro + src.size());
+            const u64 lo = std::max(off, ro);
+            const u64 hi = std::min(off + n, ro + src.size());
             if (lo < hi)
                 std::memcpy(out.data() + static_cast<usize>(lo - off), src.data() + static_cast<usize>(lo - ro),
                             static_cast<usize>(hi - lo));
@@ -336,7 +339,7 @@ TEST_CASE("foundation_host_directory_mount: overlay, symlink refusal, limits, Op
     CHECK((ReadAll(vfs, "BIN/Field.dat;1") == "mod" && vfs.Remove(mod_id) &&
            ReadAll(vfs, "bin/field.dat") == "base-field"));
 
-#if !defined(_WIN32)
+#ifndef _WIN32
     WriteTextFile(root / "case/A.BIN", "1");
     WriteTextFile(root / "case/a.bin", "2");
     CHECK(platform::MakeDirectoryMount(root / "case") == std::unexpected(VfsError::Ambiguous));
@@ -357,7 +360,7 @@ TEST_CASE("foundation_host_directory_mount: overlay, symlink refusal, limits, Op
     std::error_code ec;
     fs::create_symlink(root / "secret", root / "tree/link", ec);
     if (!ec) fs::create_directory_symlink(root, root / "tree/up", ec);
-#if !defined(_WIN32)
+#ifndef _WIN32
     REQUIRE_FALSE(ec);
     ::mkfifo((root / "tree/pipe").c_str(), 0600);
 #endif
@@ -371,7 +374,11 @@ TEST_CASE("foundation_host_directory_mount: overlay, symlink refusal, limits, Op
                lvfs.Stat("up/secret") == std::unexpected(VfsError::NotFound)));
         fs::remove(root / "tree/inside");
         fs::create_symlink(root / "secret", root / "tree/inside", ec);
-        if (!ec) CHECK(lvfs.Open("inside") == std::unexpected(VfsError::Denied));
+        if (!ec) {
+            CHECK(lvfs.Open("inside") == std::unexpected(VfsError::Denied));
+            std::array<byte, 8> out{};
+            CHECK(lvfs.ReadRange("inside", 0u, out) == std::unexpected(VfsError::Denied));
+        }
     }
 
     // 3. OpenFileSource pinning, truncation, special-file denial, and unicode.
@@ -386,7 +393,7 @@ TEST_CASE("foundation_host_directory_mount: overlay, symlink refusal, limits, Op
     REQUIRE(fresh);
     fs::resize_file(upath, 4u);
     CHECK(ReadRange(**fresh, 0u, 11u) == "<error>");
-#if !defined(_WIN32)
+#ifndef _WIN32
     CHECK(platform::OpenFileSource(root / "tree/pipe") == std::unexpected(VfsError::Denied));
     fs::create_symlink(upath, root / "link.bin", ec);
     CHECK(platform::OpenFileSource(root / "link.bin") == std::unexpected(VfsError::Denied));
@@ -405,7 +412,7 @@ TEST_CASE("foundation_host_writable_directory_and_path_confinement") {
     CHECK((store.Stat("saves/slot1.sav").has_value() && DiskText(root / "store/saves/slot1.sav") == "old"));
     CHECK(store.Replace("saves/slot1.sav", AsBytes("seventeen bytes!!")) == std::unexpected(VfsError::TooLarge));
     CHECK(DiskText(root / "store/saves/slot1.sav") == "old");
-#if !defined(_WIN32)
+#ifndef _WIN32
     std::signal(SIGXFSZ, SIG_IGN);
     rlimit orig{};
     ::getrlimit(RLIMIT_FSIZE, &orig);
@@ -450,6 +457,26 @@ TEST_CASE("foundation_host_writable_directory_and_path_confinement") {
         CHECK(platform::backend::OpenRelative(*rh, bad) == std::unexpected(VfsError::Denied));
 }
 
+void CheckStreamRanges(const Vfs& vfs, usize sector_size) {
+    constexpr StrView kStreamPath = "MEDIA//.\\CLIP.STR;1";
+    const auto expected = ReadAll(vfs, kStreamPath);
+    REQUIRE(expected.size() == 2u * sector_size);
+    std::array<byte, kMode2SectorBytes> out{};
+    const auto sector = MutByteSpan{out}.first(sector_size);
+    for (const usize offset : {usize{0}, sector_size}) {
+        const fixtures::AllocationCounter counter;
+        // Include the mount snapshot in the measured read.
+        const auto read = Vfs{vfs}.ReadRange(kStreamPath, offset, sector);
+        const auto allocations = counter.Finish();
+        REQUIRE(read == sector_size);
+        CHECK(allocations == 0u);
+        CHECK(std::ranges::equal(sector, AsBytes(expected).subspan(offset, sector_size)));
+    }
+    const auto cross = vfs.ReadRange(kStreamPath, sector_size - 1u, out);
+    REQUIRE(cross == std::min(out.size(), sector_size + 1u));
+    CHECK(std::ranges::equal(ByteSpan{out}.first(*cross), AsBytes(expected).subspan(sector_size - 1u, *cross)));
+}
+
 TEST_CASE("platform::MakeIsoMount and MakeSourceMount: 2048/2336/2352, CUE, lazy reads, hybrid, and security") {
     const fixtures::TemporaryDirectory tmp;
     const auto root = tmp.Path();
@@ -471,7 +498,11 @@ TEST_CASE("platform::MakeIsoMount and MakeSourceMount: 2048/2336/2352, CUE, lazy
         CHECK(ReadAll(**mount, "data/config.txt") == "alpha-beta");
         auto st = (*mount)->Stat("media/clip.str");
         REQUIRE(st);
-        CHECK(st->size == (fmt == SectorFormat::Iso2048 ? 2u * kIsoSectorBytes : 2u * kMode2SectorBytes));
+        const auto sector_size = fmt == SectorFormat::Iso2048 ? kIsoSectorBytes : kMode2SectorBytes;
+        CHECK(st->size == 2u * sector_size);
+        Vfs vfs;
+        vfs.Add(*mount);
+        CheckStreamRanges(vfs, sector_size);
     }
 
     // Lazy mount: Mode 2/2352 never eagerly reads untouched file sectors.
@@ -512,6 +543,15 @@ TEST_CASE("platform::MakeIsoMount and MakeSourceMount: 2048/2336/2352, CUE, lazy
     REQUIRE(platform::MountSourceIntoVfs(hvfs, hybrid, 10));
     CHECK((ReadAll(hvfs, "data/base.txt") == "base" && ReadAll(hvfs, "data/ov.txt") == "new" &&
            hvfs.Stat("base.iso") == std::unexpected(VfsError::NotFound)));
+    const auto raw = BuildSyntheticImage({{"CLIP.STR", stream_payload, true}}, SectorFormat::Mode22352);
+    WriteBinaryFile(root / "loose/MEDIA/CLIP.STR", ByteSpan{raw}.last(2u * kRawSectorBytes));
+    const auto loose = platform::MakeSourceMount(root / "loose");
+    REQUIRE(loose);
+    Vfs folder;
+    folder.Add(*loose);
+    std::array<byte, 2u * kMode2SectorBytes> normalized{};
+    REQUIRE(folder.ReadRange("media/clip.str", 0u, normalized) == normalized.size());
+    CHECK(ToText(normalized) == ReadAll(**lazy_m, "media/clip.str"));
 
     // CUE traversal & symlink escape security.
     const auto cdir = root / "cue_dir";
@@ -538,7 +578,7 @@ TEST_CASE("platform::MakeIsoMount and MakeSourceMount: 2048/2336/2352, CUE, lazy
     CHECK(ReadAll(**platform::MakeIsoMount(cdir / "valid.cue"), "data/ok.txt") == "safe");
 }
 
-#if defined(ENGINE_PLATFORM_HAS_ZIP)
+#ifdef ENGINE_PLATFORM_HAS_ZIP
 TEST_CASE("foundation_host_zip_mount: security, zip-slip, bombs, symlinks, zstd, ZIP64, and streaming") {
     const fixtures::TemporaryDirectory tmp;
     const auto root = tmp.Path();
@@ -576,7 +616,8 @@ TEST_CASE("foundation_host_zip_mount: security, zip-slip, bombs, symlinks, zstd,
     // 2. Unix symlink entries skipped.
     MakeZip(root / "links.zip", {{"link", "msg"}, {"msg", "text"}});
     auto lb = DiskText(root / "links.zip");
-    const auto p1 = lb.find("PK\1\2"), p2 = lb.find("PK\1\2", p1 + 1u);
+    const auto p1 = lb.find("PK\1\2");
+    const auto p2 = lb.find("PK\1\2", p1 + 1u);
     REQUIRE((p1 != std::string::npos && p2 != std::string::npos));
     lb[p1 + 5u] = 3;
     lb[p2 + 5u] = 3;
@@ -587,7 +628,7 @@ TEST_CASE("foundation_host_zip_mount: security, zip-slip, bombs, symlinks, zstd,
     REQUIRE(lm);
     CHECK(((*lm)->Stat("link") == std::unexpected(VfsError::NotFound) && ReadAll(**lm, "msg") == "text"));
 
-  #if !defined(__EMSCRIPTEN__)
+  #ifndef __EMSCRIPTEN__
     // 3. Zstd method 93 roundtrip & corrupt rejection.
     std::string payload;
     for (int i = 0; i < 32; ++i) payload += "zstd_zip_method_93_roundtrip_payload_";
@@ -596,7 +637,8 @@ TEST_CASE("foundation_host_zip_mount: security, zip-slip, bombs, symlinks, zstd,
     const auto crc = static_cast<u32>(
         ::crc32(0u, reinterpret_cast<const Bytef*>(payload.data()), static_cast<uInt>(payload.size())));
     auto write_zstd = [&](const fs::path& p, ByteSpan body) {
-        std::vector<byte> zout, zcd;
+        std::vector<byte> zout;
+        std::vector<byte> zcd;
         AppendZipLocalAndCd(zout, zcd, "data/story.bin", body, static_cast<u32>(payload.size()), crc, 63u, 93u, 0u);
         AppendEocd(zout, zcd, 1u, static_cast<u32>(zout.size()));
         WriteBinaryFile(p, zout);

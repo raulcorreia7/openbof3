@@ -7,6 +7,7 @@ import argparse
 import hashlib
 import json
 import os
+import re
 import subprocess
 import sys
 from datetime import UTC, datetime
@@ -42,7 +43,34 @@ def sha256_file(path: Path | None) -> str:
         return ""
 
 
+# Count diagnostics once, ignoring the repeated SUMMARY and normal script errors.
+SANITIZER_DIAGNOSTIC = re.compile(
+    rb"(?:ERROR|WARNING|FATAL): (?:Address|Leak|Thread|UndefinedBehavior)Sanitizer:"
+    rb"|:\d+(?::\d+)?: runtime error:"
+)
+
+
+def sanitizer_evidence(args: argparse.Namespace) -> tuple[int, list[str]]:
+    logs = set(args.sanitizer_log)
+    if args.cmake_preset in {"linux-asan", "linux-tsan"}:
+        logs.add(ROOT / "build" / args.cmake_preset / "Testing/Temporary/LastTest.log")
+    detected = 0
+    blockers = list(args.blocking_failure or [])
+    for log in sorted(logs):
+        if not log.is_file() or not log.stat().st_size:
+            blockers.append(f"Missing sanitizer log: {log.name}")
+            continue
+        with log.open("rb") as stream:
+            detected += sum(bool(SANITIZER_DIAGNOSTIC.search(line)) for line in stream)
+    findings = max(detected, args.sanitizer_findings)
+    if findings:
+        blockers.append(f"Sanitizer findings: {findings}")
+    return findings, blockers
+
+
 def build_statement(args: argparse.Namespace) -> dict:
+    findings, blockers = sanitizer_evidence(args)
+    status = "FAIL" if blockers else args.status
     commit_sha = (
         args.commit_sha
         or os.environ.get("GITHUB_SHA")
@@ -99,7 +127,7 @@ def build_statement(args: argparse.Namespace) -> dict:
             "testCasesExecuted": args.test_cases,
             "zeroCaseBinaries": args.zero_case_binaries,
             "heavyModeTicksVerified": args.heavy_ticks,
-            "stateDigestMatches": args.status == "PASS",
+            "stateDigestMatches": status == "PASS",
             "steadyStateHeapAllocs": 0,
             "decompSha1Matched": args.decomp_sha1_matched,
         },
@@ -135,7 +163,7 @@ def build_statement(args: argparse.Namespace) -> dict:
             "minNonTextContrastRatio": 0.0,
             "highContrastThemeMinRatio": 0.0,
             "focusTrapsDetected": 0,
-            "dichromatChecksPassed": args.status == "PASS",
+            "dichromatChecksPassed": status == "PASS",
         },
         "studioEditor": {
             "saveV2RoundTripCases": 0,
@@ -143,11 +171,11 @@ def build_statement(args: argparse.Namespace) -> dict:
             "pk4ReproducibleSha256": False,
             "headlessUiTestsPassed": 0,
             "fuzzCorpusExecutions": args.fuzz_executions,
-            "sanitizerFindings": args.sanitizer_findings,
+            "sanitizerFindings": findings,
         },
         "verdict": {
-            "status": args.status,
-            "blockingFailures": list(args.blocking_failure or []),
+            "status": status,
+            "blockingFailures": blockers,
             "runnerIdentity": args.runner or os.environ.get("RUNNER_NAME") or "local",
             "generatedAtUtc": args.timestamp
             or datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
@@ -185,6 +213,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--zero-case-binaries", type=int, default=0)
     parser.add_argument("--heavy-ticks", type=int, default=0)
     parser.add_argument("--decomp-sha1-matched", default="")
+    parser.add_argument("--sanitizer-log", type=Path, action="append", default=[])
     parser.add_argument("--sanitizer-findings", type=int, default=0)
     parser.add_argument("--fuzz-executions", type=int, default=0)
     parser.add_argument("--compiler-warnings", type=int, default=0)
@@ -207,7 +236,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"error: {error}", file=sys.stderr)
         return 1
     print(f"wrote {args.out}")
-    return 0
+    return int(statement["predicate"]["verdict"]["status"] != args.status)
 
 
 if __name__ == "__main__":

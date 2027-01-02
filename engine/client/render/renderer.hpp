@@ -41,12 +41,13 @@ public:
     Renderer& operator=(const Renderer&) = delete;
     [[nodiscard]] static usize QuadCapacity() noexcept;
 
-    // A null window selects offscreen rendering and enables PNG readback.
+    // A null window selects offscreen rendering and enables readback.
     [[nodiscard]] bool Open(void* window, cstr font_path = nullptr,
                             PresentationFilter filter = PresentationFilter::Nearest, cstr shader_override_dir = nullptr,
                             core::JobSystem* jobs = nullptr, cstr shader_cache_dir = nullptr);
     [[nodiscard]] bool Draw(const sim::RenderFrameOutput& frame, u32 width, u32 height, cstr png_path = nullptr,
                             const sim::HostBridge* retained_bridge = nullptr);
+    [[nodiscard]] bool ReadOffscreenRgba8(MutByteSpan pixels);
     void DrainRetiredMeshes(sim::HostBridge& bridge) noexcept;
     void SetPostConfig(const Hd2dPostConfig& config) noexcept;
     void SetDisplayConfig(const DisplayConfig& config) noexcept;
@@ -71,6 +72,8 @@ public:
     bool SubmitLocalLight(const LocalLightSlot& light) noexcept;
     bool SubmitShadowCaster(const ShadowCasterDesc& caster) noexcept;
     void StepVisualFx(f32 dt_sec, core::Vec2 cam_delta_norm = {}) noexcept;
+    // Rebase the presentation clock after a seek without carrying impulses from the previous timeline.
+    void SeekVisualFx(f32 elapsed_sec) noexcept;
 
     [[nodiscard]] SceneContinuityController& Continuity() noexcept;
     [[nodiscard]] const SceneContinuityController& Continuity() const noexcept;

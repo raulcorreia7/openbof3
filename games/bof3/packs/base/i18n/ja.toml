@@ -40,3 +40,31 @@ close = "閉じる"
 [ui.dialogue]
 continue = "つづける"
 skip = "スキップ / 戻る"
+
+[title]
+settings = "設定"
+
+[menu.hint]
+back = "戻る"
+open = "開く"
+compare = "比較"
+unavailable = "利用できません"
+
+[ui.settings.compare]
+label = "メニューサイズの比較"
+help = "変更前と現在のメニューサイズを切り替えます。"
+
+[submenu.accessibility]
+label = "アクセシビリティ"
+
+[submenu.mods]
+label = "MOD"
+
+[submenu.mod_store]
+label = "MODストア"
+
+[ui.tab]
+display = "画面"
+audio = "音声"
+controls = "操作"
+system = "システム"

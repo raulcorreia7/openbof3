@@ -26,6 +26,7 @@ class IDiscSource;
 
 namespace sim {
 class LuauHost;
+class PrototypeDb;
 } // namespace sim
 
 namespace bof3::bridge {
@@ -56,6 +57,15 @@ inline constexpr u32 kDefaultDecompViewportH = 720u;
 [[nodiscard]] u16 MapInputMaskToPsxWireMask(u32 held_mask, ::core::f32 look_x = 0.0f,
                                             ::core::f32 look_y = 0.0f) noexcept;
 
+// A frame can wait through a second vblank without reading the pad.
+class PadPressLatch {
+public:
+    [[nodiscard]] u32 Sample(u32 held, u32 pressed, i32 pending_vblanks) noexcept;
+
+private:
+    u32 m_pending = 0u;
+};
+
 class DecompGameHost {
 public:
     DecompGameHost();
@@ -68,7 +78,7 @@ public:
     // Complete GameModuleApi lifecycle.
     bool Init(const sdk::HostServiceTable* services);
     bool Load(const sdk::HostServiceTable* services, bool is_reload);
-    void Quiesce(const sdk::HostServiceTable* services, bool is_reload) noexcept;
+    static void Quiesce(const sdk::HostServiceTable* services, bool is_reload) noexcept;
     void Tick(const sdk::HostServiceTable* services, f64 dt);
     void RenderExtract(const sdk::HostServiceTable* services, f64 alpha) const;
     bool ExecuteCommand(StrView command_line, char* out_reply, usize capacity, usize* out_size);
@@ -94,24 +104,29 @@ public:
     bool SetLocaleTag(StrView bcp47);
 
     [[nodiscard]] bool IsBooted() const noexcept { return m_booted; }
+    [[nodiscard]] bool WasImageActivated(StrView name) const noexcept {
+        return m_booted && m_overlays.WasActivated(name);
+    }
     [[nodiscard]] const EnhancementPolicy& Policy() const noexcept { return m_policy; }
     [[nodiscard]] bool IsVanillaMode() const noexcept { return m_policy.IsVanilla(); }
     [[nodiscard]] u64 TickCount() const noexcept { return m_tick_count; }
     [[nodiscard]] StrView ActiveLocale() const noexcept { return m_active_locale; }
     [[nodiscard]] sim::SimRuntime& Runtime() noexcept { return m_runtime; }
     [[nodiscard]] ::core::i18n::LocalizationCatalog& I18n() noexcept { return m_i18n; }
-    [[nodiscard]] const data::PrototypeCatalog& Catalog() const noexcept { return m_catalog; }
-    [[nodiscard]] sim::LuauHost* Luau() noexcept { return m_luau.get(); }
+    [[nodiscard]] const data::PrototypeCatalog& Catalog() const noexcept;
+    [[nodiscard]] sim::LuauHost* Luau() noexcept;
 
     [[nodiscard]] static const sdk::GameModuleContract* GetModuleApi() noexcept;
 
 private:
-    bool MountDiscFromVfs(const sdk::HostServiceTable* services);
+    bool StartCampaignFromVfs(const sdk::HostServiceTable* services);
+    bool ResetCampaignDevices();
     bool BootDecompRuntime();
     void ApplyPadInput(const sdk::GameInput& input);
     void DrainAndSubmitAudio(const sdk::HostServiceTable* services);
-    void BootstrapModsFromVfs(const sdk::HostServiceTable* services, const sdk::StrView* mod_paths, usize mod_count);
-    void CompileDiscCatalogIntoLuau();
+    bool BootstrapModsFromVfs(const sdk::HostServiceTable* services, const sdk::StrView* mod_paths, usize mod_count);
+    void CompileDiscCatalogIntoLuau() const;
+    void SyncDiscCatalog() const;
     void LoadLocaleTomlsFromVfs(const sdk::HostServiceTable* services);
     [[nodiscard]] Str ActiveModeName(const WorldState& world) const;
     [[nodiscard]] u64 ComputeStateCrc() const;
@@ -119,18 +134,23 @@ private:
     const sdk::HostServiceTable* m_services = nullptr;
     sim::SimRuntime m_runtime{};
     std::unique_ptr<sim::LuauHost> m_luau{};
-    data::PrototypeCatalog m_catalog{};
+    std::unique_ptr<sim::PrototypeDb> m_pack_base;
+    mutable data::PrototypeCatalog m_catalog{};
+    mutable bool m_disc_catalog_pending = false;
     ::core::i18n::LocalizationCatalog m_i18n{};
     OverlayRegistry m_overlays{};
     UiActionRouter m_ui_actions{};
     UiRmlBridge m_ui_bridge{};
     DevBridge m_dev_bridge{};
     std::unique_ptr<psx::IDiscSource> m_disc{};
+    struct ProfileCardStore;
+    std::unique_ptr<ProfileCardStore> m_card_store{};
     std::unique_ptr<VideoBridge> m_video{};
     struct ArenaBacking;
     std::unique_ptr<ArenaBacking> m_backing;
     std::array<i16, kDecompPcmCapacityFrames * 2u> m_pcm_scratch{};
     std::array<char, 34u> m_pad_buf{};
+    PadPressLatch m_pad_presses{};
     Str m_status_banner{};
     Str m_active_locale{"en"};
     u32 m_viewport_w = kDefaultDecompViewportW;

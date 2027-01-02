@@ -48,7 +48,7 @@ struct CascadeLayerSpec {
 
 [[nodiscard]] usize EmitCascadeLayer(const VisualMotifDesc& motif, const CascadeLayerSpec& spec,
                                      WeatherParticlePool& pool) noexcept {
-    return pool.Emit(ParticleEmitParams{
+    const ParticleEmitParams particles{
         .kind = spec.tuning.kind,
         .layer = ParticleLayer::EffectFront,
         .count = spec.count,
@@ -69,7 +69,9 @@ struct CascadeLayerSpec {
         .drag = spec.tuning.drag,
         .world_anchored = motif.cascade_world_anchored,
         .animated_lifetime = motif.cascade_animated_lifetime,
-    });
+        .sampled_cue = motif.primary.sampled_cue,
+    };
+    return pool.EmitCue(particles, motif.anchor.view_z);
 }
 
 [[nodiscard]] usize EmitCascade(const VisualMotifDesc& motif, WeatherParticlePool& pool) noexcept {
@@ -132,8 +134,8 @@ u32 VisualFxSystem::DispatchMotifImpulse(const VisualMotifDesc& motif) noexcept 
     const bool casts_shadow = motif.luminance == VisualLuminanceTier::ElementalGlow ||
                               motif.luminance == VisualLuminanceTier::RadiantUltimate;
     const LocalLightSlot slot{
-        .position = Vec3{motif.anchor.screen_x, motif.anchor.screen_y, 0.0f},
-        .radius = radius,
+        .position = Vec3{motif.anchor.norm_x * m_viewport_w, motif.anchor.norm_y * m_viewport_h, motif.anchor.view_z},
+        .radius = radius * (m_viewport_h / kDefaultVisualViewportH),
         .linear_color = vfx::Rgb24ToLinearVec3(rgb),
         .intensity = peak,
         .remaining_sec = duration,
@@ -143,6 +145,7 @@ u32 VisualFxSystem::DispatchMotifImpulse(const VisualMotifDesc& motif) noexcept 
         .casts_shadow = casts_shadow,
         .frame_owned = false,
         .active = true,
+        .sampled_cue = motif.primary.sampled_cue,
     };
     return SubmitLocalLight(slot) ? impulse_id : 0u;
 }
@@ -152,8 +155,8 @@ VisualDispatchResult VisualFxSystem::Dispatch(const VisualMotifDesc& motif, Weat
     if (m_policy.vanilla_disabled || !motif.anchor.in_view) return {};
     VisualDispatchResult res{};
     if (gates.allow_particles) {
-        if (motif.emit_primary && motif.primary.count > 0u) res.emitted_particles += pool.Emit(motif.primary);
-        if (motif.emit_secondary && motif.secondary.count > 0u) res.emitted_particles += pool.Emit(motif.secondary);
+        if (motif.emit_primary) res.emitted_particles += pool.EmitCue(motif.primary, motif.anchor.view_z);
+        if (motif.emit_secondary) res.emitted_particles += pool.EmitCue(motif.secondary, motif.anchor.view_z);
     }
     if (m_policy.flash_reduction) return res;
     if (gates.allow_particles && !m_policy.reduced_motion) res.emitted_particles += EmitCascade(motif, pool);
@@ -204,6 +207,7 @@ bool VisualFxSystem::TriggerImpactPulse(const ImpactPulseDesc& pulse) noexcept {
         .color_rgb = pulse.color_rgb & vfx::kRgbMask,
         .shockwave = pulse.shockwave,
         .active = true,
+        .sampled_cue = pulse.sampled_cue,
     };
     return true;
 }
@@ -275,31 +279,35 @@ void VisualFxSystem::ClearLocalLights() noexcept {
     m_local_light_count = 0u;
 }
 
-void VisualFxSystem::ClearFrameLocalLights() noexcept {
-    usize remaining = 0u;
-    for (usize i = 0u; i < m_local_lights.size(); ++i) {
-        if (m_local_lights[i].active && m_local_lights[i].frame_owned) {
-            m_local_lights[i] = {};
-        } else if (m_local_lights[i].active) {
-            ++remaining;
-        }
+static void ClearActiveSlots(auto& slots, usize& count, auto member) noexcept {
+    for (auto& slot : slots) {
+        if (!slot.active || !(slot.*member)) continue;
+        slot = {};
+        --count;
     }
-    m_local_light_count = remaining;
+}
+
+void VisualFxSystem::ClearFrameLocalLights() noexcept {
+    ClearActiveSlots(m_local_lights, m_local_light_count, &LocalLightSlot::frame_owned);
+}
+
+void VisualFxSystem::ClearSampledCues() noexcept {
+    ClearActiveSlots(m_local_lights, m_local_light_count, &LocalLightSlot::sampled_cue);
+    ClearActiveSlots(m_impact_pulses, m_active_pulse_count, &ImpactPulse::sampled_cue);
 }
 
 bool VisualFxSystem::HasTimedLocalLights() const noexcept {
     if (m_local_light_count == 0u) return false;
-    for (const LocalLightSlot& slot : m_local_lights) {
-        if (slot.active && slot.duration_sec > 0.0f) return true;
-    }
-    return false;
+    return std::ranges::any_of(m_local_lights,
+                               [](const LocalLightSlot& slot) { return slot.active && slot.duration_sec > 0.0f; });
 }
 
 bool VisualFxSystem::SubmitLocalLight(const LocalLightSlot& light) noexcept {
     if (m_policy.vanilla_disabled || !light.active || light.intensity <= 0.0f || light.radius <= 0.0f) return false;
     if (light.source_id != 0u) {
         for (LocalLightSlot& slot : m_local_lights) {
-            if (slot.active && slot.source_id == light.source_id && slot.priority == light.priority) {
+            if (slot.active && slot.source_id == light.source_id && slot.priority == light.priority &&
+                slot.frame_owned == light.frame_owned) {
                 slot = light;
                 return true;
             }

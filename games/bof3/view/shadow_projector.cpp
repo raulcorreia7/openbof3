@@ -9,15 +9,20 @@ namespace bof3::view {
 
 namespace {
 
+constexpr f32 kMinDirectionLengthSq = 1e-10f;
+constexpr u32 kMinCascadeResolution = 64u;
+constexpr f32 kMaxPcfRadiusTexels = 4.0f;
+constexpr f32 kCapsuleRadiusScale = 1.05f;
+constexpr f32 kMinCapsuleRadius = 0.20f;
+constexpr f32 kMinCapsuleHeight = 0.35f;
 inline constexpr f32 kPracticalSplitLambda = 0.65f;
 inline constexpr f32 kCascadeBlendFraction = 0.12f;
 inline constexpr f32 kShadowMaxDistance = 48.0f;
 inline constexpr f32 kLightBackoffPadding = 32.0f;
-inline constexpr f32 kGroundContactTolerance = 0.12f;
 
 [[nodiscard]] Vec3 SafeNormalize3(Vec3 v, Vec3 fallback) noexcept {
     const f32 len2 = ::core::math::LengthSq(v);
-    if (len2 <= 1e-10f) return fallback;
+    if (len2 <= kMinDirectionLengthSq) return fallback;
     return v * (1.0f / std::sqrt(len2));
 }
 
@@ -48,7 +53,7 @@ inline constexpr f32 kGroundContactTolerance = 0.12f;
 
     const f32 half_extent = std::max((split_far - split_near) * 0.65f + 4.0f, 4.0f);
     c.ortho_half_extent = half_extent;
-    c.texel_world_size = (2.0f * half_extent) / static_cast<f32>(std::max(resolution, 64u));
+    c.texel_world_size = (2.0f * half_extent) / static_cast<f32>(std::max(resolution, kMinCascadeResolution));
 
     const Vec3 up_hint = std::fabs(light_dir_to_sun.y) > 0.98f ? Vec3{0.0f, 0.0f, 1.0f} : Vec3{0.0f, 1.0f, 0.0f};
     const Vec3 right = SafeNormalize3(::core::math::Cross(up_hint, light_dir_to_sun), Vec3{1.0f, 0.0f, 0.0f});
@@ -76,7 +81,7 @@ inline constexpr f32 kGroundContactTolerance = 0.12f;
     c.normal_offset_bias = std::max(policy.shadow_normal_offset_bias, 0.0f) * cascade_scale;
     c.slope_depth_bias = std::max(policy.shadow_slope_depth_bias, 0.0f) * cascade_scale;
     c.constant_depth_bias = kDefaultConstantDepthBias * cascade_scale;
-    c.pcf_radius_texels = std::clamp(policy.shadow_pcf_radius, 0.5f, 4.0f);
+    c.pcf_radius_texels = std::clamp(policy.shadow_pcf_radius, 0.5f, kMaxPcfRadiusTexels);
     return c;
 }
 
@@ -144,10 +149,11 @@ void EmitCapsuleShadowCasters(const ProjectedSceneFrame& scene, ProjectedShadowF
         caster.x = actor.position.x;
         caster.y = actor.ground_y;
         caster.z = actor.position.z;
-        caster.radius = std::max(actor.half_width * 1.05f, 0.20f);
-        caster.height = std::max(actor.half_height * 2.0f, 0.35f);
+        caster.radius = std::max(actor.half_width * kCapsuleRadiusScale, kMinCapsuleRadius);
+        caster.height = std::max(actor.half_height * 2.0f, kMinCapsuleHeight);
         caster.alpha = alpha;
-        caster.flags = is_grounded ? sdk::kShadowCasterFlagGrounded : sdk::kShadowCasterFlagNone;
+        caster.flags = sdk::kShadowCasterFlagWorldSpace;
+        if (is_grounded) caster.flags |= sdk::kShadowCasterFlagGrounded;
         out.capsule_casters.push_back(caster);
     }
 }
@@ -167,12 +173,11 @@ ShadowProjector::ShadowProjector() {
 bool ShadowProjector::ShouldSuppressPaintedOval(u32 area_id, u64 sprite_key_hash, VisualActorRole role,
                                                 const EnhancementPolicy& policy) const noexcept {
     if (policy.IsVanilla() || !policy.suppress_painted_ovals) return false;
-    for (const auto& rule : m_oval_rules) {
+    return std::ranges::any_of(m_oval_rules, [&](const auto& rule) {
         const bool area_ok = (rule.area_id == kWildcardAreaId || rule.area_id == area_id);
         const bool sprite_ok = (rule.sprite_key_hash == 0u || rule.sprite_key_hash == sprite_key_hash);
-        if (area_ok && sprite_ok && RuleMatchesRole(rule, role)) return true;
-    }
-    return false;
+        return area_ok && sprite_ok && RuleMatchesRole(rule, role);
+    });
 }
 
 ProjectedShadowFrame ShadowProjector::Project(const ProjectedSceneFrame& scene, sim_world::GamePhase phase,
@@ -213,7 +218,7 @@ ProjectedShadowFrame ShadowProjector::Project(const ProjectedSceneFrame& scene, 
 }
 
 bool ShadowProjector::SubmitToRender(const sdk::HostServiceTable& services,
-                                     const ProjectedShadowFrame& frame) const noexcept {
+                                     const ProjectedShadowFrame& frame) noexcept {
     if (!sdk::SupportsShadowCasters(&services)) return false;
     return sdk::SubmitShadowCasters(&services, frame.capsule_casters);
 }

@@ -1,15 +1,15 @@
 #include <engine/core/raii/scope_exit.hpp>
 #include <engine/core/raii/unique_resource.hpp>
 #include <engine/core/scalars.hpp>
+#include <engine/core/strings.hpp>
 #include <engine/platform/http/http_client.hpp>
 
 #include <algorithm>
 #include <array>
-#include <charconv>
 #include <limits>
 #include <utility>
 
-#if defined(_WIN32)
+#ifdef _WIN32
   #include <winsock2.h>
   #include <ws2tcpip.h>
 #else
@@ -29,12 +29,11 @@ using io::HttpRangeResponse;
 using io::ReadError;
 
 constexpr auto kFailed = std::unexpected(ReadError::SourceFailed);
-constexpr i32 kDecimal = 10;
 constexpr i32 kHexadecimal = 16;
 constexpr usize kReadBufferBytes = 16u * kBytesPerKiB;
 constexpr i32 kTimeoutSeconds = 15;
 
-#if defined(_WIN32)
+#ifdef _WIN32
 using Socket = SOCKET;
 constexpr Socket kInvalidSocket = INVALID_SOCKET;
 using SocketLength = i32;
@@ -56,16 +55,6 @@ struct Endpoint {
     StrView authority;
     StrView target;
 };
-
-Opt<u64> ParseNumber(StrView text, i32 base = kDecimal) {
-    if (text.empty()) return std::nullopt;
-    u64 value{};
-    const auto* start = text.data();
-    const auto* end = start + text.size();
-    const auto [ptr, ec] = std::from_chars(start, end, value, base);
-    if (ec != std::errc{} || ptr != end) return std::nullopt;
-    return value;
-}
 
 Opt<Endpoint> ParseURL(StrView url) {
     constexpr StrView kScheme = "http://";
@@ -92,7 +81,7 @@ Opt<Endpoint> ParseURL(StrView url) {
     if (result.host.empty()) return std::nullopt;
     if (!host.empty()) {
         if (!host.starts_with(':')) return std::nullopt;
-        const auto port = ParseNumber(host.substr(1u));
+        const auto port = ParseIntegerExact<u64>(host.substr(1u));
         if (!port || !*port || *port > std::numeric_limits<u16>::max()) return std::nullopt;
         result.port = std::to_string(*port);
     }
@@ -100,7 +89,7 @@ Opt<Endpoint> ParseURL(StrView url) {
 }
 
 void SetSocketOptions(Socket socket) {
-#if defined(_WIN32)
+#ifdef _WIN32
     constexpr DWORD kMillisPerSecond = 1000;
     constexpr DWORD kTimeout = kTimeoutSeconds * kMillisPerSecond;
 #else
@@ -109,7 +98,7 @@ void SetSocketOptions(Socket socket) {
     for (const i32 option : {SO_RCVTIMEO, SO_SNDTIMEO}) {
         ::setsockopt(socket, SOL_SOCKET, option, reinterpret_cast<const char*>(&kTimeout), sizeof(kTimeout));
     }
-#if defined(SO_NOSIGPIPE)
+#ifdef SO_NOSIGPIPE
     constexpr i32 kEnabled = 1;
     ::setsockopt(socket, SOL_SOCKET, SO_NOSIGPIPE, &kEnabled, sizeof(kEnabled));
 #endif
@@ -135,11 +124,11 @@ Socket Connect(const Endpoint& endpoint) {
 
 bool SendAll(Socket socket, StrView data) {
     while (!data.empty()) {
-#if defined(_WIN32)
+#ifdef _WIN32
         const auto count = static_cast<i32>(std::min<usize>(data.size(), std::numeric_limits<i32>::max()));
         const auto sent = ::send(socket, data.data(), count, 0);
 #else
-  #if defined(MSG_NOSIGNAL)
+  #ifdef MSG_NOSIGNAL
         constexpr i32 kFlags = MSG_NOSIGNAL;
   #else
         constexpr i32 kFlags = 0;
@@ -187,7 +176,7 @@ public:
 
 private:
     bool Receive() {
-#if defined(_WIN32)
+#ifdef _WIN32
         const auto count = ::recv(m_socket, m_buffer.data(), static_cast<i32>(m_buffer.size()), 0);
 #else
         auto count = ::recv(m_socket, m_buffer.data(), m_buffer.size(), 0);
@@ -205,7 +194,7 @@ private:
 
 bool ReadChunks(ResponseReader& reader, std::vector<byte>& body, u64 limit) {
     while (auto line = reader.Line()) {
-        const auto length = ParseNumber(TrimAscii(StrView{*line}.substr(0u, line->find(';'))), kHexadecimal);
+        const auto length = ParseIntegerExact<u64, kHexadecimal>(TrimAscii(StrView{*line}.substr(0u, line->find(';'))));
         if (!length || *length > limit - body.size()) return false;
         if (*length == 0u) {
             while (auto trailer = reader.Line()) {
@@ -239,7 +228,7 @@ Expected<HttpRangeResponse, ReadError> ReadResponse(Socket socket, Opt<HttpByteR
     constexpr StrView kPrefix = "HTTP/1.1 ";
     if (!line.starts_with(kPrefix) && !line.starts_with("HTTP/1.0 ")) return kFailed;
     const auto code = line.substr(kPrefix.size());
-    const auto status = ParseNumber(code.substr(0u, code.find(' ')));
+    const auto status = ParseIntegerExact<u64>(code.substr(0u, code.find(' ')));
     const bool ok_status = status == HttpRangeResponse::kOK || status == HttpRangeResponse::kPartialContent ||
                            (allow_precond_fail && status == HttpRangeResponse::kPreconditionFailed);
     if (!ok_status) return kFailed;
@@ -257,7 +246,7 @@ Expected<HttpRangeResponse, ReadError> ReadResponse(Socket socket, Opt<HttpByteR
         const auto value = TrimAscii(StrView{*header}.substr(colon + 1u));
         if (EqualsIgnoreCaseAscii(name, "Content-Length")) {
             if (length) return kFailed;
-            length = ParseNumber(value);
+            length = ParseIntegerExact<u64>(value);
             if (!length) return kFailed;
         } else if (EqualsIgnoreCaseAscii(name, "Transfer-Encoding")) {
             if (chunked || !EqualsIgnoreCaseAscii(value, "chunked")) return kFailed;
@@ -291,7 +280,7 @@ Expected<HttpRangeResponse, ReadError> ExecuteHttpGet(StrView url, const io::Htt
     const auto endpoint = ParseURL(url);
     if (!endpoint || (req.range && req.range->last < req.range->first)) return kFailed;
     if (!IsSafeHeaderValue(req.if_match) || !IsSafeHeaderValue(req.if_range)) return kFailed;
-#if defined(_WIN32)
+#ifdef _WIN32
     WSADATA data{};
     if (::WSAStartup(MAKEWORD(2, 2), &data) != 0) return kFailed;
     const auto cleanup = core::raii::MakeScopeExit([] { ::WSACleanup(); });

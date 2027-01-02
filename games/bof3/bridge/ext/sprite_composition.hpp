@@ -133,7 +133,8 @@ struct SpritePartSpec {
     bool inherit_clut = true;
     u16 inherit_flags = kSpriteInheritDefaultAll;
     f32 alpha = 1.0f;
-    u32 ticks_per_frame = 4u;
+    static constexpr u32 kDefaultTicksPerFrame = 4u;
+    u32 ticks_per_frame = kDefaultTicksPerFrame;
     u32 phase_offset = 0u;
     bool loop = true;
     std::vector<SpriteAnimationFrame> frames{};

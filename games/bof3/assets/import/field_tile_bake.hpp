@@ -1,6 +1,7 @@
 #pragma once
 
 #include <bof3/assets/formats/area.hpp>
+#include <bof3/assets/formats/emi.hpp>
 #include <bof3/assets/formats/texture.hpp>
 #include <bof3/assets/schema/content.hpp>
 
@@ -9,6 +10,7 @@
 
 namespace bof3::assets::import::field_bake {
 
+inline constexpr u16 kFieldTextureType = 3u;
 inline constexpr u32 kFieldUpload = 0x0a081000u;
 inline constexpr u32 kFieldPalette = 0x80033e00u;
 inline constexpr u32 kTileSize = 16u;
@@ -36,6 +38,28 @@ inline constexpr u64 kRowHashShiftBits = 4u;
 } // namespace internal
 
 using TextureQuad = std::array<bof3::assets::formats::MapUv, kQuadCornerCount>;
+
+struct TileSource {
+    u32 descriptor{};
+    TextureQuad uv{};
+};
+
+// Direct scene bindings use the original panel coordinates before texture cropping.
+// Like tile sources, these records live only for the duration of a field bake.
+struct PanelFace {
+    u16 clut;
+    u8 left, top, right, bottom;
+};
+
+struct PanelSource {
+    u8 range, flags;
+    std::vector<PanelFace> faces;
+};
+
+struct FieldSources {
+    std::vector<TileSource> tiles;
+    std::vector<PanelSource> panels;
+};
 
 // Texture pages span 128 words. SLUS +0xc2830 uses horizontal positions
 // measured in eight-bit texels and vertical positions measured in rows.
@@ -74,6 +98,13 @@ struct FieldTexture {
     [[nodiscard]] bool UsesPaletteStrip(const bof3::assets::formats::MapLayout& map, u32 desc, const TextureCopy& copy,
                                         u32 dst_row, u32 dst_sub) const;
 };
+
+// Decode into a fresh field map. The original upload also supplies the importer's area models.
+[[nodiscard]] FieldTexture DecodeTerrain(const formats::EmiArchive& archive, ByteSpan executable, FieldMap& area,
+                                         std::vector<TileSource>* sources = nullptr);
+void DecodeFieldModels(const formats::EmiArchive& archive, ByteSpan executable, usize index,
+                       const FieldTexture& texture, FieldMap& area, std::vector<PanelSource>& panels);
+void ApplyAnimGate(TileAnimation& animation, u16 gate) noexcept;
 
 [[nodiscard]] TextureQuad TileUv(const bof3::assets::formats::MapBank& bank, u32 descriptor);
 [[nodiscard]] bof3::assets::formats::MapUv Texel(const TextureQuad& quad, u32 orientation, u32 x, u32 y);

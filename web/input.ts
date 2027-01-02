@@ -159,6 +159,7 @@ export function normalizeTurbo(raw: unknown): TurboFactor {
 
 export interface KeyboardInput {
   mask(): number;
+  consume(): number;
   releaseAll(): void;
 }
 
@@ -172,9 +173,11 @@ function isInteractiveTarget(target: EventTarget | null): boolean {
 // Tracks held game keys; ignores typing in form controls and anything `isBlocked` vetoes (open modals).
 export function createKeyboardInput(target: Window, isBlocked: () => boolean): KeyboardInput {
   let held = 0;
+  let pressed = 0;
   const onDown = (ev: KeyboardEvent): void => {
     const bit = keyCodeMask(ev.code);
     if (!bit || isBlocked() || isInteractiveTarget(ev.target)) return;
+    if (!ev.repeat) pressed |= bit;
     held |= bit;
     ev.preventDefault();
   };
@@ -184,12 +187,18 @@ export function createKeyboardInput(target: Window, isBlocked: () => boolean): K
   target.addEventListener("keydown", onDown);
   target.addEventListener("keyup", onUp);
   target.addEventListener("blur", () => {
-    held = 0;
+    held = pressed = 0;
   });
   return {
     mask: () => held,
+    consume() {
+      // Retain a short tap until a worker frame can accept it.
+      const mask = held | pressed;
+      pressed = 0;
+      return mask;
+    },
     releaseAll: () => {
-      held = 0;
+      held = pressed = 0;
     },
   };
 }

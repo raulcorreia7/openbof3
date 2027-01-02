@@ -272,7 +272,10 @@
     {
       "name": "linux-tsan",
       "inherits": "linux-test-base",
-      "configurePreset": "linux-tsan"
+      "configurePreset": "linux-tsan",
+      "environment": {
+        "TSAN_OPTIONS": "halt_on_error=1:exitcode=93"
+      }
     }
   ]
 }

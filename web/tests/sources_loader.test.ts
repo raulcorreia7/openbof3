@@ -4,6 +4,9 @@ import test from "node:test";
 import {
   DEFAULT_WEBGPU_SCENE_WGSL,
   probeWebGpuBackend,
+  WEB_LIGHT_FLOATS,
+  WEB_LIT_FLOATS,
+  WEB_SAMPLED_FLOATS,
   type WebGpuCanvasLike,
   type WebGpuInterfaceLike,
 } from "../webgpu_presenter.ts";
@@ -258,6 +261,12 @@ test("WebGPU/WGSL backend probes capability, renders projected vertices, and fal
   // 2. Respects explicit webgl2 override even when WebGPU is present.
   let submittedDraws = 0;
   let uploadedBytes = 0;
+  const uploadedPixels: number[][] = [];
+  const scissors: number[][] = [];
+  const bindings: number[][] = [];
+  const maskViews: unknown[] = [];
+  const lightUploads: number[] = [];
+  let released = 0;
   let compiledWgsl = "";
   const mockGpu: WebGpuInterfaceLike = {
     getPreferredCanvasFormat: () => "bgra8unorm",
@@ -268,6 +277,10 @@ test("WebGPU/WGSL backend probes capability, renders projected vertices, and fal
             queue: {
               writeBuffer(_buf, _off, _data, _dataOff, size) {
                 uploadedBytes += size ?? 0;
+                if (_data instanceof Float32Array) lightUploads.push(_data.byteLength);
+              },
+              writeTexture(_dst, data) {
+                uploadedPixels.push([...data]);
               },
               submit() {
                 submittedDraws += 1;
@@ -275,15 +288,17 @@ test("WebGPU/WGSL backend probes capability, renders projected vertices, and fal
             },
             createShaderModule(desc) {
               compiledWgsl = desc.code;
-              return {
-                async getCompilationInfo() {
-                  return { messages: [] };
-                },
-              };
+              return { getCompilationInfo: async () => ({ messages: [] }) };
             },
             createRenderPipeline() {
-              return {};
+              return { getBindGroupLayout: () => ({}) };
             },
+            createTexture() {
+              const view = {};
+              return { createView: () => view, destroy: () => { released++; } };
+            },
+            createSampler: () => ({}),
+            createBindGroup: (desc) => desc,
             createBuffer(desc) {
               return { size: desc.size, destroy() {} };
             },
@@ -293,6 +308,12 @@ test("WebGPU/WGSL backend probes capability, renders projected vertices, and fal
                   return {
                     setPipeline() {},
                     setVertexBuffer() {},
+                    setScissorRect(...rect) { scissors.push(rect); },
+                    setBindGroup(_slot, group) {
+                      const { entries } = group as { entries: Array<{ binding: number; resource: unknown }> };
+                      bindings.push(entries.map((entry) => entry.binding));
+                      if (entries.at(-1)?.binding === 4) maskViews.push(entries.at(-1)?.resource);
+                    },
                     draw() {},
                     end() {},
                   };
@@ -333,7 +354,35 @@ test("WebGPU/WGSL backend probes capability, renders projected vertices, and fal
   assert.equal(selected.presenter.render(verts, 3, [0.06, 0.09, 0.13, 1.0]), true);
   assert.equal(submittedDraws, 1);
   assert.equal(uploadedBytes, 3 * 28);
+  // Keep the page across heap growth while a lamp and a transient depth texture come and go.
+  const memory = new WebAssembly.Memory({ initial: 1 });
+  const draws = new Uint32Array([0, 3, 0, 1, 0]);
+  const depthFlag = 8;
+  const pages = new Uint32Array([16, 1, 1, 0, 1, 0, 20, 2, 2, depthFlag, 1, 0]);
+  const mask = [0, 0, 0, 0, 0, 128, 63, 1, 0, 0, 0, 0, 127, 0, 255, 255];
+  for (const [i, revision] of [1, 1, 1, 1, 2].entries()) {
+    memory.grow(1);
+    const heap = new Uint8Array(memory.buffer);
+    heap.set([revision, 3, 4, 255], 16);
+    heap.set(mask, 20);
+    const textures = i === 2 ? pages : pages.subarray(0, 6);
+    textures[4] = revision;
+    const scissor = i < 2 ? new Uint32Array([160, 0, 960, 720]) : undefined;
+    const lighting = i >= 1 && i <= 3 ? new Float32Array(WEB_LIGHT_FLOATS) : undefined;
+    lighting?.set([640, 360, 0.001, 1, 0, 0, 1, 1, 1, 0.5, 0.1, 0.48]);
+    const textured = new Float32Array((lighting ? WEB_LIT_FLOATS : WEB_SAMPLED_FLOATS) * 3);
+    selected.presenter.render(textured, 3, [0, 0, 0, 1], { draws, textures, heap, scissor, lighting });
+  }
+  assert.deepEqual(scissors, [[160, 0, 960, 720], [160, 0, 960, 720]]);
+  assert.deepEqual(uploadedPixels, [[1, 3, 4, 255], mask, [2, 3, 4, 255]]);
+  assert.deepEqual(bindings, [[0, 1], [0, 1, 3, 4], [0, 1, 3, 4], [0, 1, 3, 4], [0, 1]]);
+  assert.notEqual(maskViews[0], maskViews[1]);
+  assert.equal(maskViews[0], maskViews[2]);
+  assert.deepEqual(lightUploads, Array(3).fill(WEB_LIGHT_FLOATS * Float32Array.BYTES_PER_ELEMENT));
+  selected.presenter.render(verts, 3, [0, 0, 0, 1]);
+  assert.equal(released, 2);
   selected.presenter.destroy();
+  assert.equal(released, 3);
 
   // 4. Falls back to WebGL2 cleanly on WGSL compilation error.
   const brokenGpu: WebGpuInterfaceLike = {
@@ -359,7 +408,7 @@ test("WebGPU/WGSL backend probes capability, renders projected vertices, and fal
             createCommandEncoder() {
               return {
                 beginRenderPass() {
-                  return { setPipeline() {}, setVertexBuffer() {}, draw() {}, end() {} };
+                  return { setPipeline() {}, setVertexBuffer() {}, setScissorRect() {}, draw() {}, end() {} };
                 },
                 finish() {
                   return {};

@@ -7,8 +7,9 @@
 #include <cctype>
 #include <cmath>
 #include <format>
+#include <utility>
 
-#if defined(ENGINE_HAS_RMLUI)
+#ifdef ENGINE_HAS_RMLUI
   #include <RmlUi/Core/ElementInstancer.h>
   #include <RmlUi/Core/EventListener.h>
   #include <RmlUi/Core/Factory.h>
@@ -46,15 +47,16 @@ std::atomic<core::u8> s_active_glyph_family{static_cast<core::u8>(sim::InputGlyp
 }
 
 [[nodiscard]] core::Str FormatWithCommas(core::i64 value) {
+    constexpr core::usize kThousandsGroup = 3u;
     const bool neg = value < 0;
     const core::u64 mag = neg ? static_cast<core::u64>(-(value + 1)) + 1u : static_cast<core::u64>(value);
     const core::Str digits = std::format("{}", mag);
     core::Str out;
-    out.reserve(digits.size() + (digits.size() / 3u) + (neg ? 1u : 0u));
+    out.reserve(digits.size() + (digits.size() / kThousandsGroup) + (neg ? 1u : 0u));
     if (neg) out.push_back('-');
     const core::usize n = digits.size();
     for (core::usize i = 0u; i < n; ++i) {
-        if (i > 0u && ((n - i) % 3u) == 0u) out.push_back(',');
+        if (i > 0u && ((n - i) % kThousandsGroup) == 0u) out.push_back(',');
         out.push_back(digits[i]);
     }
     return out;
@@ -76,29 +78,31 @@ public:
     void OnAttributeChange(const Rml::ElementAttributes& changed) override {
         Rml::Element::OnAttributeChange(changed);
         if (changed.contains("value") || changed.contains("max") || changed.contains("low-threshold") ||
-            changed.contains("critical-threshold") || changed.contains("kind")) {
-            SyncVisualState(false);
+            changed.contains("critical-threshold") || changed.contains("kind") || changed.contains("meter-id")) {
+            m_dirty = true;
         }
     }
 
     void OnUpdate() override {
         Rml::Element::OnUpdate();
+        // Data bindings may deliver value, capacity and owner in any order. Sample once per model update.
+        if (std::exchange(m_dirty, false)) SyncVisualState();
         const double now = Rml::GetSystemInterface() != nullptr ? Rml::GetSystemInterface()->GetElapsedTime() : 0.0;
         const double dt = (m_has_last_time && now > m_last_time) ? std::min(0.1, now - m_last_time) : 0.0;
         m_last_time = now;
-        m_has_last_time = true;
 
-        if (HasReducedMotion(this) || m_trail_pct <= m_target_pct) {
-            if (m_trail_pct != m_target_pct) {
-                m_trail_pct = m_target_pct;
-                ApplyWidths();
-            }
-            return;
-        }
-        if (dt > 0.0) {
+        if (m_trail_pct != m_target_pct && HasReducedMotion(this)) {
+            m_trail_pct = m_target_pct;
+            ApplyWidths();
+        } else if (m_trail_pct > m_target_pct && dt > 0.0) {
             constexpr core::f32 kTrailDecayPerSec = 55.0f;
             m_trail_pct = std::max(m_target_pct, m_trail_pct - static_cast<core::f32>(dt) * kTrailDecayPerSec);
             ApplyWidths();
+        }
+        // Time spent on a cached, settled meter does not count toward the next drop.
+        m_has_last_time = m_trail_pct > m_target_pct;
+        if (m_has_last_time && IsVisible(true)) {
+            if (auto* context = GetContext()) context->RequestNextUpdate(0);
         }
     }
 
@@ -115,24 +119,27 @@ private:
             fill->SetClass("ui-progress-fill", true);
             m_fill = AppendChild(std::move(fill));
         }
-        SyncVisualState(true);
     }
 
-    void SyncVisualState(bool initial) {
-        EnsureChildren();
-        const core::f32 raw_val = GetAttribute<core::f32>("value", 0.0f);
-        const core::f32 raw_max = HasAttribute("max") ? GetAttribute<core::f32>("max", 0.0f) : 0.0f;
-        const core::f32 clamped =
-            raw_max > 0.0f ? std::clamp((raw_val / raw_max) * 100.0f, 0.0f, 100.0f) : std::clamp(raw_val, 0.0f, 100.0f);
+    void SyncVisualState() {
+        const auto value = GetAttribute<core::f32>("value", 0.0f);
+        const auto capacity = GetAttribute<core::f32>("max", 100.0f);
+        const auto owner = ScalarText(GetAttribute("meter-id"), "");
+        const core::f32 clamped = capacity > 0.0f ? std::clamp(value / capacity, 0.0f, 1.0f) * 100.0f : 0.0f;
         const core::f32 low = std::clamp(GetAttribute<core::f32>("low-threshold", 25.0f), 0.0f, 100.0f);
         const core::f32 crit = std::clamp(GetAttribute<core::f32>("critical-threshold", 10.0f), 0.0f, 100.0f);
-        const Rml::String kind = GetAttribute<Rml::String>("kind", "hp");
+        const auto kind = ScalarText(GetAttribute("kind"), "hp");
 
-        m_target_pct = clamped;
-        if (initial || !m_initialized_value || HasReducedMotion(this) || clamped > m_trail_pct) {
+        // A new pool has no previous damage, even when it occupies the same roster slot.
+        if (capacity != m_capacity || owner != m_owner || kind != m_kind || !IsVisible(true)) {
+            m_capacity = capacity;
+            m_owner = owner;
+            m_kind = kind;
             m_trail_pct = clamped;
-            m_initialized_value = true;
+            m_has_last_time = false;
         }
+        m_target_pct = clamped;
+        m_trail_pct = std::max(m_trail_pct, clamped);
 
         SetClass("is-low", clamped > 0.0f && clamped <= low);
         SetClass("is-critical", clamped > 0.0f && clamped <= crit);
@@ -157,7 +164,10 @@ private:
     core::f32 m_trail_pct = 0.0f;
     double m_last_time = 0.0;
     bool m_has_last_time = false;
-    bool m_initialized_value = false;
+    core::f32 m_capacity = 0.0f;
+    Rml::String m_owner;
+    Rml::String m_kind;
+    bool m_dirty = true;
 };
 
 // Native <ui-glyph> widget: reactive controller/keyboard prompt badge synced to InputGlyphFamily.
@@ -171,7 +181,7 @@ public:
     }
 
     void RefreshGlyph() {
-        const Rml::String action_str = GetAttribute<Rml::String>("action", "confirm");
+        const auto action_str = ScalarText(GetAttribute("action"), "confirm");
         const auto family = static_cast<sim::InputGlyphFamily>(ActiveInputGlyphFamily());
         const sim::ButtonGlyphSpec spec = sim::ResolveButtonGlyph(family, ParseActionName(action_str));
         SetClass("ui-keycap", spec.shape == sim::GlyphBadgeShape::Keycap);
@@ -180,7 +190,48 @@ public:
     }
 };
 
-// Native <ui-focus-scope> widget: remembers last focused child and optionally traps Tab/nav focus.
+// Layout and hit tests share the same transform. Only children of this element
+// use the authored pixel grid. The context and its other documents stay physical.
+class PixelStageElement final : public Rml::Element {
+public:
+    explicit PixelStageElement(const Rml::String& tag) : Rml::Element(tag) {
+        SetProperty("display", "block");
+        SetProperty("position", "absolute");
+        SetProperty("left", "0px");
+        SetProperty("top", "0px");
+        SetProperty("transform-origin", "0px 0px");
+    }
+
+    void OnAttributeChange(const Rml::ElementAttributes& changed) override {
+        Rml::Element::OnAttributeChange(changed);
+        if (!changed.contains("width") && !changed.contains("height")) return;
+        m_size = {GetAttribute("width", 0), GetAttribute("height", 0)};
+        SetProperty(Rml::PropertyId::Width, Rml::Property(static_cast<float>(m_size.x), Rml::Unit::PX));
+        SetProperty(Rml::PropertyId::Height, Rml::Property(static_cast<float>(m_size.y), Rml::Unit::PX));
+        m_viewport = {};
+    }
+
+    void OnUpdate() override {
+        Rml::Element::OnUpdate();
+        const auto* context = GetContext();
+        if (!context || m_size.x <= 0 || m_size.y <= 0) return;
+        const auto viewport = context->GetDimensions();
+        if (viewport == m_viewport || viewport.x <= 0 || viewport.y <= 0) return;
+        m_viewport = viewport;
+        const Rml::Vector2f physical(viewport);
+        const Rml::Vector2f logical(m_size);
+        const auto scale = std::min(physical.x / logical.x, physical.y / logical.y);
+        const auto offset = (physical - logical * scale) * 0.5f;
+        SetProperty(Rml::PropertyId::Transform,
+                    Rml::Transform::MakeProperty(
+                        {Rml::Transforms::Translate2D(offset.x, offset.y), Rml::Transforms::Scale2D(scale)}));
+    }
+
+private:
+    Rml::Vector2i m_viewport{};
+    Rml::Vector2i m_size{};
+};
+
 class FocusScopeElement final : public Rml::Element, public Rml::EventListener {
 public:
     explicit FocusScopeElement(const Rml::String& tag) : Rml::Element(tag) {
@@ -221,6 +272,7 @@ void RefreshGlyphElementsRecursive(Rml::Element* el) {
 struct RmlCustomWidgets::Impl {
     Rml::ElementInstancerGeneric<ProgressElement> progress{};
     Rml::ElementInstancerGeneric<GlyphElement> glyph{};
+    Rml::ElementInstancerGeneric<PixelStageElement> pixel_stage{};
     Rml::ElementInstancerGeneric<FocusScopeElement> focus_scope{};
 };
 
@@ -231,6 +283,7 @@ void RmlCustomWidgets::RegisterAll() {
     if (!m_impl) return;
     Rml::Factory::RegisterElementInstancer("ui-progress", &m_impl->progress);
     Rml::Factory::RegisterElementInstancer("ui-glyph", &m_impl->glyph);
+    Rml::Factory::RegisterElementInstancer("ui-pixel-stage", &m_impl->pixel_stage);
     Rml::Factory::RegisterElementInstancer("ui-focus-scope", &m_impl->focus_scope);
 }
 
@@ -265,18 +318,18 @@ void RegisterRmlDataTransforms(Rml::DataModelConstructor& model) {
     });
     model.RegisterTransformFunc("upper", [](const Rml::VariantList& args) -> Rml::Variant {
         if (args.empty()) return Rml::Variant{""};
-        Rml::String s = args[0].Get<Rml::String>();
+        auto s = ScalarText(args.data());
         for (char& c : s) c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
         return Rml::Variant{std::move(s)};
     });
     model.RegisterTransformFunc("lower", [](const Rml::VariantList& args) -> Rml::Variant {
         if (args.empty()) return Rml::Variant{""};
-        Rml::String s = args[0].Get<Rml::String>();
+        auto s = ScalarText(args.data());
         for (char& c : s) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
         return Rml::Variant{std::move(s)};
     });
     model.RegisterTransformFunc("glyph", [](const Rml::VariantList& args) -> Rml::Variant {
-        const Rml::String token = args.empty() ? Rml::String{"confirm"} : args[0].Get<Rml::String>();
+        const Rml::String token = args.empty() ? Rml::String{"confirm"} : ScalarText(args.data());
         const auto family = static_cast<sim::InputGlyphFamily>(ActiveInputGlyphFamily());
         const sim::ButtonGlyphSpec spec = sim::ResolveButtonGlyph(family, ParseActionName(token));
         return Rml::Variant{Rml::String{spec.text}};

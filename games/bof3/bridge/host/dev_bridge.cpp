@@ -17,7 +17,7 @@ namespace {
 using ::core::u8;
 
 [[nodiscard]] ::core::Opt<u8> ParseOcclusionMode(StrView tok) noexcept {
-    if (const auto n = dev_parse::ParseU32(tok); n.has_value() && *n <= 7u) return static_cast<u8>(*n);
+    const auto numeric = dev_parse::ParseU32(tok);
     struct Entry {
         StrView name;
         u8 mode;
@@ -43,7 +43,7 @@ using ::core::u8;
         {"contour", 7u},
     }};
     for (const auto& entry : kModes) {
-        if (tok == entry.name) return entry.mode;
+        if (tok == entry.name || numeric == entry.mode) return entry.mode;
     }
     return {};
 }
@@ -105,7 +105,7 @@ using ::core::u8;
         {"debug_ao", diag.debug_ao},
         {"debug_shadow", diag.debug_shadow},
     };
-    ::core::json::Writer w{256u};
+    ::core::json::Writer w{};
     w.BeginObject();
     for (const auto& [k, v] : bool_fields) w.Key(k).value(v);
     w.Key("occlusion_mode").value(diag.occlusion_mode);
@@ -148,21 +148,19 @@ using ::core::u8;
 }
 
 [[nodiscard]] StrView ArgStr(std::span<const sim::LuauScalar> args, usize index) noexcept {
-    if (index < args.size() && std::holds_alternative<Str>(args[index])) return std::get<Str>(args[index]);
-    return {};
+    if (index >= args.size()) return {};
+    const auto* value = std::get_if<Str>(&args[index]);
+    return value ? StrView{*value} : StrView{};
 }
 
 } // namespace
 
 bool DevReplySink::Write(StrView text) const noexcept {
-    const usize len = text.size();
-    if (out_size != nullptr) *out_size = len;
-    if (buf == nullptr || capacity == 0u) return false;
-    const usize limit = capacity - 1u;
-    const usize written = len < limit ? len : limit;
-    std::copy_n(text.data(), written, buf);
+    if (out_size) *out_size = text.size();
+    if (!buf || capacity == 0u) return false;
+    const usize written = text.copy(buf, capacity - 1u);
     buf[written] = '\0';
-    return len <= limit;
+    return text.size() < capacity;
 }
 
 DevBridge::DevBridge() {
@@ -195,7 +193,7 @@ void DevBridge::RegisterCoreCommands() {
         [this](const sim::DevCommandContext&) {
             const WorldState w = ReadWorldState();
             const bool van = HookSystem::IsVanillaMode();
-            ::core::json::Writer jw{256u};
+            ::core::json::Writer jw{};
             jw.BeginObject()
                 .Key("mode")
                 .value(w.game_mode)
@@ -375,9 +373,10 @@ void DevBridge::RegisterDefaultPanels() {
 }
 
 bool DevBridge::Execute(StrView command_line, char* out_reply, usize capacity, usize* out_size) {
-    const DevReplySink reply{.buf = out_reply, .capacity = capacity, .out_size = out_size};
-    const Str result = m_registry.Execute(command_line);
-    return reply.Write(result);
+    const ::core::MutSpan<char> buffer{out_reply, out_reply ? capacity : 0u};
+    const usize bytes = m_registry.ExecuteInto(command_line, buffer);
+    if (out_size) *out_size = bytes;
+    return bytes < buffer.size();
 }
 
 void RegisterDevBridgeLuauApi(sim::LuauHost& luau, DevBridge& dev_bridge) {

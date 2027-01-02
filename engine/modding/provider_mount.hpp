@@ -6,14 +6,38 @@
 
 #include <engine/core/strings.hpp>
 #include <engine/core/types.hpp>
-#include <engine/core/vfs/mount.hpp>
+#include <engine/core/vfs/overlay.hpp>
 #include <engine/platform/dynlib.hpp>
 
 #include <contract/mount_provider.h>
 #include <memory>
+#include <utility>
 #include <vector>
 
+namespace io {
+class AsyncVFS;
+}
+
 namespace modding {
+
+struct StagedMountStack;
+
+struct ScriptPacks {
+    std::vector<std::pair<core::Str, std::shared_ptr<const io::Mount>>> packs;
+    std::shared_ptr<const io::Mount> order;
+
+    [[nodiscard]] io::Vfs Pin() const;
+};
+
+// Only declared packs enter the script view. Other providers remain data-only in the public overlay.
+[[nodiscard]] core::Expected<ScriptPacks, core::Str> PrepareScriptPacks(const StagedMountStack& staged,
+                                                                        bool allow_scripts);
+[[nodiscard]] io::Vfs PublishPackOrderMounts(io::AsyncVFS& vfs, const ScriptPacks& scripts,
+                                             std::vector<io::Vfs::mount_id>* out_ids = nullptr);
+
+// Mount paths are canonical. Expose a provider or pack only below its assigned virtual root.
+[[nodiscard]] std::shared_ptr<const io::Mount> MakePrefixedMount(core::Str prefix,
+                                                                 std::shared_ptr<const io::Mount> inner);
 
 struct LoadedProviderInfo {
     core::Str provider_id{};

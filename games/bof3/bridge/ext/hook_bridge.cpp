@@ -5,12 +5,15 @@
 
 #include "games/bof3/bridge/ext/mod_hook_bridge.hpp"
 #include "games/bof3/bridge/ext/text_i18n_bridge.hpp"
+#include "games/bof3/bridge/host/port.h"
 #include "games/bof3/bridge/state/extended_state.hpp"
+#include "gpu/video.h"
 
 #include <algorithm>
 #include <array>
 #include <cstdarg>
 #include <format>
+#include <limits>
 #include <utility>
 
 extern "C" {
@@ -85,10 +88,7 @@ struct HookRegistry {
     std::array<HookEventFn, kHookSlotCount> events{};
     std::array<HookFuncFn, static_cast<usize>(kMaxHookFuncId)> funcs{};
     std::array<bool, static_cast<usize>(kMaxHookFuncId)> in_func{};
-    ::core::StringMap<void*> table_bases{};
     HookTableBaseFn table_base_resolver = nullptr;
-    ::core::StringMap<u32> table_counts{};
-    ::core::StringMap<i64> caps{};
     HookCapFn cap_resolver = nullptr;
     HookOverlayDispatchFn overlay_dispatch = nullptr;
     HookScriptOpcodeFn script_opcode_fallback = nullptr;
@@ -104,7 +104,24 @@ struct HookRegistry {
     }
 };
 
-HookRegistry s_registry{};
+constinit HookRegistry s_registry{};
+
+// Allocate mod tables on first use, after the host has entered runtime initialization.
+struct HookTables {
+    ::core::StringMap<void*> table_bases{};
+    ::core::StringMap<u32> table_counts{};
+    ::core::StringMap<i64> caps{};
+};
+
+HookTables& ModTables() {
+    static HookTables tables;
+    return tables;
+}
+
+void ClearResolvedTable(auto& entries, auto& resolver) noexcept {
+    entries.clear();
+    resolver = nullptr;
+}
 
 [[nodiscard]] i32 MaxToggleId(HookToggleDomain domain) noexcept {
     return domain == HookToggleDomain::Fix ? kMaxHookFixId : kMaxHookFeatureId;
@@ -112,17 +129,17 @@ HookRegistry s_registry{};
 
 [[nodiscard]] i64 ApplyScaledEnemyStat(i64 value, const EnemyScaleSpec& spec, i32 stat_kind) noexcept {
     switch (stat_kind) {
-    case 0: // STAT_HP
+    case STAT_HP:
         return ApplyStatScale(value, spec.hp);
-    case 1: // STAT_AP
+    case STAT_AP:
         return ApplyStatScale(value, spec.ap);
-    case 2: // STAT_POWER
+    case STAT_POWER:
         return ApplyStatScale(value, spec.power);
-    case 3: // STAT_DEFENSE
+    case STAT_DEFENSE:
         return ApplyStatScale(value, spec.defense);
-    case 4: // STAT_AGILITY
+    case STAT_AGILITY:
         return ApplyStatScale(value, spec.agility);
-    case 5: // STAT_INTELLIGENCE
+    case STAT_INTELLIGENCE:
         return ApplyStatScale(value, spec.intelligence);
     default:
         return value;
@@ -224,7 +241,8 @@ u32 HookSystem::ReadyReplacementScreensMask() noexcept {
 }
 
 bool HookSystem::ShouldSuppressUiScreen(i32 screen_id) noexcept {
-    if (!s_registry.policy.rmlui_overlay || screen_id < 0 || screen_id >= 32) return false;
+    if (!s_registry.policy.rmlui_overlay || screen_id < 0 || screen_id >= std::numeric_limits<u32>::digits)
+        return false;
     return (s_registry.replaced_ui_screens_mask & (u32{1u} << static_cast<u32>(screen_id))) != 0u;
 }
 
@@ -281,22 +299,21 @@ void HookSystem::ClearFuncs() noexcept {
     s_registry.in_func.fill(false);
 }
 
-void HookSystem::TableBases::Set(StrView name, void* base) noexcept {
+void HookSystem::TableBases::Set(StrView name, void* base) {
     if (name.empty()) return;
     if (base == nullptr) {
-        s_registry.table_bases.erase(name);
+        ModTables().table_bases.erase(name);
     } else {
-        s_registry.table_bases.insert_or_assign(::core::Str{name}, base);
+        ModTables().table_bases.insert_or_assign(::core::Str{name}, base);
     }
 }
 
-void HookSystem::TableBases::Clear(StrView name) noexcept {
-    s_registry.table_bases.erase(name);
+void HookSystem::TableBases::Clear(StrView name) {
+    ModTables().table_bases.erase(name);
 }
 
 void HookSystem::TableBases::ClearAll() noexcept {
-    s_registry.table_bases.clear();
-    s_registry.table_base_resolver = nullptr;
+    ClearResolvedTable(ModTables().table_bases, s_registry.table_base_resolver);
 }
 
 void HookSystem::TableBases::BindResolver(HookTableBaseFn fn) noexcept {
@@ -304,47 +321,46 @@ void HookSystem::TableBases::BindResolver(HookTableBaseFn fn) noexcept {
 }
 
 void* HookSystem::TableBases::Find(StrView name) noexcept {
-    const auto it = s_registry.table_bases.find(name);
-    return it != s_registry.table_bases.end() ? it->second : nullptr;
+    const auto it = ModTables().table_bases.find(name);
+    return it != ModTables().table_bases.end() ? it->second : nullptr;
 }
 
 bool HookSystem::TableBases::HasAny() noexcept {
-    return !s_registry.table_bases.empty() || s_registry.table_base_resolver != nullptr;
+    return !ModTables().table_bases.empty() || s_registry.table_base_resolver != nullptr;
 }
 
-void HookSystem::TableCounts::Set(StrView name, u32 count) noexcept {
-    if (!name.empty()) s_registry.table_counts.insert_or_assign(::core::Str{name}, count);
+void HookSystem::TableCounts::Set(StrView name, u32 count) {
+    if (!name.empty()) ModTables().table_counts.insert_or_assign(::core::Str{name}, count);
 }
 
-void HookSystem::TableCounts::Clear(StrView name) noexcept {
-    s_registry.table_counts.erase(name);
+void HookSystem::TableCounts::Clear(StrView name) {
+    ModTables().table_counts.erase(name);
 }
 
 void HookSystem::TableCounts::ClearAll() noexcept {
-    s_registry.table_counts.clear();
+    ModTables().table_counts.clear();
 }
 
 u32 HookSystem::TableCounts::Get(StrView name, u32 default_count) noexcept {
     if (!s_registry.policy.mod_hooks || name.empty()) return default_count;
-    const auto it = s_registry.table_counts.find(name);
-    return it != s_registry.table_counts.end() ? it->second : default_count;
+    const auto it = ModTables().table_counts.find(name);
+    return it != ModTables().table_counts.end() ? it->second : default_count;
 }
 
 bool HookSystem::TableCounts::Has(StrView name) noexcept {
-    return s_registry.policy.mod_hooks && s_registry.table_counts.contains(name);
+    return s_registry.policy.mod_hooks && ModTables().table_counts.contains(name);
 }
 
-void HookSystem::Caps::Set(StrView name, i64 value) noexcept {
-    if (!name.empty()) s_registry.caps.insert_or_assign(::core::Str{name}, value);
+void HookSystem::Caps::Set(StrView name, i64 value) {
+    if (!name.empty()) ModTables().caps.insert_or_assign(::core::Str{name}, value);
 }
 
-void HookSystem::Caps::Clear(StrView name) noexcept {
-    s_registry.caps.erase(name);
+void HookSystem::Caps::Clear(StrView name) {
+    ModTables().caps.erase(name);
 }
 
 void HookSystem::Caps::ClearAll() noexcept {
-    s_registry.caps.clear();
-    s_registry.cap_resolver = nullptr;
+    ClearResolvedTable(ModTables().caps, s_registry.cap_resolver);
 }
 
 void HookSystem::Caps::BindResolver(HookCapFn fn) noexcept {
@@ -354,7 +370,7 @@ void HookSystem::Caps::BindResolver(HookCapFn fn) noexcept {
 i64 HookSystem::Caps::Get(StrView name, i64 default_val) noexcept {
     if ((!s_registry.policy.extended_limits && !s_registry.policy.mod_hooks) || name.empty()) return default_val;
     i64 value = default_val;
-    if (const auto it = s_registry.caps.find(name); it != s_registry.caps.end()) {
+    if (const auto it = ModTables().caps.find(name); it != ModTables().caps.end()) {
         value = it->second;
     } else if (s_registry.policy.extended_limits) {
         value = ActiveExtendedState().ResolveLimit(name, default_val, false);
@@ -369,11 +385,11 @@ i64 HookSystem::Caps::Get(StrView name, i64 default_val) noexcept {
             value = s_registry.cap_resolver(::core::Str{name}.c_str(), value);
         }
     }
-    return s_registry.policy.mod_hooks ? DispatchModCap(name, value) : value;
+    return value;
 }
 
 bool HookSystem::Caps::HasAny() noexcept {
-    return !s_registry.caps.empty() || s_registry.cap_resolver != nullptr;
+    return !ModTables().caps.empty() || s_registry.cap_resolver != nullptr;
 }
 
 void HookSystem::BindOverlayDispatch(HookOverlayDispatchFn fn) noexcept {
@@ -472,6 +488,10 @@ i64 Port_HookValue(int id, i64 value, ...) {
     }
 
     va_end(context);
+    // The queue stores signed HP/AP changes and the Whelp Breath ceiling before applying its range clamp.
+    constexpr i64 kMaxChange = std::numeric_limits<::core::i16>::max();
+    if (id == HOOK_LIMIT_DAMAGE) return std::clamp<i64>(current, 0, kMaxChange);
+    if (id == HOOK_HIT_HP || id == HOOK_HIT_AP) return std::clamp(current, -kMaxChange, kMaxChange);
     return current;
 }
 
@@ -542,7 +562,7 @@ u32 Port_HookTableCount(const char* name, u32 default_count) {
 }
 
 i64 Port_HookCap(const char* name, i64 default_val) {
-    return name != nullptr ? bof3::bridge::HookSystem::Caps::Get(name, default_val) : default_val;
+    return name != nullptr ? bof3::bridge::DispatchModCap(name, default_val) : default_val;
 }
 
 PortOverlayFn Port_HookOverlayDispatch(int overlay_id, PortOverlayFn fn) {
@@ -613,7 +633,7 @@ int Port_ViewportLeft(void) {
 
 int Port_ViewportRight(void) {
     const auto fn = bof3::bridge::s_registry.lifecycle.viewport_right;
-    return fn != nullptr ? fn() : 320;
+    return fn != nullptr ? fn() : psx::kRetailViewportWidth;
 }
 
 int Port_RingInset(int inset) {

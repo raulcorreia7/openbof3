@@ -5,12 +5,14 @@
 #include <engine/sim/game_host.hpp>
 #include <engine/sim/host_bridge.hpp>
 
+#include "../../profile_cards.hpp"
 #include "client_replay_internal.hpp"
 #include "options.hpp"
 
 #include <ankerl/unordered_dense.h>
 #include <atomic>
 #include <cstring>
+#include <format>
 #include <iostream>
 #include <memory>
 #include <mutex>
@@ -61,13 +63,13 @@ GlobalReplayRegistry& Registry() {
         }
         const auto& slot = decoded->slots.front();
         std::vector<byte> payload_owned;
-        ByteSpan payload_span{slot.payload.data(), slot.payload.size()};
-        if (auto decompressed = io::ZstdDecompress(payload_span); decompressed.has_value()) {
-            payload_owned = std::move(*decompressed);
-            payload_span = ByteSpan{payload_owned.data(), payload_owned.size()};
+        const auto payload = io::DecodeStatePayload(slot.payload, payload_owned);
+        if (!payload) {
+            out_err = "invalid compressed snapshot payload";
+            return false;
         }
-        if (host.RestoreModuleState(module_schema, payload_span)) return true;
-        if (slot.format_version != module_schema && host.RestoreModuleState(slot.format_version, payload_span)) {
+        if (host.RestoreModuleState(module_schema, *payload)) return true;
+        if (slot.format_version != module_schema && host.RestoreModuleState(slot.format_version, *payload)) {
             return true;
         }
         out_err = "game module rejected decoded .obsv snapshot";
@@ -197,22 +199,14 @@ void OpenClientReplay(Client& client, const Options& options, sim::GameHost& hos
     session->max_frames = options.max_frames;
 
     ApplyCrashBundleRngSeed(options, rng);
-    if (!options.mcr_file.empty()) {
-        auto mcr_bytes = ReadBinaryHostFile(PathFromUtf8(options.mcr_file));
-        if (!mcr_bytes) throw std::runtime_error("cannot read --mcr file: " + mcr_bytes.error());
-        const fs::path card_dst = PathFromUtf8(options.profile) / "saves" / "card1.mcr";
-        (void)WriteBinaryHostFile(card_dst, ByteSpan{mcr_bytes->data(), mcr_bytes->size()});
-        Str ignored_err;
-        (void)RestoreSnapshotBytes(host, ByteSpan{mcr_bytes->data(), mcr_bytes->size()}, ignored_err);
-    }
-
-    for (const Str& load_path : {options.load_save, options.load_snapshot}) {
+    for (const auto load_path :
+         {hosts::ProfileCards::SnapshotSave(options.load_save), core::StrView{options.load_snapshot}}) {
         if (load_path.empty()) continue;
         auto bytes = ReadBinaryHostFile(PathFromUtf8(load_path));
         if (!bytes) throw std::runtime_error("cannot read save/snapshot: " + bytes.error());
         Str err;
         if (!RestoreSnapshotBytes(host, ByteSpan{bytes->data(), bytes->size()}, err)) {
-            throw std::runtime_error("failed to load " + load_path + ": " + err);
+            throw std::runtime_error(std::format("failed to load {}: {}", load_path, err));
         }
     }
 
@@ -284,6 +278,27 @@ void CloseClientReplay(Client& client, const Options&, sim::GameHost& host, sim:
     }
 }
 
+void FailClientReplay(const Client& client, StrView reason) {
+    auto* session = FindReplaySession(client);
+    if (session == nullptr || !session->player.Active()) return;
+    std::cerr << "replay failed at tick " << session->host_tick << ": " << reason << '\n';
+    SetReplayExitCode(1);
+    session->stop_requested = true;
+}
+
+void FinishClientRoute(const Client& client, const sim::HostBridge& bridge) {
+    auto* session = FindReplaySession(client);
+    if (!session || session->stop_requested || !session->player.Active() || session->player.Finished()) return;
+    if (!session->pending_commands.empty()) {
+        FailClientReplay(client, "stopped with queued commands");
+        return;
+    }
+    Str mode;
+    Str area;
+    sim::QueryLiveReplayWorld(session->host, bridge, mode, area);
+    session->player.Finish({session->host_tick, mode, area, bridge.frame.status_banner, session->host});
+}
+
 bool HasActiveClientReplay(const Client& client) noexcept {
     const auto* session = FindReplaySession(client);
     return session != nullptr && session->player.Active();
@@ -320,6 +335,7 @@ bool StepClientReplayCommand(Client& client, const sim::HostBridge& bridge, Comm
         .mode = live_mode,
         .area = live_area,
         .last_event = bridge.frame.status_banner,
+        .host = session->host,
     };
     const sim::ReplayTickAction action = session->player.StepTick(world);
     if (action.failed) {
@@ -387,14 +403,11 @@ void PrepareClientReplayInput(const Client& client, sim::InputSnapshot& input, c
     auto* session = FindReplaySession(client);
     if (session == nullptr) return;
 
-    if (const auto pre_sim = QueryLiveSimTick(session->host, bridge); pre_sim.has_value()) {
-        session->pre_tick_sim_tick = *pre_sim;
-        session->has_pre_tick_sim_tick = true;
-    } else {
-        session->has_pre_tick_sim_tick = false;
-    }
-
+    session->pre_tick_sim_tick.reset();
     session->pending_tick_press = {};
+    if (input.pressed_mask == 0u && !session->substep_latch.active) return;
+
+    session->pre_tick_sim_tick = QueryLiveSimTick(session->host, bridge);
     if (input.pressed_mask != 0u) {
         session->pending_tick_press.active = true;
         session->pending_tick_press.held_mask = input.held_mask;
@@ -416,31 +429,16 @@ void FinishClientReplayTick(const Client& client, sim::GameHost& host, const sim
     if (session == nullptr) return;
 
     auto& latch = session->substep_latch;
-    const auto post_sim = QueryLiveSimTick(&host, bridge);
-    const bool sim_stepped =
-        post_sim.has_value() && session->has_pre_tick_sim_tick && (*post_sim > session->pre_tick_sim_tick);
-
-    if (sim_stepped) {
+    if (!session->pre_tick_sim_tick || QueryLiveSimTick(&host, bridge) != session->pre_tick_sim_tick) {
         latch = {};
-    } else if (post_sim.has_value() && session->has_pre_tick_sim_tick && *post_sim == session->pre_tick_sim_tick) {
-        if (session->pending_tick_press.active) {
-            if (!latch.active) {
-                latch.active = true;
-                latch.host_ticks_held = 0u;
-            }
-            latch.held_mask |= session->pending_tick_press.held_mask;
-            latch.pressed_mask |= session->pending_tick_press.pressed_mask;
-            latch.repeated_mask |= session->pending_tick_press.repeated_mask;
-        } else if (latch.active) {
-            ++latch.host_ticks_held;
-            if (latch.host_ticks_held >= kMaxSubstepLatchHostTicks) {
-                latch = {};
-            }
-        }
-    } else {
+    } else if (session->pending_tick_press.active) {
+        latch.active = true;
+        latch.held_mask |= session->pending_tick_press.held_mask;
+        latch.pressed_mask |= session->pending_tick_press.pressed_mask;
+        latch.repeated_mask |= session->pending_tick_press.repeated_mask;
+    } else if (latch.active && ++latch.host_ticks_held >= kMaxSubstepLatchHostTicks) {
         latch = {};
     }
-    session->pending_tick_press = {};
 
     const u64 current_tick = session->host_tick;
     StepOracleTick(*session, host, bridge, rng);

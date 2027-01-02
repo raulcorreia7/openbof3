@@ -146,11 +146,23 @@ miniaudio, SDL3 with GPU support, a Vulkan driver, shaderc, HarfBuzz, and FreeTy
 vorbisfile and opusfile for the corresponding miniaudio decoders. The
 [setup script](tools/setup.sh) includes these optional libraries where applicable.
 
-The build produces the native C++23 `game.so` module, the `openbof-launcher` CLI profile runner
+The default build produces the native C++23 `game.so` module, the `openbof-launcher` CLI profile runner
 (`hosts/launcher/`), the Android JNI/SAF bridge (`hosts/android/`), and the optional
 `bof3_importer.so` retail disc importer and C11 mount/decode provider (`tim`, `adpcm`, `xa`,
 `mdec`). Retail disc decoding lives in `games/bof3/assets/formats/`, `games/bof3/assets/import/`,
 and `sdk/ffi/`.
+
+To build the modern module without the decomp or PsyZ checkouts, run
+`make build CMAKE_ARGS="-DENGINE_BUILD_BOF3_DECOMP=OFF"`. The desktop host and Linux bundle
+select `lib/game_modern.so`. For a client-free build, use a separate build directory and pass
+your own disc to the headless host.
+
+```sh
+cmake --preset linux-dev -B build/native-headless -DENGINE_BUILD_BOF3_DECOMP=OFF -DENGINE_BUILD_CLIENT=OFF
+cmake --build build/native-headless --target host_headless bof3_modules
+build/native-headless/bin/host_headless --pack games/bof3/packs/base --disc "$BOF3_DISC" \
+  --game build/native-headless/lib/game_modern.so --ticks 120
+```
 
 If startup reports incompatible campaign modules, run `make game` from the checkout root and check
 that `LD_LIBRARY_PATH` does not point at an older campaign build. If disc verification fails, check
@@ -178,7 +190,7 @@ make format CHECK=1
 # Full static analysis gate (layer hygiene, ast-grep, docs links, ruff, clang-tidy)
 make lint
 
-# Run ASan, leak detection, UBSan and the threaded test selection
+# Run the headless test suite under ASan with leaks and UBSan, then separately under TSan
 make asan
 make tsan
 
@@ -193,6 +205,8 @@ make bench ARCHIVE=/path/to/example.zip READERS=4
 # Verify every public FILE_SET HEADERS header compiles standalone
 make headers
 ```
+
+`make asan` and `make tsan` use separate builds with the null renderer. Each sanitizer stops the failing test at the first error. The CI jobs run independently. Their QA reports count diagnostics from CTest and the nightly fuzz log. Missing logs block a passing report.
 
 `make fuzz` runs 5,000 deterministic trials per available [domain](tests/properties) under the
 sanitizers. The full build checks virtual files, pack ordering, world snapshots, EMI edits,

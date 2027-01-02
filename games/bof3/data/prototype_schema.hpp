@@ -308,6 +308,15 @@ struct DragonSplicePrototype {
     bool active = true;
 };
 
+struct CharacterCombatRates {
+    u8 willpower = 0u;
+    u8 surprise_chance = 0u;
+    u8 reprisal_chance = 0u;
+    u8 critical_chance = 0u;
+    u8 evasion = 0u;
+    u8 accuracy = 0u;
+};
+
 struct CharacterPrototype {
     Str id{};
     u32 runtime_id = 0u;
@@ -326,6 +335,7 @@ struct CharacterPrototype {
     std::vector<u32> starting_skills{};
     std::vector<LevelGrowthRow> growth{};
     bool active = true;
+    Opt<CharacterCombatRates> combat_rates{};
 };
 
 struct AreaPrototype {

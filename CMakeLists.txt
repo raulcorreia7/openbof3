@@ -25,6 +25,7 @@ set(CMAKE_LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/lib")
 set(CMAKE_ARCHIVE_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/lib")
 
 option(ENGINE_BUILD_BOF3 "Build the BOF3 game module and retail importer" ${PROJECT_IS_TOP_LEVEL})
+option(ENGINE_BUILD_BOF3_DECOMP "Build the native bof3-decomp runtime and bridge" ON)
 option(ENGINE_BUILD_GAMEPLAY "Expose standalone gameplay rules to other games" OFF)
 option(ENGINE_BUILD_CONTENT "Build the optional content importers" OFF)
 option(ENGINE_BUILD_CLIENT "Build presentation libraries" ${PROJECT_IS_TOP_LEVEL})
@@ -55,8 +56,9 @@ endif()
 
 include(cmake/Targets.cmake)
 
-if(NOT ENGINE_BUILD_CLIENT AND ((ENGINE_BUILD_BOF3 AND NOT EMSCRIPTEN) OR ENABLE_BENCHMARKS OR (NOT ENGINE_RHI_BACKEND STREQUAL "null" AND NOT ENGINE_RHI_BACKEND STREQUAL "webgl2")))
-	message(FATAL_ERROR "The campaign, benchmarks and desktop GPU backends require ENGINE_BUILD_CLIENT.")
+if(NOT ENGINE_BUILD_CLIENT AND ((ENGINE_BUILD_BOF3 AND ENGINE_BUILD_BOF3_DECOMP AND NOT EMSCRIPTEN)
+		OR ENABLE_BENCHMARKS OR (NOT ENGINE_RHI_BACKEND STREQUAL "null" AND NOT ENGINE_RHI_BACKEND STREQUAL "webgl2")))
+	message(FATAL_ERROR "The native decomp bridge, benchmarks and desktop GPU backends require ENGINE_BUILD_CLIENT.")
 endif()
 if(ENGINE_BUILD_CLIENT AND NOT ENABLE_SLANG AND NOT ENGINE_RHI_BACKEND STREQUAL "null" AND NOT ENGINE_RHI_BACKEND STREQUAL "webgl2")
 	message(FATAL_ERROR "ENGINE_BUILD_CLIENT with ENGINE_RHI_BACKEND='${ENGINE_RHI_BACKEND}' requires ENABLE_SLANG=ON for shader compilation. Set ENABLE_SLANG=ON or use ENGINE_RHI_BACKEND=null.")
@@ -97,6 +99,32 @@ if(ENGINE_BUILD_BOF3)
 	set(ENGINE_BUILD_CONTENT ON)
 endif()
 add_subdirectory(sdk)
+if(PROJECT_IS_TOP_LEVEL AND MINGW AND CMAKE_CROSSCOMPILING)
+	function(install_windows_runtime component)
+		install(TARGETS engine_core engine_sim
+			RUNTIME_DEPENDENCY_SET ${component}
+			RUNTIME DESTINATION bin COMPONENT ${component} ${ARGN})
+		# Inspect the target PE imports with the cross toolchain on the Linux host.
+		install(CODE [[
+			set(CMAKE_GET_RUNTIME_DEPENDENCIES_PLATFORM "windows+pe")
+			set(CMAKE_GET_RUNTIME_DEPENDENCIES_TOOL "objdump")
+		]] COMPONENT ${component} ${ARGN})
+		set(_dll_dirs ${CMAKE_FIND_ROOT_PATH})
+		list(TRANSFORM _dll_dirs APPEND "/bin")
+		foreach(_dir IN LISTS CMAKE_CXX_IMPLICIT_LINK_DIRECTORIES ENGINE_SDL3_LIBRARY_DIRS)
+			get_filename_component(_runtime_prefix "${_dir}" DIRECTORY)
+			list(APPEND _dll_dirs "${_runtime_prefix}/bin")
+		endforeach()
+		list(REMOVE_DUPLICATES _dll_dirs)
+		install(RUNTIME_DEPENDENCY_SET ${component}
+			DIRECTORIES "$<TARGET_FILE_DIR:engine_core>" ${_dll_dirs}
+			PRE_EXCLUDE_REGEXES "^api-ms-win-" "^ext-ms-win-"
+				"^(advapi32|dwrite|gdi32|imm32|kernel32|msvcrt|ole32|oleaut32|rpcrt4|setupapi)[.]dll$"
+				"^(shell32|ucrtbase|user32|usp10|version|winmm|ws2_32)[.]dll$"
+			RUNTIME DESTINATION bin COMPONENT ${component} ${ARGN})
+	endfunction()
+	install_windows_runtime(EditorFFI)
+endif()
 add_subdirectory(engine/modding)
 if(EMSCRIPTEN AND ENGINE_BUILD_WEB AND ENGINE_BUILD_BOF3)
 	# The web host pulls in the static module and its dependencies. Desktop
@@ -130,8 +158,6 @@ if(BUILD_TESTING)
 	add_test(NAME engine_layer_hygiene_fixtures COMMAND ${CMAKE_COMMAND}
 		-DWORKDIR=${CMAKE_CURRENT_BINARY_DIR}/layer_hygiene_test
 		-P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/tests/layer_hygiene.cmake)
-	add_test(NAME test_package_linux COMMAND ${Python3_EXECUTABLE} -B
-		${CMAKE_CURRENT_SOURCE_DIR}/tools/tests/test_package_linux.py)
 endif()
 
 if(ENGINE_RHI_BACKEND STREQUAL "sdl_gpu")
@@ -157,14 +183,39 @@ if(ENGINE_RHI_BACKEND STREQUAL "sdl_gpu")
 		DEFAULT_APP_VERSION="${OPENBOF_FULL_VERSION}"
 	)
 	if(ENGINE_BUILD_BOF3)
+		# Keep the development layout identical to the packaged UI without loading gameplay scripts.
+		set(base_ui "${CMAKE_CURRENT_SOURCE_DIR}/games/bof3/packs/base/ui")
+		file(GLOB_RECURSE ui_files CONFIGURE_DEPENDS RELATIVE "${base_ui}" "${base_ui}/*")
+		foreach(ui_file IN LISTS ui_files)
+			configure_file("${base_ui}/${ui_file}" "${PROJECT_BINARY_DIR}/packs/base/ui/${ui_file}" COPYONLY)
+		endforeach()
 		set(content_adapter bof3_importer)
-		add_dependencies(host_desktop bof3_game bof3_importer)
+		add_dependencies(host_desktop bof3_modules)
 		target_compile_definitions(host_desktop PRIVATE
-			DEFAULT_GAME_PATH="$<TARGET_FILE_NAME:bof3_game>"
+			DEFAULT_GAME_PATH="$<TARGET_FILE_NAME:bof3::game>"
 			DEFAULT_ADAPTER_PATH="$<TARGET_FILE_NAME:${content_adapter}>"
 			DEFAULT_PROVIDER_PATH="$<TARGET_FILE_NAME:${content_adapter}>"
 			DEFAULT_PROFILE_NAME="bof3"
 		)
+		if(PROJECT_IS_TOP_LEVEL)
+			get_target_property(default_game bof3::game ALIASED_TARGET)
+			install(DIRECTORY games/bof3/packs DESTINATION . COMPONENT GameRuntime EXCLUDE_FROM_ALL
+				FILES_MATCHING PATTERN "*.toml" PATTERN "*.rml" PATTERN "*.rcss" PATTERN "*.luau")
+		endif()
+		if(PROJECT_IS_TOP_LEVEL AND MINGW AND CMAKE_CROSSCOMPILING)
+			install(TARGETS host_desktop host_launcher
+				RUNTIME_DEPENDENCY_SET GameRuntime
+				RUNTIME DESTINATION bin COMPONENT GameRuntime EXCLUDE_FROM_ALL)
+			install(TARGETS ${default_game} ${content_adapter}
+				RUNTIME_DEPENDENCY_SET GameRuntime
+				RUNTIME DESTINATION lib COMPONENT GameRuntime EXCLUDE_FROM_ALL)
+			install_windows_runtime(GameRuntime EXCLUDE_FROM_ALL)
+		endif()
+		if(PROJECT_IS_TOP_LEVEL AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
+			install(TARGETS host_desktop host_launcher ${default_game} ${content_adapter}
+				RUNTIME DESTINATION bin COMPONENT GameRuntime EXCLUDE_FROM_ALL
+				LIBRARY DESTINATION lib COMPONENT GameRuntime EXCLUDE_FROM_ALL)
+		endif()
 		if(BUILD_TESTING)
 			find_package(Python3 REQUIRED COMPONENTS Interpreter)
 			add_test(NAME engine_help COMMAND $<TARGET_FILE:host_desktop> --help)
@@ -186,6 +237,16 @@ endif()
 
 include(cmake/CheckDependencyGraph.cmake)
 if(BUILD_TESTING)
+	if(TARGET Engine::Headless AND NOT CMAKE_CROSSCOMPILING)
+		add_test(NAME test_package_linux COMMAND ${Python3_EXECUTABLE} -B
+			${CMAKE_CURRENT_SOURCE_DIR}/tools/tests/test_package_linux.py)
+		set(package_game "")
+		if(TARGET host_desktop AND TARGET bof3::game)
+			set(package_game "$<TARGET_FILE:bof3::game>")
+		endif()
+		set_tests_properties(test_package_linux PROPERTIES ENVIRONMENT
+			"OPENBOF_TEST_BUILD=${PROJECT_BINARY_DIR};OPENBOF_TEST_GAME=${package_game}")
+	endif()
 	add_test(NAME engine_dependency_graph COMMAND ${CMAKE_COMMAND}
 		-DCHECK=${CMAKE_CURRENT_SOURCE_DIR}/cmake/CheckDependencyGraph.cmake
 		-DWORKDIR=${CMAKE_CURRENT_BINARY_DIR}/dependency_graph_test

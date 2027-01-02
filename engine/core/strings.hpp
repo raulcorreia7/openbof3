@@ -228,6 +228,18 @@ inline constexpr usize kSha256HexLength = 64u;
     return true;
 }
 
+// Parse the whole token without trimming, accepting prefixes or narrowing a wider value.
+template <std::integral T, i32 Base = 10>
+    requires(!std::same_as<T, bool> && Base >= 2 && Base <= 36)
+[[nodiscard]] inline Opt<T> ParseIntegerExact(StrView text) noexcept {
+    if (text.empty()) return std::nullopt;
+    T value{};
+    const auto* end = text.data() + text.size();
+    const auto [ptr, ec] = std::from_chars(text.data(), end, value, Base);
+    if (ec != std::errc{} || ptr != end) return std::nullopt;
+    return value;
+}
+
 struct SemVer {
     u32 major = 0u;
     u32 minor = 0u;
@@ -246,11 +258,9 @@ struct SemVer {
     }
     auto parse_part = [](StrView part) -> Expected<u32, Str> {
         if (part.empty()) return std::unexpected(Str{"empty version component"});
-        u32 val = 0u;
-        const auto* end = part.data() + part.size();
-        const auto [ptr, ec] = std::from_chars(part.data(), end, val);
-        if (ec != std::errc{} || ptr != end) return std::unexpected(Str{"invalid integer in semver"});
-        return val;
+        const auto value = ParseIntegerExact<u32>(part);
+        if (!value) return std::unexpected(Str{"invalid integer in semver"});
+        return *value;
     };
     auto maj = parse_part(text.substr(0u, d1));
     if (!maj) return std::unexpected(std::move(maj.error()));

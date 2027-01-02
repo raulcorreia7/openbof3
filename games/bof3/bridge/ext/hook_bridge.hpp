@@ -123,8 +123,8 @@ struct HookSystem {
     static void ClearFuncs() noexcept;
 
     struct TableBases {
-        static void Set(StrView name, void* base) noexcept;
-        static void Clear(StrView name) noexcept;
+        static void Set(StrView name, void* base);
+        static void Clear(StrView name);
         static void ClearAll() noexcept;
         static void BindResolver(HookTableBaseFn fn) noexcept;
         [[nodiscard]] static void* Find(StrView name) noexcept;
@@ -132,16 +132,16 @@ struct HookSystem {
     };
 
     struct TableCounts {
-        static void Set(StrView name, u32 count) noexcept;
-        static void Clear(StrView name) noexcept;
+        static void Set(StrView name, u32 count);
+        static void Clear(StrView name);
         static void ClearAll() noexcept;
         [[nodiscard]] static u32 Get(StrView name, u32 default_count) noexcept;
         [[nodiscard]] static bool Has(StrView name) noexcept;
     };
 
     struct Caps {
-        static void Set(StrView name, i64 value) noexcept;
-        static void Clear(StrView name) noexcept;
+        static void Set(StrView name, i64 value);
+        static void Clear(StrView name);
         static void ClearAll() noexcept;
         static void BindResolver(HookCapFn fn) noexcept;
         [[nodiscard]] static i64 Get(StrView name, i64 default_val) noexcept;

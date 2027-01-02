@@ -17,6 +17,11 @@ concurrency:
 
 jobs:
   linux-dev:
+    name: linux-${{ matrix.lane }}
+    strategy:
+      fail-fast: false
+      matrix:
+        lane: [analysis, dev, interfaces]
     if: >-
       ${{
         github.event_name != 'pull_request'
@@ -41,40 +46,37 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          persist-credentials: false
           fetch-depth: 2
+          persist-credentials: false
           submodules: recursive
-      - name: Expose mise shims on self-hosted runners
-        if: runner.environment == 'self-hosted'
+      - name: Configure runner temporary storage and tools
         run: |
-          if [ -d "$HOME/.local/share/mise/shims" ]; then
+          # The host load average includes other runners. Use our CPU allocation.
+          jobs=$(nproc)
+          echo "JOBS=$((jobs < 6 ? jobs : 6))" >> "$GITHUB_ENV"
+          echo "TMPDIR=$RUNNER_TEMP" >> "$GITHUB_ENV"
+          if [ "${{ runner.environment }}" = "self-hosted" ] && [ -d "$HOME/.local/share/mise/shims" ]; then
             echo "$HOME/.local/share/mise/shims" >> "$GITHUB_PATH"
           fi
       - name: Install Linux build tools and libraries
         run: |
-          if ! pkg-config --exists sdl3 shaderc harfbuzz opus dav1d || ! command -v rg >/dev/null 2>&1; then
+          if ! pkg-config --exists sdl3 shaderc harfbuzz opus dav1d ||
+             ! command -v patchelf >/dev/null || ! command -v rg >/dev/null || ! command -v clang-tidy >/dev/null; then
             if command -v apt-get >/dev/null 2>&1; then
               sudo apt-get update
               sudo apt-get install -y --no-install-recommends \
-                build-essential git cmake ninja-build ccache mold pkg-config python3 python3-yaml \
+                build-essential git cmake ninja-build ccache mold pkg-config patchelf python3 python3-yaml \
                 clang-tidy ripgrep vulkan-validationlayers \
                 zlib1g-dev libzstd-dev libopus-dev libdav1d-dev \
                 libsdl3-dev libshaderc-dev libharfbuzz-dev libfreetype-dev fonts-dejavu-core \
                 mesa-vulkan-drivers libvulkan1
             fi
           fi
-      - name: Ensure clang-tidy (GitHub-hosted fallback)
-        if: runner.environment != 'self-hosted'
-        run: |
-          if ! command -v clang-tidy >/dev/null 2>&1; then
-            sudo apt-get update
-            sudo apt-get install -y --no-install-recommends clang-tidy
-          fi
-      - name: Install pinned ripwire (GitHub-hosted fallback)
-        if: runner.environment != 'self-hosted'
+      - name: Install pinned ripwire when missing
+        if: matrix.lane == 'analysis' && github.event_name == 'pull_request'
         run: |
           if command -v ripwire >/dev/null 2>&1; then exit 0; fi
-          BIN="$HOME/.local/bin"
+          BIN="$RUNNER_TEMP/bin"
           mkdir -p "$BIN"
           tmp=$(mktemp -d)
           trap 'rm -rf "$tmp"' EXIT
@@ -86,28 +88,31 @@ jobs:
           echo "$BIN" >> "$GITHUB_PATH"
       - name: Configure ccache
         run: |
-          echo "CCACHE_COMPRESS=1" >> "$GITHUB_ENV"
-          echo "CCACHE_COMPRESSLEVEL=1" >> "$GITHUB_ENV"
-          echo "CCACHE_DEPEND=1" >> "$GITHUB_ENV"
-          echo "CCACHE_NOHASHDIR=1" >> "$GITHUB_ENV"
-          echo "CCACHE_BASEDIR=$GITHUB_WORKSPACE" >> "$GITHUB_ENV"
-          echo "CCACHE_SLOPPINESS=pch_defines,time_macros,include_file_mtime,include_file_ctime" >> "$GITHUB_ENV"
-          if [ "${{ runner.environment }}" = "self-hosted" ] && [ -d /cache/ccache ]; then
-            echo "CCACHE_DIR=/cache/ccache" >> "$GITHUB_ENV"
-          else
-            echo "CCACHE_MAXSIZE=2G" >> "$GITHUB_ENV"
-            echo "CCACHE_DIR=$GITHUB_WORKSPACE/.ccache" >> "$GITHUB_ENV"
-          fi
+          {
+            echo "CCACHE_COMPRESS=1"
+            echo "CCACHE_COMPRESSLEVEL=1"
+            echo "CCACHE_DEPEND=1"
+            echo "CCACHE_NOHASHDIR=1"
+            echo "CCACHE_BASEDIR=$GITHUB_WORKSPACE"
+            echo "CCACHE_SLOPPINESS=pch_defines,time_macros,include_file_mtime,include_file_ctime"
+            if [ "${{ runner.environment }}" = "self-hosted" ] && [ -d /cache/ccache ]; then
+              echo "CCACHE_DIR=/cache/ccache"
+            else
+              echo "CCACHE_MAXSIZE=2G"
+              echo "CCACHE_DIR=$GITHUB_WORKSPACE/.ccache"
+            fi
+          } >> "$GITHUB_ENV"
       - name: Cache ccache
-        if: runner.environment != 'self-hosted'
+        if: runner.environment != 'self-hosted' && matrix.lane != 'analysis'
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .ccache
-          key: ccache-${{ runner.os }}-linux-dev-${{ hashFiles('CMakeLists.txt', 'CMakePresets.json', 'cmake/**/*.cmake', '**/CMakeLists.txt') }}-${{ github.sha }}
+          key: ccache-${{ runner.os }}-linux-${{ matrix.lane }}-${{ hashFiles('CMakeLists.txt', 'CMakePresets.json', 'cmake/**/*.cmake', '**/CMakeLists.txt') }}-${{ github.sha }}
           restore-keys: |
-            ccache-${{ runner.os }}-linux-dev-${{ hashFiles('CMakeLists.txt', 'CMakePresets.json', 'cmake/**/*.cmake', '**/CMakeLists.txt') }}-
-            ccache-${{ runner.os }}-linux-dev-
+            ccache-${{ runner.os }}-linux-${{ matrix.lane }}-${{ hashFiles('CMakeLists.txt', 'CMakePresets.json', 'cmake/**/*.cmake', '**/CMakeLists.txt') }}-
+            ccache-${{ runner.os }}-linux-${{ matrix.lane }}-
       - name: Run fast static checks (hygiene, docs, luau, ast-grep)
+        if: matrix.lane == 'analysis'
         run: |
           make hygiene
           python3 -B tools/check_docs.py
@@ -118,42 +123,71 @@ jobs:
             ast-grep test --skip-snapshot-tests
             ast-grep scan --config sgconfig.yml
           fi
-      - name: Configure, build and test
-        env:
-          TMPDIR: ${{ runner.temp }}
+      - name: Configure Linux development targets
         run: |
           cmake --preset linux-dev \
             -DENGINE_SPLIT_DWARF=OFF \
             -DCMAKE_VERIFY_INTERFACE_HEADER_SETS=ON \
             -DCMAKE_C_COMPILER_LAUNCHER=ccache \
             -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
-          make test PRESET=linux-dev JOBS="$(nproc)" LOAD_LIMIT="$(nproc)"
+      - name: Build and test
+        if: matrix.lane == 'dev'
+        run: make test PRESET=linux-dev JOBS="$JOBS" LOAD_LIMIT=0
       - name: Verify interface header sets
-        run: cmake --build build/linux-dev --target all_verify_interface_header_sets -j "$(nproc)" -- -l "$(nproc)"
+        if: matrix.lane == 'interfaces'
+        run: cmake --build build/linux-dev --target all_verify_interface_header_sets -j "$JOBS"
       - name: Build and test standalone gameplay packages
-        run: make gameplay BENCH=0 JOBS="$(nproc)" LOAD_LIMIT="$(nproc)"
+        if: matrix.lane == 'interfaces'
+        run: make gameplay BENCH=0 JOBS="$JOBS" LOAD_LIMIT=0
       - name: clang-tidy changed files and quality delta
-        if: github.event_name == 'pull_request'
+        if: matrix.lane == 'analysis' && github.event_name == 'pull_request'
         run: |
+          # Generate headers included by the changed translation units without
+          # compiling the client and game a second time.
+          cmake --build build/linux-dev -j "$JOBS" --target \
+            engine/client/generated/embedded_shaders.hpp \
+            games/bof3/bridge/generated/games/bof3/mod_hook_table.h \
+            games/bof3/bridge/generated/games/bof3/disc_catalog.h
           if ! command -v clang-tidy >/dev/null 2>&1; then
             echo "clang-tidy is not installed on this runner" >&2
             exit 1
           fi
-          files=$(git diff --name-only --diff-filter=ACMR HEAD^1 HEAD -- 'engine/**/*.cpp' 'hosts/**/*.cpp' 'sdk/**/*.cpp' 'games/**/*.cpp' 'tests/**/*.cpp' 'engine/**/*.cc' 'hosts/**/*.cc' 'sdk/**/*.cc' 'games/**/*.cc' 'tests/**/*.cc')
-          if [ -z "$files" ]; then
-            echo "no changed C++ translation units"
-          else
-            while IFS= read -r file; do
-              [ -n "$file" ] || continue
-              clang-tidy -p build/linux-dev --quiet "$file"
-            done <<< "$files"
-          fi
-          ripwire . --quality-delta
+          clang-tidy --version
+          cmake -DBUILD_DIR=build/linux-dev -DTIDY_DB_ONLY=1 -P cmake/Lint.cmake
+          python3 - <<'PY' > "$RUNNER_TEMP/changed-tus"
+          import json, os, pathlib, subprocess, sys
+
+          db = pathlib.Path("build/linux-dev/.clang-tidy-db/compile_commands.json")
+          compiled = {os.path.relpath(row["file"]) for row in json.loads(db.read_text())}
+          changed = subprocess.check_output([
+              "git", "diff", "--name-only", "-z", "--diff-filter=ACMR", "HEAD^1", "HEAD",
+              "--", "engine", "hosts", "sdk", "games", "tests",
+          ])
+          for raw in changed.split(b"\0"):
+              path = os.fsdecode(raw)
+              if not path.endswith((".cpp", ".cc")):
+                  continue
+              if path not in compiled:
+                  if path.startswith(("engine/platform/win32/", "engine/rhi/webgl2/", "hosts/web/")):
+                      print(f"Outside the Linux target: {path}", file=sys.stderr)
+                      continue
+                  sys.exit(f"Missing Linux compile command for {path}")
+              # Match the production and test profiles selected by cmake/Lint.cmake.
+              config = "tests/.clang-tidy" if "tests" in pathlib.Path(path).parts else ".clang-tidy"
+              sys.stdout.buffer.write(os.fsencode(f"--config-file={config}") + b"\0" + raw + b"\0")
+          PY
+          xargs -0 -r -n2 -P "$JOBS" clang-tidy -p build/linux-dev/.clang-tidy-db --quiet < "$RUNNER_TEMP/changed-tus"
+          ripwire . --quality-delta=HEAD^1..HEAD
       - name: Show ccache statistics
         if: always()
         run: ccache -s
 
-  linux-asan:
+  linux-sanitizers:
+    name: linux-${{ matrix.sanitizer }}
+    strategy:
+      fail-fast: false
+      matrix:
+        sanitizer: [asan, tsan]
     if: >-
       ${{
         github.event_name != 'pull_request'
@@ -174,29 +208,30 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            build-essential git cmake ninja-build ccache mold pkg-config python3 python3-yaml ripgrep \
+            build-essential git cmake ninja-build ccache mold pkg-config patchelf python3 python3-yaml ripgrep \
             zlib1g-dev libzstd-dev libopus-dev libdav1d-dev \
             libsdl3-dev libshaderc-dev libharfbuzz-dev libfreetype-dev fonts-dejavu-core \
             mesa-vulkan-drivers libvulkan1
-      - name: Configure, build and test with ASan and UBSan
+      - name: Configure, build and test with ${{ matrix.sanitizer }}
         env:
           TMPDIR: ${{ runner.temp }}
         run: |
-          cmake --preset linux-asan \
+          cmake --preset linux-${{ matrix.sanitizer }} \
             -DCMAKE_C_COMPILER_LAUNCHER=ccache \
             -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
-          make asan JOBS="$(nproc)" LOAD_LIMIT="$(nproc)"
+          make ${{ matrix.sanitizer }} JOBS="$(nproc)" LOAD_LIMIT="$(nproc)"
       - name: Emit QA attestation
         if: always()
         run: |
           python3 tools/qa_attestation.py --tier tier2 \
-            --cmake-preset linux-asan --compiler clang \
-            --out build/qa/openbof.attestation.v1.json || true
+            --status "${{ job.status == 'success' && 'PASS' || 'FAIL' }}" \
+            --cmake-preset linux-${{ matrix.sanitizer }} --compiler "$(c++ --version | head -n 1)" --icd none \
+            --out build/qa/openbof.attestation.v1.json
       - name: Upload QA attestation
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: qa-attestation-linux-asan
+          name: qa-attestation-linux-${{ matrix.sanitizer }}
           path: build/qa/openbof.attestation.v1.json
           if-no-files-found: ignore
 
@@ -218,7 +253,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            build-essential git cmake ninja-build ccache mold pkg-config python3 python3-yaml \
+            build-essential git cmake ninja-build ccache mold pkg-config patchelf python3 python3-yaml \
             zlib1g-dev libzstd-dev libopus-dev libdav1d-dev \
             libsdl3-dev libshaderc-dev libharfbuzz-dev libfreetype-dev fonts-dejavu-core \
             mesa-vulkan-drivers libvulkan1 vulkan-validationlayers
@@ -228,12 +263,13 @@ jobs:
             -DCMAKE_C_COMPILER_LAUNCHER=ccache \
             -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
           cmake --build --preset linux-dev --target engine_rhi_gpu_tests -j "$(nproc)"
-          icd="$(ls /usr/share/vulkan/icd.d/*lvp*.json /usr/share/vulkan/icd.d/*lavapipe*.json 2>/dev/null | head -n 1)"
-          export VK_ICD_FILENAMES="$icd"
+          icd="$(find /usr/share/vulkan/icd.d \( -name '*lvp*.json' -o -name '*lavapipe*.json' \) -print -quit)"
+          export VK_ICD_FILENAMES="${icd:?Lavapipe ICD is missing}"
           export VK_INSTANCE_LAYERS="VK_LAYER_KHRONOS_validation"
           export VK_LAYER_ENABLES="VK_VALIDATION_FEATURE_ENABLE_GPU_ASSISTED_EXT"
           set -o pipefail
-          ctest --preset linux-dev -R engine_rhi_sdl_gpu_render --output-on-failure 2>&1 | tee build/vulkan-validation.log
+          ctest --preset linux-dev -R '^engine_rhi_sdl_gpu_render$' --no-tests=error --verbose \
+            2>&1 | tee build/vulkan-validation.log
           if grep -qE 'VUID-|Validation Error' build/vulkan-validation.log; then
             echo "Vulkan validation reported errors" >&2
             exit 1
@@ -242,8 +278,9 @@ jobs:
         if: always()
         run: |
           python3 tools/qa_attestation.py --tier tier2 \
-            --cmake-preset linux-dev --icd lavapipe \
-            --out build/qa/openbof.attestation.v1.json || true
+            --status "${{ job.status == 'success' && 'PASS' || 'FAIL' }}" \
+            --cmake-preset linux-dev --compiler "$(c++ --version | head -n 1)" --icd lavapipe \
+            --out build/qa/openbof.attestation.v1.json
       - name: Upload QA attestation
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9

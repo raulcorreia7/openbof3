@@ -7,32 +7,27 @@
     <link type="text/template" href="../components/toast_stack.rml" />
 </head>
 <body data-model="bof3_ui">
-    <div id="save-browser-panel" class="ui-panel">
+    <div style="position: absolute; top: 0; left: 50%; margin-left: -66.666667vh;
+                width: 133.333333vh; height: 100vh; pointer-events: none;">
+        <img data-for="tile : save.tiles" data-attr-src="tile.src" data-attr-rect="tile.rect"
+             style="position: absolute; pointer-events: none;"
+             data-style-left="tile.x / 3.2 + '%'" data-style-top="tile.y / 2.4 + '%'"
+             data-style-width="tile.w / 3.2 + '%'" data-style-height="tile.h / 2.4 + '%'" />
+    </div>
+    <div id="save-browser-panel" class="ui-panel" data-if="menu.text_layout &amp;&amp; save.ready">
         <div class="ui-panel-header">{{save.heading}} - {{save.port_label}}</div>
-        <div class="ui-meta-row">
-            <span class="ui-muted">{{save.status}}</span>
-            <span class="ui-badge">Slot: {{save.selected_slot}}</span>
-        </div>
-        <div class="ui-actions-row">
-            <button id="save-port-1" class="ui-touch-target" nav-up="auto" nav-down="save-browser-slots" nav-left="save-back" nav-right="save-port-2">Port 1</button>
-            <button id="save-port-2" class="ui-touch-target" nav-up="auto" nav-down="save-browser-slots" nav-left="save-port-1" nav-right="save-load-selected">Port 2</button>
-            <button id="save-load-selected" class="ui-touch-target ui-cta-focal" nav-up="auto" nav-down="save-browser-slots" nav-left="save-port-2" nav-right="save-delete-selected">Load Slot</button>
-            <button id="save-delete-selected" class="ui-touch-target" nav-up="auto" nav-down="save-browser-slots" nav-left="save-load-selected" nav-right="save-back">Delete</button>
-            <button id="save-back" class="ui-touch-target" nav-up="auto" nav-down="save-browser-slots" nav-left="save-delete-selected" nav-right="save-port-1">Back</button>
+        <div class="ui-help-bar">
+            <span>{{save.status}}</span>
+            <span class="ui-badge" data-if="save.selected_slot > 0">Slot {{save.selected_slot}}</span>
         </div>
         <div id="save-browser-slots">
-            <button data-for="slot : save_slots" data-action="save-slot-select" data-attr-value="slot.index" class="ui-item-row ui-touch-target" nav-up="save-load-selected" nav-down="auto" nav-left="auto" nav-right="auto">
+            <div data-for="slot : save_slots" class="ui-item-row" data-class-ui-row-selected="slot.index == save.selected_slot">
                 <span>Slot {{slot.index}}: {{slot.label}}</span>
-                <span class="ui-muted">{{slot.area_name}}</span>
-                <span class="ui-muted">{{slot.play_time}}</span>
-            </button>
+                <span class="ui-badge" data-if="slot.level > 0">Lv. {{slot.level}}</span>
+                <span class="ui-numeric">{{slot.play_time}}</span>
+            </div>
         </div>
     </div>
-    <div id="save-browser-toasts" class="ui-toast-stack" data-if="notifications.size > 0">
-        <div data-for="toast : notifications" class="ui-toast">
-            <div class="ui-badge">{{toast.severity}}</div>
-            <div>{{toast.title}}</div>
-        </div>
-    </div>
+    <ui-toast-stack id="save-browser-toasts" />
 </body>
 </rml>

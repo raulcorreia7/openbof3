@@ -1,6 +1,7 @@
 #include <bof3/data/prototype_schema.hpp>
 
 #include <algorithm>
+#include <bit>
 #include <cmath>
 #include <utility>
 
@@ -251,7 +252,7 @@ template <class T> [[nodiscard]] Value MakeIntArray(Span<const T> items) {
 }
 
 [[nodiscard]] Value ToJson(const CharacterPrototype& r) {
-    return Value{Value::Object{
+    Value::Object fields{
         {"id", MakeStr(r.id)},
         {"retail_index", MakeU64(r.retail_index)},
         {"name", MakeStr(r.name)},
@@ -267,7 +268,21 @@ template <class T> [[nodiscard]] Value MakeIntArray(Span<const T> items) {
         {"starting_equipment", MakeUintArray<u32>(r.starting_equipment)},
         {"resistances", MakeUintArray<u8>(r.resistances)},
         {"starting_skills", MakeUintArray<u32>(r.starting_skills)},
-    }};
+    };
+    if (r.combat_rates) {
+        const auto& rates = *r.combat_rates;
+        fields.emplace_back("combat_rates", Value{
+                                                Value::Object{
+                                                    {"willpower", MakeU64(rates.willpower)},
+                                                    {"surprise_chance", MakeU64(rates.surprise_chance)},
+                                                    {"reprisal_chance", MakeU64(rates.reprisal_chance)},
+                                                    {"critical_chance", MakeU64(rates.critical_chance)},
+                                                    {"evasion", MakeU64(rates.evasion)},
+                                                    {"accuracy", MakeU64(rates.accuracy)},
+                                                },
+                                            });
+    }
+    return Value{std::move(fields)};
 }
 
 [[nodiscard]] Value ToJson(const AreaPrototype& r) {
@@ -308,9 +323,8 @@ template <class T> [[nodiscard]] Value MakeIntArray(Span<const T> items) {
 }
 
 void HashU64(::core::SHA256Hasher& h, u64 v) noexcept {
-    byte buf[8]{};
-    for (usize i = 0u; i < 8u; ++i) buf[i] = static_cast<byte>((v >> (i * 8u)) & 0xFFu);
-    h.Update(ByteSpan{buf, 8u});
+    if constexpr (std::endian::native == std::endian::big) v = std::byteswap(v);
+    h.Update(std::as_bytes(std::span{&v, 1u}));
 }
 
 void HashStr(::core::SHA256Hasher& h, StrView s) noexcept {
@@ -319,32 +333,35 @@ void HashStr(::core::SHA256Hasher& h, StrView s) noexcept {
 }
 
 void HashJson(::core::SHA256Hasher& h, const Value& v) {
+    // These discriminants are part of the persisted catalog digest.
+    enum class Kind : u8 { Null, Bool, Signed, Unsigned, Float, Text, Array, Object };
+    const auto tag = [&](Kind kind) { HashU64(h, std::to_underlying(kind)); };
     if (v.IsNull()) {
-        HashU64(h, 0u);
+        tag(Kind::Null);
     } else if (const auto b = v.AsBool(); b.has_value()) {
-        HashU64(h, 1u);
+        tag(Kind::Bool);
         HashU64(h, *b ? 1u : 0u);
     } else if (v.IsInt()) {
-        HashU64(h, 2u);
+        tag(Kind::Signed);
         HashU64(h, static_cast<u64>(v.AsI64().value_or(0)));
     } else if (v.IsUint()) {
-        HashU64(h, 3u);
+        tag(Kind::Unsigned);
         HashU64(h, v.AsU64().value_or(0u));
     } else if (v.IsNumber()) {
-        HashU64(h, 4u);
+        tag(Kind::Float);
         const f64 d = v.AsF64().value_or(0.0);
         u64 bits = 0u;
         std::memcpy(&bits, &d, sizeof(bits));
         HashU64(h, bits);
     } else if (const auto s = v.AsString(); s.has_value()) {
-        HashU64(h, 5u);
+        tag(Kind::Text);
         HashStr(h, *s);
     } else if (const auto* arr = v.AsArray(); arr != nullptr) {
-        HashU64(h, 6u);
+        tag(Kind::Array);
         HashU64(h, arr->size());
         for (const Value& elem : *arr) HashJson(h, elem);
     } else if (const auto* obj = v.AsObject(); obj != nullptr) {
-        HashU64(h, 7u);
+        tag(Kind::Object);
         std::vector<const std::pair<Str, Value>*> sorted;
         sorted.reserve(obj->size());
         for (const auto& kv : *obj) sorted.push_back(&kv);
@@ -853,9 +870,8 @@ void PrototypeCatalog::SyncFromPrototypeDb(const sim::PrototypeDb& db) {
                 }
             }
             const Value val{std::move(obj)};
-            SyncTypedFromJson(cat, id, val);
             EnsureWritablePipelineStage();
-            (void)m_pipeline.Extend(cat, id, val);
+            if (m_pipeline.Extend(cat, id, val)) SyncTypedFromJson(cat, id, val);
         }
     }
 

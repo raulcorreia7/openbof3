@@ -188,7 +188,7 @@ using M = SliceRow<&ClientSettings::mods>;
 using S = SliceRow<&ClientSettings::assist>;
 using D = SliceRow<&ClientSettings::debug>;
 
-constexpr std::array<BuiltinDef, 70u> kVideoSpecs = {{
+constexpr std::array<BuiltinDef, 71u> kVideoSpecs = {{
     V::Choice<&VideoSettings::internal_res>("video.internal_res", kInternalResChoices, true, 0,
                                             static_cast<i64>(kMaxInternalResSetting)),
     V::Int<&VideoSettings::window_width>("video.window_width", 0, static_cast<i32>(kMaxWindowDimension)),
@@ -261,6 +261,7 @@ constexpr std::array<BuiltinDef, 70u> kVideoSpecs = {{
                                         IntNormalizerKind::FrameLimit),
     V::Bool<&VideoSettings::decoupled_render>("video.decoupled_render"),
     V::Bool<&VideoSettings::precise_geometry>("video.precise_geometry"),
+    V::Bool<&VideoSettings::camera_lock>("video.camera_lock"),
     V::Choice<&VideoSettings::motion_interpolation>("video.motion_interpolation", kMotionChoices),
 }};
 
@@ -325,7 +326,15 @@ constexpr std::array<BuiltinDef, 39u> kGameplaySpecs = {{
     G::String<&GameplaySettings::save_slot2>("gameplay.save_slot2"),
 }};
 
-constexpr std::array<BuiltinDef, 9u> kUiSpecs = {{
+constexpr std::array<BuiltinChoiceDef, 3u> kMenuBackends = {{
+    {"auto", "Auto", static_cast<i32>(MenuBackend::Auto)},
+    {"classic", "Classic", static_cast<i32>(MenuBackend::Classic)},
+    {"modern", "Modern", static_cast<i32>(MenuBackend::Modern)},
+}};
+constexpr std::array<BuiltinDef, 12u> kUiSpecs = {{
+    U::Choice<&UiSettings::menu_backend>("ui.menu_backend", kMenuBackends),
+    U::Bool<&UiSettings::high_contrast>("ui.high_contrast"),
+    U::Bool<&UiSettings::safe_clamp_16x9>("ui.safe_clamp_16x9"),
     U::Bool<&UiSettings::flash_reduction>("ui.flash_reduction"),
     U::Choice<&UiSettings::metrics_hud_mode>("ui.metrics_hud_mode", kMetricsHudChoices),
     U::Int<&UiSettings::hud_opacity>("ui.hud_opacity", kMinHudOpacity, kMaxHudOpacity),

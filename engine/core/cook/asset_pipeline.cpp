@@ -25,14 +25,6 @@ constexpr f64 kMsPerSecond = 1000.0;
 constexpr StrView kKeySeparator = "\x1F";
 constexpr usize kBinaryHeaderBytes = 16u;
 constexpr usize kMaxCompressedCacheBytes = 512u * 1024u * 1024u;
-constexpr std::array<byte, 4u> kZstdFrameMagic{byte{0x28u}, byte{0xB5u}, byte{0x2Fu}, byte{0xFDu}};
-constexpr std::array<byte, 4u> kZlibFallbackMagic{byte{'O'}, byte{'B'}, byte{'Z'}, byte{'1'}};
-
-[[nodiscard]] bool HasCompressedCacheMagic(ByteSpan blob) noexcept {
-    if (blob.size() < 4u) return false;
-    return std::memcmp(blob.data(), kZstdFrameMagic.data(), kZstdFrameMagic.size()) == 0 ||
-           std::memcmp(blob.data(), kZlibFallbackMagic.data(), kZlibFallbackMagic.size()) == 0;
-}
 
 void HashField(Blake3& hasher, StrView field) noexcept {
     hasher.Update(field);
@@ -153,12 +145,21 @@ private:
     return pairs;
 }
 
-void WriteMetadataObject(json::Writer& writer, const ankerl::unordered_dense::map<Str, Str>& meta) {
-    writer.BeginObject();
-    for (const auto& [k, v] : SortedMetadata(meta)) {
-        writer.Key(k).value(v);
+// A source digest describes bytes. Processors also consume the path, layout and metadata.
+[[nodiscard]] Str HashAssetDependencies(const RawExtractedAsset& input) {
+    std::vector<byte> fields;
+    AppendBinaryStr(fields, input.dep_hash);
+    AppendBinaryStr(fields, NormalizeVirtualPath(input.virtual_path));
+    AppendBinaryStr(fields, input.mime_or_format);
+    AppendLe(fields, input.width);
+    AppendLe(fields, input.height);
+    AppendLe(fields, input.sample_rate);
+    AppendLe(fields, input.channels);
+    for (const auto& [key, value] : SortedMetadata(input.metadata)) {
+        AppendBinaryStr(fields, key);
+        AppendBinaryStr(fields, value);
     }
-    writer.EndObject();
+    return Blake3::Hex(fields);
 }
 
 void WriteRecordJson(json::Writer& writer, const CookedAssetRecord& rec, const CookedAssetArtifact* artifact) {
@@ -173,8 +174,9 @@ void WriteRecordJson(json::Writer& writer, const CookedAssetRecord& rec, const C
     writer.Key("applied_stages").BeginArray();
     for (const auto& stage : rec.applied_stages) writer.value(stage);
     writer.EndArray();
-    writer.Key("metadata");
-    WriteMetadataObject(writer, rec.metadata);
+    writer.Key("metadata").BeginObject();
+    for (const auto& [key, value] : SortedMetadata(rec.metadata)) writer.Key(key).value(value);
+    writer.EndObject();
     if (artifact != nullptr) {
         writer.Key("payload_hex").value(EncodeHex(artifact->cooked_bytes));
     }
@@ -286,6 +288,8 @@ void StartupAssetCooker::ClearPostProcessors() noexcept {
 
 Str StartupAssetCooker::StageChainHash() const {
     Blake3 hasher;
+    // Warm boots bypass per-asset lookup. Invalidate indexes built with the former byte-only identity.
+    HashField(hasher, "asset-descriptor-v1");
     for (const auto& proc : m_processors) {
         HashField(hasher, proc->StageId());
         HashField(hasher, proc->StageVersion());
@@ -355,18 +359,19 @@ CookedAssetRecord StartupAssetCooker::MakeRecord(const RawExtractedAsset& input,
 }
 
 Expected<CookedAssetRecord, Str> StartupAssetCooker::CookOneAsset(const RawExtractedAsset& raw,
-                                                                  StrView pipeline_version, CookStepStats& stats) {
-    const Str src_hash = raw.source_hash.empty() ? Blake3::Hex(raw.raw_bytes) : raw.source_hash;
-    const AssetCookKey key{src_hash, Str{pipeline_version}, StageConfigHashFor(raw.kind), raw.dep_hash};
+                                                                  StrView pipeline_version, CookStepStats& stats,
+                                                                  bool force) {
+    const AssetCookKey key{raw.source_hash.empty() ? Blake3::Hex(raw.raw_bytes) : raw.source_hash,
+                           Str{pipeline_version}, StageConfigHashFor(raw.kind), HashAssetDependencies(raw)};
     const Str comp_key = key.ComputeCompositeKey();
     stats.stage_name.clear();
     stats.phase = "cache_hit";
 
     auto it = m_artifact_cache.find(comp_key);
-    if (it == m_artifact_cache.end()) {
+    if (force || it == m_artifact_cache.end()) {
         auto cooked = RunStages(raw, stats.stage_name);
         if (!cooked) return std::unexpected(std::move(cooked.error()));
-        it = m_artifact_cache.emplace(comp_key, std::move(*cooked)).first;
+        it = m_artifact_cache.insert_or_assign(comp_key, std::move(*cooked)).first;
         ++stats.cooked_count;
         stats.phase = "process";
     } else {
@@ -530,12 +535,9 @@ std::vector<byte> StartupAssetCooker::SerializeCacheIndexBinaryCompressed() cons
 
 Expected<void, Str> StartupAssetCooker::LoadCacheIndexBinary(ByteSpan binary_blob) {
     std::vector<byte> decompressed_storage;
-    if (HasCompressedCacheMagic(binary_blob)) {
-        auto inflated = io::ZstdDecompress(binary_blob, kMaxCompressedCacheBytes);
-        if (!inflated) return std::unexpected(Str{"binary cache index zstd decompression failed"});
-        decompressed_storage = std::move(*inflated);
-        binary_blob = ByteSpan{decompressed_storage};
-    }
+    const auto decoded = io::DecodeStatePayload(binary_blob, decompressed_storage, kMaxCompressedCacheBytes);
+    if (!decoded) return std::unexpected(Str{"binary cache index decompression failed"});
+    binary_blob = *decoded;
 
     if (binary_blob.size() < kBinaryHeaderBytes + kBlake3DigestSize) {
         return std::unexpected(Str{"binary cache index truncated"});
@@ -690,23 +692,14 @@ Expected<CookedAssetRecord, Str> StartupAssetCooker::RecookAsset(IGameAssetExtra
     if (!ext_res) return std::unexpected(std::move(ext_res.error()));
     if (!found) return std::unexpected(Str{"asset not found in extractor: "} + target);
 
-    const Str src_hash = found->source_hash.empty() ? Blake3::Hex(found->raw_bytes) : found->source_hash;
-    const AssetCookKey key{src_hash, Str{extractor.PipelineVersion()}, StageConfigHashFor(found->kind),
-                           found->dep_hash};
-    const Str comp_key = key.ComputeCompositeKey();
-    Str last_stage;
-
-    if (force || !m_artifact_cache.contains(comp_key)) {
-        auto cooked = RunStages(*found, last_stage);
-        if (!cooked) return std::unexpected(std::move(cooked.error()));
-        m_artifact_cache[comp_key] = std::move(*cooked);
-    }
-    auto rec = MakeRecord(*found, m_artifact_cache.at(comp_key), key, comp_key);
-    auto it = std::ranges::find_if(m_catalog, [&](const auto& r) { return r.virtual_path == rec.virtual_path; });
+    CookStepStats stats{};
+    auto rec = CookOneAsset(*found, extractor.PipelineVersion(), stats, force);
+    if (!rec) return rec;
+    auto it = std::ranges::find(m_catalog, rec->virtual_path, &CookedAssetRecord::virtual_path);
     if (it != m_catalog.end()) {
-        *it = rec;
+        *it = *rec;
     } else {
-        m_catalog.push_back(rec);
+        m_catalog.push_back(*rec);
         std::ranges::sort(m_catalog, [](const auto& a, const auto& b) { return a.virtual_path < b.virtual_path; });
     }
     return rec;

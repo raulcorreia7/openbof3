@@ -1,5 +1,6 @@
 #include <engine/core/hash.hpp>
 #include <engine/core/random/rng.hpp>
+#include <engine/core/vfs/path.hpp>
 #include <engine/core/vfs/vfs.hpp>
 #include <engine/sim/luau_sandbox.hpp>
 
@@ -254,16 +255,12 @@ bool IsUnsafeRequirePath(StrView path) noexcept {
 }
 
 Str NormalizeRequirePath(StrView raw) {
-    Str out;
-    out.reserve(raw.size());
-    for (const char ch : raw) {
-        out.push_back((ch == '.' || ch == '\\') ? '/' : ch);
-    }
+    auto out = io::NormalizePath(raw);
+    if (!out) return {};
+    std::ranges::replace(*out, '.', '/');
     constexpr StrView kLuauSuffix = "/luau";
-    if (out.ends_with(kLuauSuffix)) {
-        out.resize(out.size() - kLuauSuffix.size());
-    }
-    return out;
+    if (out->ends_with(kLuauSuffix)) out->resize(out->size() - kLuauSuffix.size());
+    return std::move(*out);
 }
 
 Opt<Str> LoadRequireSource(const io::Mount& mount, StrView normalized, usize max_bytes) {
@@ -335,6 +332,7 @@ bool ExecuteSafeRequire(lua_State* l, const SafeRequireContext& ctx, StrView pat
     }
 
     const Str key = NormalizeRequirePath(path);
+    if (key.empty()) return PushLuaErrorMessage(l, "sandbox: blocked unsafe require path");
     if (const auto cached = ctx.require_cache->find(key); cached != ctx.require_cache->end()) {
         lua_getref(l, cached->second);
         return true;

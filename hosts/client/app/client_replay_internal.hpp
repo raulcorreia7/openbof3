@@ -61,8 +61,7 @@ struct ClientReplaySession {
     Str save_snapshot_path;
     u32 max_frames = 0u;
     u64 host_tick = 0u;
-    u64 pre_tick_sim_tick = 0u;
-    bool has_pre_tick_sim_tick = false;
+    Opt<u64> pre_tick_sim_tick;
     bool stop_requested = false;
     bool golden_failed = false;
 
@@ -91,7 +90,6 @@ void SetReplayExitCode(int code) noexcept;
 
 // Oracle digest & golden verification helpers (defined in client_oracle.cpp).
 [[nodiscard]] Opt<u64> QueryLiveSimTick(const sim::GameHost* host, const sim::HostBridge& bridge);
-void QueryLiveReplayWorld(const sim::GameHost* host, const sim::HostBridge& bridge, Str& out_mode, Str& out_area);
 void OpenOracleStreams(ClientReplaySession& session, const Options& options);
 void StepOracleTick(ClientReplaySession& session, sim::GameHost& host, const sim::HostBridge& bridge,
                     const core::RNGHub& rng);

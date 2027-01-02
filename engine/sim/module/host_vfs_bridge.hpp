@@ -1,13 +1,18 @@
 #pragma once
 
+#include <engine/core/i18n/catalog.hpp>
 #include <engine/core/strings.hpp>
 #include <engine/core/vfs/async_vfs.hpp>
 #include <engine/sim/game_host.hpp>
 #include <engine/sim/host_bridge.hpp>
 
+#include <memory>
 #include <vector>
 
 namespace sim {
+
+class LuauHost;
+class PrototypeDb;
 
 struct GameplayCliOptions {
     core::Str precision;
@@ -53,6 +58,22 @@ enum class CliOptionParseResult : core::u8 {
 [[nodiscard]] bool VfsReadRangeSnapshot(const io::Vfs& vfs, core::cstr path, core::u64 offset, core::u8* out,
                                         core::usize capacity, core::usize* out_size);
 void BindBridgeVfs(HostBridge& bridge, io::AsyncVFS& vfs) noexcept;
+
+// Borrows the module's host services. Only a pinned, single-component mods/<id> prefix is accepted.
+[[nodiscard]] std::shared_ptr<const io::Mount> OpenScriptPack(const contract::HostServiceTable* services,
+                                                              core::StrView prefix);
+
+// Read only explicitly mounted packs. Callers publish the table after all reload stages succeed.
+[[nodiscard]] core::Expected<core::i18n::StringTable, core::Str>
+ReadPackTranslations(const contract::HostServiceTable* services, core::Span<const core::Str> entries,
+                     core::StrView locale);
+
+// A reload request can confirm the host's order, never substitute a list of arbitrary VFS paths.
+[[nodiscard]] core::Expected<std::vector<core::Str>, core::Str>
+ReadScriptPackOrder(const contract::HostServiceTable* services, core::Span<const contract::StrView> requested);
+[[nodiscard]] core::Expected<void, core::Str> ActivateScriptPacks(const contract::HostServiceTable* services,
+                                                                  core::Span<const core::Str> entries, LuauHost& luau,
+                                                                  std::unique_ptr<PrototypeDb>& baseline);
 
 [[nodiscard]] CliOptionParseResult TryParseGameplayCliOption(core::StrView flag, core::StrView value,
                                                              GameplayCliOptions& opts, core::Str& error_out,

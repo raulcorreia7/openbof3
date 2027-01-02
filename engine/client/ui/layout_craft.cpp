@@ -18,16 +18,16 @@ constexpr f32 kWcagLuminanceGreen = 0.7152f;
 constexpr f32 kWcagLuminanceBlue = 0.0722f;
 constexpr f32 kWcagContrastOffset = 0.05f;
 
-// Canonical royal-blue beveled chrome palette tokens.
-constexpr Vec3 kClassicRoyalBgSurface{0.06f, 0.16f, 0.44f};
-constexpr Vec3 kClassicRoyalBgElevated{0.10f, 0.24f, 0.58f};
-constexpr Vec3 kClassicRoyalTextPrimary{1.0f, 1.0f, 1.0f};
-constexpr Vec3 kClassicRoyalTextSecondary{0.86f, 0.91f, 0.98f};
-constexpr Vec3 kClassicRoyalAccent{1.0f, 0.90f, 0.50f};
-constexpr Vec3 kClassicRoyalHairline{0.90f, 0.93f, 0.99f};
-constexpr f32 kClassicRoyalHairlineAlpha = 0.78f;
-constexpr Vec3 kClassicRoyalFocusPill{1.0f, 0.95f, 0.66f};
-constexpr f32 kClassicRoyalSurfaceAlpha = 0.95f;
+// Neutral chrome keeps the game palette separate from settings.
+constexpr Vec3 kChromeBgSurface{0.09f, 0.09f, 0.09f};
+constexpr Vec3 kChromeBgElevated{0.15f, 0.15f, 0.15f};
+constexpr Vec3 kChromeTextPrimary{1.0f, 1.0f, 1.0f};
+constexpr Vec3 kChromeTextSecondary{0.82f, 0.82f, 0.82f};
+constexpr Vec3 kChromeAccent{0.93f, 0.93f, 0.93f};
+constexpr Vec3 kChromeHairline{0.85f, 0.85f, 0.85f};
+constexpr f32 kChromeHairlineAlpha = 0.78f;
+constexpr Vec3 kChromeFocusPill{1.0f, 1.0f, 1.0f};
+constexpr f32 kChromeSurfaceAlpha = 0.95f;
 
 // Surface geometry tokens per density.
 constexpr f32 kModernCornerRadiusPx = 10.0f;
@@ -210,15 +210,15 @@ f32 ComputeWcagContrastRatio(Vec3 fg_srgb, Vec3 bg_srgb) noexcept {
 }
 
 ThemePalette ResolveThemePalette(UiThemePreset) noexcept {
-    return {.bg_surface = kClassicRoyalBgSurface,
-            .bg_elevated = kClassicRoyalBgElevated,
-            .text_primary = kClassicRoyalTextPrimary,
-            .text_secondary = kClassicRoyalTextSecondary,
-            .accent = kClassicRoyalAccent,
-            .hairline_rgb = kClassicRoyalHairline,
-            .hairline_alpha = kClassicRoyalHairlineAlpha,
-            .focus_pill_rgb = kClassicRoyalFocusPill,
-            .surface_alpha = kClassicRoyalSurfaceAlpha};
+    return {.bg_surface = kChromeBgSurface,
+            .bg_elevated = kChromeBgElevated,
+            .text_primary = kChromeTextPrimary,
+            .text_secondary = kChromeTextSecondary,
+            .accent = kChromeAccent,
+            .hairline_rgb = kChromeHairline,
+            .hairline_alpha = kChromeHairlineAlpha,
+            .focus_pill_rgb = kChromeFocusPill,
+            .surface_alpha = kChromeSurfaceAlpha};
 }
 
 SurfaceStyleTokens ResolveSurfaceStyle(LayoutDensityStyle density, UiThemePreset theme) noexcept {

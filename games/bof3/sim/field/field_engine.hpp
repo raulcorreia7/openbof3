@@ -197,7 +197,6 @@ private:
     PartyGather m_gather{};
     u16 m_area_id = 0u;
     u16 m_game_flags = 0u;
-    u16 m_walk_flags = 0u;
 };
 
 enum class FieldRejectReason : u8 {

@@ -3,8 +3,6 @@
 #include <engine/core/toml/toml.hpp>
 #include <engine/core/utf8.hpp>
 #include <engine/modding/pack_planner.hpp>
-#include <engine/platform/fs/directory_mount.hpp>
-#include <engine/platform/zip/file_mount.hpp>
 
 #include <charconv>
 #include <filesystem>
@@ -27,7 +25,8 @@ bool MatchValueArg(int argc, char** argv, int& index, StrView flag, StrView& out
 
 void PrintUsage(cstr program) {
     std::cout << "Usage: " << program
-              << " --pack <dir> [--disc|--source <path>] [--save-dir <dir>] [--game <lib.so>] "
+              << " --pack <dir|archive> [--pack <dir|archive> ...] [--disc|--source <path>] [--save-dir <dir>] [--game "
+                 "<lib.so>] "
                  "[--provider <lib=src>] [--difficulty off|classic|balanced|dynamic|challenge|overdrive] "
                  "[--dragon-tier 0..20] [--vanilla] [--precision retail|modern] [--ticks|--frames N] "
                  "[--seed N] [--input <file>] [--record-input <file>] [--mcr <file>] "
@@ -88,7 +87,7 @@ bool ApplyValueArg(int argc, char** argv, int& index, HostOptions& opts, Opt<int
         return true;
     }
     if (MatchValueArg(argc, argv, index, "--pack", value)) {
-        opts.pack_dir = Str(value);
+        opts.pack_paths.emplace_back(value);
         return true;
     }
     if (MatchValueArg(argc, argv, index, "--disc", value) || MatchValueArg(argc, argv, index, "--source", value)) {
@@ -195,10 +194,22 @@ void ApplyCrashMetaToml(const fs::path& crash_dir, HostOptions& opts) {
     }
 }
 
+[[nodiscard]] std::vector<Str> LaunchPackPaths(const core::toml::Table& table) {
+    std::vector<Str> paths;
+    if (const auto* entries = table.GetArray("packs")) {
+        for (const auto& entry : *entries) {
+            if (const auto path = entry.AsString(); path && !path->empty()) paths.emplace_back(*path);
+        }
+    } else if (const auto path = table.GetString("pack"); path && !path->empty()) {
+        paths.emplace_back(*path);
+    }
+    return paths;
+}
+
 void ApplyLaunchContextToml(const fs::path& crash_dir, HostOptions& opts) {
     const auto parsed = ParseOptionalTomlFile(crash_dir / "launch_context.toml");
     if (!parsed.has_value()) return;
-    ApplyStringIfEmpty(*parsed, "pack", opts.pack_dir);
+    if (opts.pack_paths.empty()) opts.pack_paths = LaunchPackPaths(*parsed);
     ApplyStringIfEmpty(*parsed, "game", opts.game_lib);
     ApplyStringIfEmpty(*parsed, "disc", opts.disc_source);
     if (const auto van = parsed->GetBool("vanilla"); van.has_value() && *van) opts.vanilla = true;
@@ -245,8 +256,8 @@ Opt<int> ParseHostOptions(int argc, char** argv, HostOptions& opts) {
 
     if (!ApplyCrashReplayBundle(opts)) return 2;
 
-    if (opts.pack_dir.empty()) {
-        std::cerr << "headless: --pack <dir> is required\n";
+    if (opts.pack_paths.empty()) {
+        std::cerr << "headless: --pack <dir|archive> is required\n";
         return 2;
     }
     Str policy_err{};
@@ -257,15 +268,35 @@ Opt<int> ParseHostOptions(int argc, char** argv, HostOptions& opts) {
     return std::nullopt;
 }
 
-bool LoadModScripts(const io::Mount& mount, const Str& pack_id, usize max_script_bytes,
-                    sim::ModScriptSet& mod_scripts) {
-    mod_scripts.mod_id = pack_id;
-    for (const auto& [stem, destination] :
-         {std::pair{"data", &mod_scripts.data_luau}, std::pair{"data-updates", &mod_scripts.data_updates_luau},
-          std::pair{"data-final-fixes", &mod_scripts.data_final_fixes_luau},
-          std::pair{"control", &mod_scripts.control_luau}}) {
-        if (auto script = modding::PackPlanner::FindPackScript(mount, stem, max_script_bytes)) {
-            *destination = std::move(*script);
+bool LoadHostScripts(const modding::StagedMountStack& staged, sim::LuauHost& luau) {
+    std::vector<sim::ModScriptSet> ordered;
+    bool has_control = false;
+    for (const auto& entry : staged.entries) {
+        if (!entry.AllowsScripts()) continue;
+        auto& scripts = ordered.emplace_back();
+        scripts.mod_id = entry.id;
+        for (const auto& [stem, destination] : {
+                 std::pair{"data", &scripts.data_luau},
+                 std::pair{"data-updates", &scripts.data_updates_luau},
+                 std::pair{"data-final-fixes", &scripts.data_final_fixes_luau},
+                 std::pair{"control", &scripts.control_luau},
+             }) {
+            if (auto script = modding::PackPlanner::FindPackScript(entry, stem, sim::kDefaultLuauMaxScriptBytes)) {
+                *destination = std::move(*script);
+            }
+        }
+        has_control |= !scripts.control_luau.empty();
+        luau.SetModMount(entry.id, entry.mount);
+    }
+    if (auto data = luau.RunStage1Data(ordered); !data) {
+        std::cerr << "headless: data stage failed: " << data.error().message << '\n';
+        return false;
+    }
+    luau.Prototypes().Freeze();
+    if (has_control) {
+        if (auto control = luau.RunStage2Control(ordered); !control) {
+            std::cerr << "headless: control.luau failed: " << control.error().message << '\n';
+            return false;
         }
     }
     return true;

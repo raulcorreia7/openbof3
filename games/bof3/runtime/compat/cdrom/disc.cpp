@@ -1,5 +1,7 @@
 #include "compat/cdrom/disc.h"
 
+#include <engine/core/vfs/source.hpp>
+
 #include "compat/cdrom/disc_catalog.h"
 #include "compat/compat_platform.hpp"
 
@@ -12,7 +14,7 @@
 #include <span>
 #include <vector>
 
-#if defined(_WIN32)
+#ifdef _WIN32
   #include <io.h>
   #include <sys/stat.h>
 #else
@@ -28,7 +30,7 @@ constexpr usize kReadFileInitialReserveLimit = usize{1024u} * 1024u;
 bool IsRegularFilePath(StrView path) noexcept {
     if (path.empty()) return false;
     const Str owned(path);
-#if defined(_WIN32)
+#ifdef _WIN32
     struct _stat64 st{};
     return ::_stat64(owned.c_str(), &st) == 0 && (st.st_mode & _S_IFREG) != 0;
 #else
@@ -40,7 +42,7 @@ bool IsRegularFilePath(StrView path) noexcept {
 bool IsDirectoryPath(StrView path) noexcept {
     if (path.empty()) return false;
     const Str owned(path);
-#if defined(_WIN32)
+#ifdef _WIN32
     struct _stat64 st{};
     return ::_stat64(owned.c_str(), &st) == 0 && (st.st_mode & _S_IFDIR) != 0;
 #else
@@ -104,8 +106,8 @@ DiscFolder InspectFolder(StrView folder, StrView boot_exe) {
         }
     };
 
-#if defined(_WIN32)
-    struct _finddata64_t fd{};
+#ifdef _WIN32
+    ::__finddata64_t fd{};
     const Str pattern = JoinPath(folder_str, "*");
     const iptr handle = ::_findfirst64(pattern.c_str(), &fd);
     if (handle == -1) return {};
@@ -182,6 +184,10 @@ bool FitsSerialAt(StrView text, usize at) noexcept {
 
 bool HoldsExtractedDisc(StrView folder, StrView boot_exe) {
     return InspectFolder(folder, boot_exe).complete;
+}
+
+std::unique_ptr<io::ByteSource> IDiscSource::OpenFileRange(StrView) {
+    return {};
 }
 
 std::optional<std::vector<u8>> IDiscSource::ReadFile(StrView path) {

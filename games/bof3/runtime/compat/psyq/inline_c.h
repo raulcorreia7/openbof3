@@ -6,6 +6,7 @@
 #include "precision.h"
 
 #include <stdint.h>
+#include <string.h>
 
 PSYQ_EXTERN_C_BEGIN
 
@@ -15,7 +16,14 @@ void PsxBackend_GteCommand(unsigned int cmd);
 
 PSYQ_EXTERN_C_END
 
-#define PSYQ_GTE_WORD(p, i) (((const uint32_t*)(p))[i])
+// GTE words can span two 16-bit fields in an unaligned vertex or screen packet.
+static inline uint32_t PsxGteLoadWord(const void* src, unsigned index) {
+    uint32_t word;
+    memcpy(&word, (const unsigned char*)src + index * sizeof(word), sizeof(word));
+    return word;
+}
+
+#define PSYQ_GTE_WORD(p, i) PsxGteLoadWord((p), (i))
 
 #define gte_ldv0(r0)                                                                                                   \
     (PsxBackend_GteDataWrite(0, PSYQ_GTE_WORD(r0, 0)), PsxBackend_GteDataWrite(1, PSYQ_GTE_WORD(r0, 1)))
@@ -37,7 +45,7 @@ PSYQ_EXTERN_C_END
 
 static inline uint32_t StoreScreenSingle(void* dst, unsigned fifo_index) {
     const uint32_t value = PsxBackend_GteDataRead(12U + fifo_index);
-    *(uint32_t*)dst = value;
+    memcpy(dst, &value, sizeof(value));
     StoreProjectionSingle(dst, fifo_index);
     return value;
 }
@@ -48,10 +56,9 @@ static inline uint32_t StoreScreenSingle(void* dst, unsigned fifo_index) {
 #define gte_stsxy(r0) StoreScreenSingle((r0), 2U)
 
 static inline uint32_t StoreScreenTriple(void* first, void* second, void* third) {
-    *(uint32_t*)first = PsxBackend_GteDataRead(12);
-    *(uint32_t*)second = PsxBackend_GteDataRead(13);
-    const uint32_t last = PsxBackend_GteDataRead(14);
-    *(uint32_t*)third = last;
+    StoreScreenSingle(first, 0U);
+    StoreScreenSingle(second, 1U);
+    const uint32_t last = StoreScreenSingle(third, 2U);
     StoreProjection(first);
     return last;
 }

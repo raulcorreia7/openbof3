@@ -14,8 +14,9 @@
 #include <vector>
 
 namespace core {
+struct DecodedTextureMip;
 class JobSystem;
-}
+} // namespace core
 
 namespace rhi {
 class ShaderCache;
@@ -341,14 +342,17 @@ struct Texture {
     TextureHandle handle{};
     UVec2 size{};
     TextureFormat format = TextureFormat::RGBA8Unorm;
+    u32 mip_levels = 1u;
     TextureAssetKey cached_key{};
     bool repeat = false;
     bool pixel_art = false;
 
-    bool Resize(Device& device, UVec2 extent, bool target, TextureFormat next_format = TextureFormat::RGBA8Unorm);
+    bool Resize(Device& device, UVec2 extent, bool target, TextureFormat next_format = TextureFormat::RGBA8Unorm,
+                u32 levels = 1u);
     bool Upload(Device& device, const sim::RenderImage& image);
     bool UploadAsset(Device& device, TextureAssetKey key, UVec2 extent, ByteSpan data,
-                     TextureFormat next_format = TextureFormat::RGBA8Unorm);
+                     TextureFormat next_format = TextureFormat::RGBA8Unorm,
+                     Span<const core::DecodedTextureMip> additional_mips = {});
 };
 
 struct Glyph {

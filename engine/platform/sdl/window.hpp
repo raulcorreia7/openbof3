@@ -149,6 +149,13 @@ public:
 
 private:
     static constexpr usize kMaxScancodes = 512u;
+    struct EventPump;
+
+    void RefreshWindowMetrics() noexcept;
+    void SetDrawableSize(i32 width, i32 height) noexcept;
+    void OpenGamepads();
+    void UpdateGamepads();
+    void ClearInput() noexcept;
 
     void* m_window = nullptr;
     UVec2 m_size{kDefaultWindowWidth, kDefaultWindowHeight};

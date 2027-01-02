@@ -2,7 +2,9 @@
 
 ## Start the campaign
 
-Launch the client directly with your USA CUE file (alongside its BIN tracks) or extracted disc folder, or use [make run](../../README.md) with `DISC="/path/to/disc"`. Select **New Game** to enter Dauna Mine. The campaign keeps the default Linux profile at `~/.local/share/bof3`. Pass `--save-dir /path/to/saves` (alias: `--profile`) for a separate pair of cards, and back up the directory before experimenting with saves.
+Launch the client directly with your USA CUE file (alongside its BIN tracks) or extracted disc folder, or use [make run](../../README.md) with `DISC="/path/to/disc"`. Select **New Game** to enter Dauna Mine. The campaign keeps the default Linux profile at `~/.local/share/bof3`. Pass `--save-dir /path/to/profile` or `--profile /path/to/profile` to choose another profile.
+
+The campaign writes memory cards to `saves/card1.mcr` and `saves/card2.mcr` inside the profile. Back up these files before experimenting with saves. Use `--mcr FILE` or `--load-save FILE.mcr` to replace the first card with a validated 128 KiB image on startup. Choose **Continue** to load a save. Restoring a host snapshot leaves profile cards in place. Headless runs without a profile keep card writes in memory.
 
 ```sh
 build/linux-dev/bin/openbof --disc "/path/to/game.cue" --save-dir "$HOME/.local/share/openbof-saves" --widescreen on --preset balanced
@@ -14,7 +16,7 @@ build/linux-dev/bin/openbof --disc "/path/to/game.cue" --save-dir "$HOME/.local/
 | `--save-dir DIR`              | Keep saves and settings in `DIR` (alias: `--profile`)                            |
 | `--renderer MODE`             | Graphics backend: `auto`, `vulkan`, `metal`, `d3d12`, or `software`              |
 | `--widescreen MODE`           | Widescreen framing: `auto`, `on`, `off`, `4:3`, `16:10`, `16:9`, `21:9`, `32:9`  |
-| `--preset MODE`               | Visual preset: `classic`, `balanced`, `hd2d`, or `handheld`                      |
+| `--preset MODE`               | Visual preset: `classic`, `balanced`, `hd2d`, `diorama`, or `handheld`           |
 | `--difficulty MODE`           | Scaling curve: `off`, `classic`, `balanced`, `dynamic`, `challenge`, `overdrive` |
 | `--dragon-tier N`             | World difficulty scaling level (`0`..`20`)                                       |
 | `--fps N`                     | Target presentation frame rate (`30`..`1000`, alias: `--present-hz`)             |
@@ -23,6 +25,14 @@ build/linux-dev/bin/openbof --disc "/path/to/game.cue" --save-dir "$HOME/.local/
 | `--fullscreen` / `--windowed` | Start fullscreen or windowed                                                     |
 | `--mute`                      | Mute all audio output (alias: `--mute-audio`)                                    |
 | `--vanilla`                   | Force strict original-behavior deterministic mode                                |
+
+Use `--diorama` to add detail to the current look. Use `--preset diorama` to select all the lighting and material defaults together.
+
+**Display > Camera Lock** defaults to on. Boss and spell previews keep the original camera direction and scripted movement. Turn it off (`video.camera_lock = false`) to allow alternate framing in previews. Vanilla always keeps the original view.
+
+With `--fps 120` or another target above 60, the campaign interpolates field geometry and character positions between game draws. Battle sprites and HUD elements keep their original animation timing. Vanilla, scripted captures and offscreen runs use the simulation frames directly.
+
+Enable `video.precise_geometry` to retain fractional screen positions on verified 3D surfaces and use perspective-correct texture coordinates on desktop. A matching projection must exist for every corner of a polygon. If one fails, the entire polygon keeps its original coordinates. The setting preserves texture rectangles, palette indices and menu layout. Vanilla keeps the original pixel grid.
 
 Developer flags (`--shader-dir`, `--trace-file`, `--frametime-log`, `--gpu-debug`, `--update-dir`, `--dev-mode`, `--editor`, `--rewind-frames`, `--ui-backend document`, `--ui-document`, `--provider`) are listed by `--help-all`. Passing `--ui-backend document` enables the `IOverlayHost` / `OverlayHost` VFS document loader with stylesheet resolution. For saved TOML profiles and one-line launching, use `openbof-launcher --config profile.toml --save-config` (or `--print-command` for dry-run inspection). For deterministic per-tick trace dumps, run `host_headless --pack <dir> --game <lib> --seed <n> --oracle-trace <path>`. CLI flags always win over quiet `BOF3_DISC` / `ENGINE_DISC` environment fallbacks.
 
@@ -86,11 +96,15 @@ Use whole numbers up to 4,294,967,295. Only reward duration accepts zero. The ti
 
 Press F6 to apply an edit. A running title countdown finishes with its original duration. The next phase uses the new value. A held button completes its current countdown before using the new interval. The reward increment is calculated when a payout begins. A failed reload keeps the last working settings. With `--fluid`, directory changes also request a reload. Use `--vanilla` to ignore the pack completely.
 
-## Open the mod menu
+## Open settings
 
-Press **F10** (`mods` in an input profile or offscreen command) to open the menu when a selected pack has controls. Simulation ticks pause while it is open. Up and Down move between rows. Start or Confirm opens a submenu, invokes an action or enters edit mode. Left and Right adjust a draft. Press Start or Confirm again to apply it. Cancel discards the draft, backs out one page or closes the menu. F6 closes the menu and reloads the selection. F5 remains bound to quick save.
+Press **F10** with the default bindings or **F6** with the Enhanced bindings. Use the arrow keys to move, Z to select, and X to close. Display, Audio, Controls and System each show one group of settings. Classic and Vanilla keep the original interface.
 
-The [working example](../MODDING.md#try-a-live-mod) shows how the client handles settings, mod saves and invalid profiles.
+Display starts with Camera Lock and Precise Geometry on. Smooth Edges applies FXAA to the scene and sprite contours. It starts off. Use `camera_lock`, `precise_geometry` and `post_aa_mode = "fxaa"` under `[video]` to set these by hand.
+
+Closing settings saves changes in the profile’s `settings.toml`. Command-line overrides stay temporary. Editing a menu option keeps unrelated settings and automatic lighting presets. Saving can reformat valid TOML and remove comments. An invalid file stays untouched and changes then last for the current session.
+
+The desktop client reads the bundled screens from `packs/base/ui` beside the `bin` directory. A mounted pack can override them. To test settings offscreen, send `mods 1` before navigating.
 
 ## Adjust random encounters
 
@@ -130,6 +144,12 @@ Select one display archive with `--mod "$packs/faithful-4x.zip"` alongside the t
 
 The display stores sixteen shaded samples per replaced pixel. Texture coordinates, palette, masks, blending and flips follow the original draw commands. The game reads the original 15-bit framebuffer. Native coverage still controls silhouettes. Missing replacements repeat native pixels, and packed 24-bit movies stay at their original resolution. The launcher skips profiles with atmosphere settings, including Balanced and Radiant. Geometry precision, motion interpolation, lighting effects and brightmaps remain unsupported. The display surface adds 17 MiB per active session plus cache and output storage. To return to the native presentation, omit the display archive.
 
+## Battle gauges and transformations
+
+The battle HUD reads current and maximum HP together. On startup, a new combatant, a change of form or a change in maximum HP, both bars show that sample immediately. During ordinary damage, only the trailing bar eases down. The numeric HP and filled bar always show the current value. AP uses the same rules.
+
+The campaign gives Ryu the transformed maximum HP on Accession and restores his saved human HP on reversion. The separate modern battle simulation scales current HP proportionally on Accession, then caps the remaining HP at the original maximum on reversion. The HUD follows the active simulation. In the modern projector a form change also starts a fresh pose, so the first frame uses the new body’s position.
+
 ## Change menu labels
 
 The base pack defines battle commands in its [English](../../games/bof3/packs/base/i18n/en.toml) and [Japanese](../../games/bof3/packs/base/i18n/ja.toml) locale files. To change the English attack command, add this entry to `i18n/en.toml` in your pack. Keep the same table and key as the base pack.
@@ -167,6 +187,53 @@ The [shared locator](../../games/bof3/assets/import/disc_location.cpp) checks se
 
 Strict paired playback accepts the CUE or a folder with one CUE. It verifies both track hashes and runs the unmodified image explicitly. The standalone simulation host accepts packs. An external core handles its own disc formats.
 
+## Browser preview sessions
+
+A same-origin parent can ask the [embed bridge](../../web/embed.ts) to run a paused script.
+Send the request to the frame's exact origin and match the response to both the frame and the
+request ID. This example holds one button for six ticks, releases it for twelve and reads status.
+
+```json
+{
+  "type": "bof3:preview",
+  "payload": {
+    "requestId": "example-1",
+    "paused": true,
+    "preset": "enhanced",
+    "aspect": "16:9",
+    "steps": [{ "input": 16, "ticks": 6 }, { "ticks": 12 }, { "command": "status" }]
+  }
+}
+```
+
+The [web host](../../hosts/web/main.cpp) accepts a request ID of 1 to 128 bytes and 1 to 512
+steps. Each step either holds an unsigned 32-bit input mask for a positive number of ticks or
+issues a single command of up to 1,024 bytes. The entire script may use up to 7,200 ticks and
+64 commands. Each run starts a fresh session. Check `ok`, `fallback` and the zero-based
+`failedStep` when present. A successful fallback run uses the built-in scene. For mounted
+previews, require a successful disc mount with `mounted: 1` and `fallback: false`.
+
+Request `vanilla` for the native 4:3 view with local lighting off, or `enhanced` for the lit
+mesh path. `hd2d` is a browser alias for `enhanced`. Supported aspects are `4:3`, `16:10`,
+`16:9`, `21:9`, `32:9` and `auto`. A desktop-only preset such as `balanced` can return an
+enhanced preview with `presetApplied: false`. Check `aspectApplied` independently. Read
+`preset`, `aspect`, `contentX`, `contentY`, `contentWidth` and `contentHeight` for the actual
+view. Compare `local_lights_submitted` and `local_lights_active` against `local_light_limit`.
+A light can be active without changing a quantized pixel.
+
+The standalone browser player remembers the preset, enhanced aspect and visual effects in local storage when available. Embedded previews use their own settings.
+
+Browser previews and live settings accept the boolean options `geometryPrecision`,
+`textureFilter`, `sceneLighting`, `localLights`, `lightShadows` and `waterEffects`. All default to
+enabled in enhanced mode. Vanilla disables all six. Disabling local lights disables their
+screen-space shadows. Geometry precision uses the same verified projections as desktop.
+Browser textures retain affine interpolation. Automatic aspect fits a 4:3 view inside a
+portrait canvas. Live playback reports the last sampled `digest_tick` alongside the digest.
+Use a paused preview for an exact end-of-script digest.
+
+Live disc play requires a separate explicit opt-in. Exit live play before replaying a paused
+script. Unloading the disc terminates its worker. Live input and the disc stay local.
+
 ## Runtime boundaries
 
 The [client host](../../hosts/client/main.cpp) owns the SDL window, renderer, media, dynamic adapter and outer simulation world. The [bridge](../../engine/sim/host_bridge.hpp) holds an opaque content package, inputs, frame submissions, counters and reload state. The [import adapter](../../games/bof3/assets/import/content.cpp) publishes the package after loading succeeds. Only the game and adapter include the [game content schema](../../games/bof3/assets/schema/content.hpp). They must share a compatible compiler, runtime and headers. The adapter stays loaded until its media and content objects have been released.
@@ -175,22 +242,20 @@ The [client host](../../hosts/client/main.cpp) owns the SDL window, renderer, me
 
 The default renderer uses SDL_GPU. Headless builds use the null backend. Mode, input, and session timing remain independent of GPU selection. Use `--size 960x720` to change the initial viewport.
 
-### Cooked campaign packs and UI backends
+### Cooked assets and UI backends
 
-Cook a standalone `.zip` archive from a user-supplied USA disc with `engine_cook_pack` ([`cook_disc.cpp`](../../games/bof3/assets/import/cook_disc.cpp)):
-
-```sh
-build/linux-dev/bin/openbof --disc "$BOF3_DISC" --cook-pack build/bof3_campaign.zip
-```
-
-Boot the cooked archive directly without `bof3_importer.so` in either host. [`decomp_module_host.cpp`](../../games/bof3/bridge/host/decomp_module_host.cpp) mounts disc and pack resources over `AsyncVFS`, and [`cooked_content.hpp`](../../games/bof3/assets/schema/cooked_content.hpp) defines the cooked archive chunk layout:
+Use a local USA disc to [cook an asset archive](modding-and-assets.md#native-pack-cooking-pipeline) and mount it alongside the disc.
 
 ```sh
-build/linux-dev/bin/openbof --pack build/bof3_campaign.zip
-build/linux-dev/bin/host_headless --pack build/bof3_campaign.zip --game build/linux-dev/lib/game.so --ticks 60
+build/linux-dev/bin/openbof --disc "$BOF3_DISC" --cook-pack build/assets.zip
+build/linux-dev/bin/openbof --disc "$BOF3_DISC" --pack build/assets.zip
 ```
 
-Presentation uses the native renderer overlay path by default, with optional overlay HUD documents (`--ui-backend document` or `--ui-document PATH`) and the in-engine editor workspace (`--editor`).
+Both hosts mount packs in the virtual filesystem. The [campaign module](../../games/bof3/bridge/host/decomp_module_host.cpp) still reads the executable and source files from a mounted disc. A cooked archive alone cannot start the campaign. The headless host can check pack mounting without loading a game module. Use `build/linux-dev/bin/host_headless --pack build/assets.zip --ticks 1` for that check.
+
+The campaign and direct authoring modules request document screens through `ENGINE_GAME_MODULE_FLAG_DOCUMENT_UI`. The campaign projects supported panels and glyphs from the displayed game page. Unhandled cells, missing disc atlases and unsupported layouts keep their original draws in the separate UI pass. For local disc launches without an explicit pack, mod or UI document, the desktop host reads installed documents from `packs/base/ui` at the lowest mount priority. This mount excludes scripts and gameplay rules.
+
+Select `--ui-backend overlay`, `--ui-backend document` or `--ui-document PATH` to override the module default. Vanilla and the classic preset keep document screens disabled. Use `--editor` for the in-engine workspace.
 
 ### HDR and companion brightmap status
 

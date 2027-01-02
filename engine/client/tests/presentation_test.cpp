@@ -82,6 +82,16 @@ TEST_CASE("display_layout: viewport plan, integer scaling, camera focals, and wi
                                                                      .scale_mode = DisplayScaleMode::Integer});
     CHECK((p_int.integer_scale == 4u && p_int.present_rect == DisplayRectPx{320, 60, 1280, 960}));
 
+    // Physical document pixels follow the active picture. Widget coordinates follow their logical layout.
+    const auto middle = MapOverlayPointer({640, 360}, p43.present_rect, {640, 360});
+    CHECK((middle.inside && middle.pixels == Vec2{480, 360} && middle.logical == Vec2{320, 180}));
+    const auto resized = MapOverlayPointer({960, 540}, p_int.present_rect, {640, 360});
+    CHECK((resized.inside && resized.pixels == Vec2{640, 480} && resized.logical == middle.logical));
+    for (const Vec2 point : {Vec2{319, 60}, Vec2{320, 59}, Vec2{1600, 60}, Vec2{320, 1020}}) {
+        const auto bar = MapOverlayPointer(point, p_int.present_rect, {640, 360});
+        CHECK((!bar.inside && bar.pixels == Vec2{-1.0f}));
+    }
+
     constexpr f32 kRef = 2000.0f / 240.0f;
     const Vec2 f169 = ResolveSceneCameraFocals(kRef, 16.0f / 9.0f);
     CHECK((f169.y == doctest::Approx(kRef) && f169.x == doctest::Approx(kRef / (16.0f / 9.0f))));
@@ -119,7 +129,8 @@ TEST_CASE("interpolation_test: HFR monotonic, vsync jitter, nonfinite, yaw/orbit
     CHECK((ui.PushQuad({{0, 0, 10, 10}, {1, 1, 1, 1}, 1u, 0u}) && ui.Count() == 1u));
 
     // 3. Non-finite alpha, antipodal quats, SE(3) orbit, cut_epoch, and discrete sprite cel.
-    const TransformPose tp{{2, 3, 4}, {1, 0, 0, 0}, {1, 1, 1}}, tc{{10, 11, 12}, {0, 1, 0, 0}, {2, 2, 2}};
+    const TransformPose tp{{2, 3, 4}, {1, 0, 0, 0}, {1, 1, 1}};
+    const TransformPose tc{{10, 11, 12}, {0, 1, 0, 0}, {2, 2, 2}};
     CHECK(InterpolateTransform(tp, tc, false, std::numeric_limits<f32>::quiet_NaN()).position.x ==
           doctest::Approx(2.0f));
     const Quat q = math::Normalize(Quat{0.8f, 0.2f, 0.4f, -0.1f});
@@ -145,7 +156,8 @@ TEST_CASE("interpolation_test: HFR monotonic, vsync jitter, nonfinite, yaw/orbit
     oc.cut_epoch = 2u;
     CHECK(InterpolateCamera(op, oc, false, 0.25f).position.z == doctest::Approx(pivot.z + 10.0f));
 
-    const SpriteCelState sp{{0, 0, 0}, {1, 1}, 3u, false, false, 7u}, sc{{10, 0, 0}, {2, 2}, 4u, true, false, 7u};
+    const SpriteCelState sp{{0, 0, 0}, {1, 1}, 3u, false, false, 7u};
+    const SpriteCelState sc{{10, 0, 0}, {2, 2}, 4u, true, false, 7u};
     const auto sm = InterpolateSpriteCel(sp, sc, false, 0.5f);
     CHECK((sm.position.x == doctest::Approx(5.0f) && sm.cel_index == 3u && !sm.flip_x));
 

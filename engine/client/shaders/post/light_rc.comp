@@ -1,4 +1,5 @@
 #version 450
+#include "common/color.glsl"
 layout(local_size_x = 8, local_size_y = 8, local_size_z = 1) in;
 
 layout(set = 0, binding = 0) uniform sampler2D u_hdr_scene;
@@ -9,7 +10,8 @@ layout(std140, set = 2, binding = 0) uniform RcUniforms {
     vec4 grid_info;       // xy = grid size, zw = inv grid size
     vec4 scene_info;      // xy = scene size, zw = inv scene size
     vec4 rc_params;       // x = spacing_px, y = energy, z = reach_px, w = decay (0.013)
-    vec4 occluder_params; // x = opaque_thresh (0.995), y = wall_depth_thresh, z = emitter_thresh, w = quality
+    vec4 occluder_params; // x = opaque_thresh (0.995), y = wall_depth_thresh, z = emitter_thresh, w = palette blend
+    vec4 palette_balance;
 } u_rc;
 
 const float kTwoPi = 6.283185307179586;
@@ -51,7 +53,8 @@ void trace_interval(vec2 origin_uv, float origin_depth, vec2 dir, float dist_sta
 
         // Accumulate non-actor emitter radiance.
         if (is_actor < 0.5) {
-            vec3 hdr = max(textureLod(u_hdr_scene, sample_uv, 0.0).rgb, vec3(0.0));
+            vec3 hdr = scene_radiance(textureLod(u_hdr_scene, sample_uv, 0.0).rgb, rcv,
+                                      u_rc.occluder_params.w > 0.5, u_rc.palette_balance.rgb);
             float peak = max(hdr.r, max(hdr.g, hdr.b));
             if (peak > emit_thresh) {
                 vec3 emit = max(hdr - vec3(emit_thresh * 0.5), vec3(0.0));

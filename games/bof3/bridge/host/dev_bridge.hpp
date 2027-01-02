@@ -15,6 +15,11 @@
 #include "games/bof3/bridge/scene/scene_classifier.hpp"
 #include "games/bof3/bridge/scene/scene_transition.hpp"
 
+#include <algorithm>
+#include <format>
+#include <limits>
+#include <utility>
+
 namespace sim {
 class LuauHost;
 } // namespace sim
@@ -35,7 +40,7 @@ struct DevCameraSnapshot {
     f32 cam_yaw = 0.0f;
     i32 camera_offset_y = 0;
     u32 area_id = 0u;
-    i32 stage_anchor = 0;
+    ::core::i8 stage_anchor = 0;
     u32 stage_top = 0u;
     u32 combatant_count = 0u;
 };
@@ -68,6 +73,20 @@ struct DevReplySink {
     usize* out_size = nullptr;
 
     [[nodiscard]] bool Write(StrView text) const noexcept;
+
+    template <class... Args> [[nodiscard]] bool Format(std::format_string<Args...> fmt, Args&&... args) const {
+        if (!buf || capacity == 0u) {
+            if (out_size) *out_size = std::formatted_size(fmt, std::forward<Args>(args)...);
+            return false;
+        }
+        // The ABI counts payload bytes and requires a terminator even on a short write.
+        const auto limit = std::min<usize>(capacity - 1u, std::numeric_limits<::core::isize>::max());
+        const auto result = std::format_to_n(buf, static_cast<::core::isize>(limit), fmt, std::forward<Args>(args)...);
+        *result.out = '\0';
+        const auto bytes = static_cast<usize>(result.size);
+        if (out_size) *out_size = bytes;
+        return bytes <= limit;
+    }
 };
 
 class DevBridge {
@@ -77,6 +96,7 @@ public:
     void SetCallbacks(const DevCommandHostCallbacks& callbacks) noexcept;
     void TickPending() { m_transitions.Tick(); }
     void ClearPending() noexcept { m_transitions.Clear(); }
+    void SetPreviewReframing(bool enabled) noexcept { m_transitions.SetPreviewReframing(enabled); }
     void SetEnhancementPolicy(const EnhancementPolicy& policy) noexcept {
         m_diag.vanilla = policy.IsVanilla();
         m_transitions.SetEnhancementPolicy(policy);
@@ -98,20 +118,20 @@ private:
     void RegisterDefaultPanels();
     void NotifyVisualDiag() noexcept;
 
-    [[nodiscard]] sim::DevCommandResult CmdWarpOrScene(StrView verb, StrView rest);
-    [[nodiscard]] sim::DevCommandResult CmdEnterBattle(StrView rest);
-    [[nodiscard]] sim::DevCommandResult CmdBoss(StrView rest);
-    [[nodiscard]] sim::DevCommandResult CmdSpellSandbox(StrView rest);
-    [[nodiscard]] sim::DevCommandResult CmdGiveItem(StrView rest);
-    [[nodiscard]] sim::DevCommandResult CmdSetHp(StrView rest);
-    [[nodiscard]] sim::DevCommandResult CmdParty(StrView rest);
-    [[nodiscard]] sim::DevCommandResult CmdFlag(StrView rest);
-    [[nodiscard]] sim::DevCommandResult CmdCamera(StrView rest);
+    [[nodiscard]] sim::DevCommandResult CmdWarpOrScene(const sim::DevCommandContext& ctx);
+    [[nodiscard]] sim::DevCommandResult CmdEnterBattle(const sim::DevCommandContext& ctx);
+    [[nodiscard]] sim::DevCommandResult CmdBoss(const sim::DevCommandContext& ctx);
+    [[nodiscard]] sim::DevCommandResult CmdSpellSandbox(const sim::DevCommandContext& ctx);
+    [[nodiscard]] static sim::DevCommandResult CmdGiveItem(StrView rest);
+    [[nodiscard]] static sim::DevCommandResult CmdSetHp(StrView rest);
+    [[nodiscard]] static sim::DevCommandResult CmdParty(StrView rest);
+    [[nodiscard]] static sim::DevCommandResult CmdFlag(const sim::DevCommandContext& ctx);
+    [[nodiscard]] sim::DevCommandResult CmdCamera(StrView rest) const;
     [[nodiscard]] sim::DevCommandResult CmdLighting(StrView rest);
     [[nodiscard]] sim::DevCommandResult CmdCsm(StrView rest);
-    [[nodiscard]] sim::DevCommandResult CmdEcs();
-    [[nodiscard]] sim::DevCommandResult CmdMetrics();
-    [[nodiscard]] sim::DevCommandResult CmdSnapshot();
+    [[nodiscard]] sim::DevCommandResult CmdEcs() const;
+    [[nodiscard]] sim::DevCommandResult CmdMetrics() const;
+    [[nodiscard]] sim::DevCommandResult CmdSnapshot() const;
     [[nodiscard]] sim::DevCommandResult CmdSpellCatalog(StrView rest);
     [[nodiscard]] sim::DevCommandResult CmdSpellPreview(StrView rest);
 

@@ -51,6 +51,11 @@ extern "C" {
 #define ENGINE_SERVICE_CAP_VFS (1u << 11u)
 #define ENGINE_SERVICE_CAP_UI (1u << 12u)
 #define ENGINE_SERVICE_CAP_VIDEO (1u << 13u)
+#define ENGINE_SERVICE_CAP_WEATHER_MOTION (1u << 14u)
+#define ENGINE_SERVICE_CAP_PACK_VFS (1u << 15u) /* Canonical mods/<id>/ files and mods/.pack_order bypass overlays. */
+#define ENGINE_SERVICE_CAP_PROFILE_SAVES (1u << 16u)
+#define ENGINE_SERVICE_CAP_PRECISE_GEOMETRY (1u << 17u)  /* Subpixel world positions and perspective UVs. */
+#define ENGINE_SERVICE_CAP_PREVIEW_REFRAMING (1u << 18u) /* Only developer previews may override authored framing. */
 
 /* Simulation phases for EngineServices::register_system (matching engine::sim::SimPhase). */
 #define ENGINE_SIM_PHASE_PRE_SIM 0u
@@ -203,7 +208,7 @@ typedef struct EngineCamera {
     EngineVec3 angles; /* pitch, roll, yaw in radians */
     EngineQuat rotation;
     float distance;
-    float focal_length;
+    float focal_length; /* Vertical focal length in units of half the reference viewport height. */
     float near_plane;
     float far_plane;
     uint64_t cut_epoch; /* Increment on camera or area cuts to snap interpolation. */
@@ -219,18 +224,18 @@ typedef struct EngineVertex {
 
 typedef enum EngineTextureFormat {
     ENGINE_TEXTURE_FORMAT_RGBA8 = 0,
-    ENGINE_TEXTURE_FORMAT_R8_INDEXED = 1,
+    ENGINE_TEXTURE_FORMAT_R8_INDEXED = 1,   /* One byte per texel, 256 packed RGBA8 colors per palette row. */
+    ENGINE_TEXTURE_FORMAT_R8_INDEXED16 = 2, /* One byte per texel, 16 packed RGBA8 colors per palette row. */
 } EngineTextureFormat;
 
 typedef struct EngineTexture {
     uint64_t id;
-    uint32_t width;
-    uint32_t height;
+    uint32_t width, height;
     const uint8_t* rgba8;
     size_t byte_count;
     bool nearest;
     /* v1.1 tail */
-    uint8_t format ENGINE_ABI_DEFAULT(0u); /* 0 = RGBA8, 1 = R8_INDEXED */
+    uint8_t format ENGINE_ABI_DEFAULT(0u); /* EngineTextureFormat */
     uint16_t row_pitch_align ENGINE_ABI_DEFAULT(0u);
 } EngineTexture;
 
@@ -239,12 +244,10 @@ typedef struct EngineMesh {
     size_t vertex_count;
     const uint32_t* indices;
     size_t index_count;
-    uint64_t texture_id;
-    uint64_t brightmap_id;
+    uint64_t texture_id, brightmap_id;
     uint32_t layer;
     uint8_t blend;
-    bool depth_test;
-    bool depth_write;
+    bool depth_test, depth_write;
     bool cutout;
     bool flash;
     /* v1.1 tail */
@@ -259,17 +262,14 @@ typedef struct EngineSprite {
     EngineVec3 position; /* World coordinates when world_space is true, else normalized [0, 1]. */
     EngineVec2 size;     /* World units when world_space is true, else normalized [0, 1]. */
     EngineVec2 pivot;    /* Anchor fraction in [0, 1]. */
-    EngineVec2 uv_min;
-    EngineVec2 uv_max;
+    EngineVec2 uv_min, uv_max;
     EngineColor color;
-    uint64_t texture_id;
-    uint64_t brightmap_id;
+    uint64_t texture_id, brightmap_id;
     uint32_t layer;
     uint8_t blend;
     bool world_space;
     bool mirror;
-    bool depth_test;
-    bool depth_write;
+    bool depth_test, depth_write;
     bool flash;
     /* v1.1 tail */
     uint64_t palette_id ENGINE_ABI_DEFAULT(0u);
@@ -294,6 +294,19 @@ typedef struct EngineRetainedMeshDraw {
     bool flash;
 } EngineRetainedMeshDraw;
 
+/* EngineEnvironment::presentation_phase describes the presentation, independent of game state IDs. */
+#define ENGINE_PRESENTATION_OVERWORLD 0u
+#define ENGINE_PRESENTATION_FIELD 1u
+#define ENGINE_PRESENTATION_BATTLE 2u
+#define ENGINE_PRESENTATION_CASTING 3u
+#define ENGINE_PRESENTATION_CAMP 4u
+#define ENGINE_PRESENTATION_MENU 5u
+#define ENGINE_PRESENTATION_CUTSCENE 6u
+#define ENGINE_PRESENTATION_SHOP 7u
+#define ENGINE_PRESENTATION_FISHING 8u
+#define ENGINE_PRESENTATION_DUAL_PAGE_MENU 9u
+#define ENGINE_PRESENTATION_SUBSTATE 10u
+
 typedef struct EngineEnvironment {
     EngineColor clear_color;
     EngineColor ambient_color;
@@ -307,7 +320,7 @@ typedef struct EngineEnvironment {
     uint8_t widescreen_mode;
     bool hd_lighting;
     /* v1.3 tail */
-    uint8_t presentation_phase ENGINE_ABI_DEFAULT(0u);
+    uint8_t presentation_phase ENGINE_ABI_DEFAULT(ENGINE_PRESENTATION_OVERWORLD);
     uint64_t warp_epoch ENGINE_ABI_DEFAULT(0u);
 } EngineEnvironment;
 
@@ -327,6 +340,7 @@ typedef struct EngineEnvironment {
 #define ENGINE_DRAW_META_FLAG_WIDESCREEN_STAGED 8u
 #define ENGINE_DRAW_META_FLAG_SCREEN_SUPPORT 16u  /* support_y is the normalized screen row of the ground anchor. */
 #define ENGINE_DRAW_META_FLAG_SHADOW_RECEIVER 32u /* Surface accepts projected silhouettes. */
+#define ENGINE_DRAW_META_FLAG_PAINTER_DEPTH 64u   /* Occluder depth comes from draw order. */
 
 typedef struct EngineDrawMeta {
     uint32_t struct_size;
@@ -335,21 +349,33 @@ typedef struct EngineDrawMeta {
     uint8_t flags;
     uint16_t reserved;
     float support_y;
-    uint64_t normal_tex_id;
-    uint64_t orm_tex_id;
-    uint64_t emissive_tex_id;
+    uint64_t normal_tex_id, orm_tex_id, emissive_tex_id;
 } EngineDrawMeta;
 
 /* v1.3 VFX cue, local light, and shadow caster PODs for EngineRender. */
 #define ENGINE_LIGHT_PRIORITY_PERSISTENT_WORLD 0u
 #define ENGINE_LIGHT_PRIORITY_SECONDARY_ACCENT 1u
+#define ENGINE_LIGHT_FLAG_CASTS_SHADOW 1u
+#define ENGINE_LIGHT_FLAG_WORLD_SPACE 2u  /* World xyz and radius instead of viewport pixels. */
+#define ENGINE_LIGHT_FLAG_VIEW_DEPTH 4u   /* Positive camera-space z instead of the target plane. */
+#define ENGINE_VFX_CUE_FLAG_HAS_LIGHT 16u /* A companion light supplies the cue's energy and lifetime. */
+/* Cues in one sampled burst share its start tick. Compare adjacent samples only, including across wrap. */
+#define ENGINE_VFX_CUE_FLAG_SAMPLED 32u
+#define ENGINE_VFX_CUE_SAMPLE_SHIFT 8u
+#define ENGINE_VFX_CUE_SAMPLE_MASK 0xFFFFFF00u
 
 #define ENGINE_SHADOW_CASTER_FLAG_NONE 0u
 #define ENGINE_SHADOW_CASTER_FLAG_GROUNDED 1u
+/* Default foot x/y, radius and height are pixels. With this bit set, all are world units.
+   A visible world sprite with the same nonzero entity ID owns the shadow instead of the capsule. */
+#define ENGINE_SHADOW_CASTER_FLAG_WORLD_SPACE 2u
+
+/* ENGINE_SERVICE_CAP_WEATHER_MOTION samples ambient particles only. x,y are absolute scroll in source
+ * pixels, z is yaw in radians, target_x,y are the visible source width and height. */
+#define ENGINE_VFX_CUE_KIND_WEATHER_MOTION 3u
 
 typedef struct EngineVfxCue {
-    uint32_t kind;
-    uint32_t motif_id;
+    uint32_t kind, motif_id;
     float x, y, z;
     float target_x, target_y, target_z;
     float intensity, scale;
@@ -380,8 +406,7 @@ typedef uint32_t (*EngineSubmitAuras)(void* host, const EngineAuraSample* sample
 typedef struct EngineLocalLight {
     float x, y, z, radius;
     float r, g, b, intensity;
-    uint32_t priority;
-    uint32_t flags;
+    uint32_t priority, flags;
 } EngineLocalLight;
 
 typedef struct EngineShadowCaster {
@@ -392,8 +417,7 @@ typedef struct EngineShadowCaster {
 } EngineShadowCaster;
 
 typedef struct EngineRender {
-    uint32_t abi_version;
-    uint32_t struct_size;
+    uint32_t abi_version, struct_size;
     bool (*upload_texture)(void* host, const EngineTexture* texture);
     bool (*set_palette)(void* host, uint64_t palette_id, const uint32_t* rgba8, size_t count);
     bool (*set_camera)(void* host, const EngineCamera* camera);
@@ -432,8 +456,7 @@ typedef void (*EngineAudioSynthFn)(void* user_data, float* interleaved_out, uint
 #define ENGINE_AUDIO_MIX_QUALITY_STUDIO_FLOAT32 1u
 
 typedef struct EngineAudio {
-    uint32_t abi_version;
-    uint32_t struct_size;
+    uint32_t abi_version, struct_size;
     bool (*load_bank)(void* host, uint64_t bank_id, const uint8_t* data, size_t size);
     bool (*play_music)(void* host, uint64_t track_id, float gain, bool loop);
     bool (*stop_music)(void* host, uint32_t fade_ms);
@@ -460,8 +483,7 @@ typedef struct EngineVideoFrame {
 } EngineVideoFrame;
 
 typedef struct EngineVideo {
-    uint32_t abi_version;
-    uint32_t struct_size;
+    uint32_t abi_version, struct_size;
     uint64_t (*open)(void* host, EngineStrView path);
     bool (*read_frame)(void* host, uint64_t stream_handle, EngineVideoFrame* out_frame);
     void (*close)(void* host, uint64_t stream_handle);
@@ -474,8 +496,7 @@ typedef struct EngineFileInfo {
 } EngineFileInfo;
 
 typedef struct EngineVFS {
-    uint32_t abi_version;
-    uint32_t struct_size;
+    uint32_t abi_version, struct_size;
     bool (*stat_file)(void* host, const char* path, EngineFileInfo* out);
     bool (*read_file)(void* host, const char* path, uint8_t* out, size_t capacity, size_t* out_size);
     bool (*prefetch_file)(void* host, const char* path);
@@ -483,6 +504,9 @@ typedef struct EngineVFS {
     bool (*get_content)(void* host, uint64_t* out_schema, const void** out_data);
     /* Optional range-read extension (checked via struct_size) for O(1) streaming without whole-file copies. */
     bool (*read_range)(void* host, const char* path, uint64_t offset, uint8_t* out, size_t capacity, size_t* out_size);
+    /* Fixed-size, zero-based profile slots. A missing slot is a successful read with *present false. */
+    bool (*read_save)(void*, uint32_t slot, uint8_t*, size_t, bool* present) ENGINE_ABI_DEFAULT(NULL);
+    bool (*write_save)(void*, uint32_t slot, const uint8_t*, size_t) ENGINE_ABI_DEFAULT(NULL);
 } EngineVFS;
 
 typedef enum EngineUIValueKind {
@@ -542,8 +566,7 @@ typedef struct EngineUiTextDraw {
 } EngineUiTextDraw;
 
 typedef struct EngineUI {
-    uint32_t abi_version;
-    uint32_t struct_size;
+    uint32_t abi_version, struct_size;
     bool (*show_screen)(void* host, const char* screen_id);
     bool (*hide_screen)(void* host, const char* screen_id);
     bool (*set_value)(void* host, const char* key, const EngineUIValue* value);
@@ -561,6 +584,7 @@ typedef struct EngineUI {
 #define ENGINE_GAME_MODULE_FLAG_HOT_RELOADABLE (1u << 0u)
 #define ENGINE_GAME_MODULE_FLAG_STATE_HANDOVER (1u << 1u)
 #define ENGINE_GAME_MODULE_FLAG_RENDER_EXTRACT (1u << 2u)
+#define ENGINE_GAME_MODULE_FLAG_DOCUMENT_UI (1u << 3u)
 
 /* Pure C POD memory telemetry snapshot for the 5-tier arena + TLSF allocators. */
 typedef struct EngineMemoryTelemetry {
@@ -592,8 +616,7 @@ typedef struct EngineStateView {
 
 /* Versioned engine-to-game service table (strictly flat C ABI: opaque host handle + C function pointers). */
 typedef struct EngineServices {
-    uint32_t abi_version;
-    uint32_t struct_size;
+    uint32_t abi_version, struct_size;
     uint32_t capability_flags;
     uint32_t reserved;
     void* host;
@@ -637,8 +660,7 @@ typedef struct EngineServices {
 
 /* Versioned game-to-engine module contract with explicit state schema versioning and handover. */
 typedef struct GameModuleApi {
-    uint32_t abi_version;
-    uint32_t struct_size;
+    uint32_t abi_version, struct_size;
     uint32_t state_schema_version;
     uint32_t flags;
     const char* game_id;
@@ -723,6 +745,10 @@ static inline bool engine_supports_vfs(const EngineServices* services) {
                (uint32_t)(offsetof(EngineVFS, get_content) + sizeof(services->vfs->get_content));
 }
 ENGINE_ABI_SERVICE_SUPPORT(vfs_read_range, EngineVFS, vfs, read_range)
+static inline bool engine_supports_profile_saves(const EngineServices* services) {
+    return engine_supports_vfs(services) && (services->capability_flags & ENGINE_SERVICE_CAP_PROFILE_SAVES) != 0u &&
+           ENGINE_ABI_HAS(EngineVFS, services->vfs, write_save) && services->vfs->read_save;
+}
 static inline bool engine_supports_ui(const EngineServices* services) {
     return engine_validate_services_abi(services) &&
            services->struct_size >= offsetof(EngineServices, ui) + sizeof(services->ui) &&
@@ -734,10 +760,8 @@ ENGINE_ABI_SERVICE_SUPPORT(replaced_ui_screens, EngineUI, ui, get_replaced_ui_sc
 ENGINE_ABI_SERVICE_SUPPORT(ui_actions, EngineUI, ui, poll_ui_action)
 ENGINE_ABI_SERVICE_SUPPORT(ui_draw_text, EngineUI, ui, draw_text)
 static inline const char* engine_active_locale(const EngineServices* services) {
-    if (!engine_validate_services_abi(services)) return NULL;
-    if (services->struct_size < (uint32_t)(offsetof(EngineServices, active_locale) + sizeof(services->active_locale))) {
+    if (!engine_validate_services_abi(services) || !ENGINE_ABI_HAS(EngineServices, services, active_locale))
         return NULL;
-    }
     return services->active_locale;
 }
 static inline bool engine_supports_video(const EngineServices* services) {
@@ -762,10 +786,7 @@ static inline bool engine_module_supports_exec_dev_command(const GameModuleApi* 
     return engine_validate_game_module_abi(m) && ENGINE_ABI_HAS(GameModuleApi, m, exec_dev_command);
 }
 static inline double engine_module_native_tick_hz(const GameModuleApi* m, const EngineServices* services) {
-    if (!engine_validate_game_module_abi(m) ||
-        m->struct_size < (uint32_t)(offsetof(GameModuleApi, native_tick_hz) + sizeof(m->native_tick_hz)) ||
-        m->native_tick_hz == NULL)
-        return 0.0;
+    if (!engine_validate_game_module_abi(m) || !ENGINE_ABI_HAS(GameModuleApi, m, native_tick_hz)) return 0.0;
     return m->native_tick_hz(services);
 }
 

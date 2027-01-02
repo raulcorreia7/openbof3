@@ -270,8 +270,6 @@ struct PrimitiveOwner {
     std::uint64_t name = 0;
     std::int16_t anchor_x = 0;
     std::int16_t anchor_y = 0;
-    float sub_x = 0.0F;
-    float sub_y = 0.0F;
     float world_x = 0.0F;
     float world_y = 0.0F;
     float world_z = 0.0F;

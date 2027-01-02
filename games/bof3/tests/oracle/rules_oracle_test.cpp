@@ -12,12 +12,12 @@
 #include "games/bof3/bridge/ext/hook_bridge.hpp"
 #include "games/bof3/bridge/ext/mod_hook_bridge.hpp"
 #include "games/bof3/bridge/host/decomp_module_host.hpp"
+#include "games/bof3/bridge/host/port.h"
 #include "games/bof3/disc_catalog.h"
 #include "games/bof3/tests/oracle/oracle_harness.hpp"
 
 #include <algorithm>
 #include <array>
-#include <cstdarg>
 #include <cstdlib>
 #include <cstring>
 #include <doctest/doctest.h>
@@ -66,14 +66,6 @@ std::array<u8, 9u> RandomResistances(TestPrng& prng) noexcept {
     std::array<u8, 9u> res{};
     for (u8& r : res) r = static_cast<u8>(prng.Range(0u, 7u));
     return res;
-}
-
-i64 InvokeDispatchModValue(i32 hook_id, i64 value, ...) {
-    std::va_list args;
-    va_start(args, value);
-    const i64 out = bof3::bridge::DispatchModValue(hook_id, value, args);
-    va_end(args);
-    return out;
 }
 
 TEST_CASE("Differential Oracle: compiled bof3-decomp constant tables match bof3_sim_rules 1:1") {
@@ -327,6 +319,7 @@ TEST_CASE("Differential Oracle: 120,000+ randomized Classic1to1 comparisons vs b
 
         const u32 seed = static_cast<u32>(prng.NextU64());
         std::vector<TurnSpeedEntry> entries;
+        entries.reserve(pcnt + ecnt);
         for (usize j = 0u; j < pcnt; ++j) {
             entries.push_back(TurnSpeedEntry{
                 .slot = static_cast<u32>(j),
@@ -400,7 +393,8 @@ TEST_CASE("Differential Oracle: 120,000+ randomized Classic1to1 comparisons vs b
         diff.ExpectEqualBool(std::format("zspend#{}", i), "ok", exp_zsp.succeeded, act_zsp.succeeded);
 
         const u16 price = static_cast<u16>(prng.Range(0u, 50000u));
-        const u32 pct = prng.Chance(33u) ? 70u : (prng.Chance(50u) ? 80u : 100u);
+        u32 pct = 70u;
+        if (!prng.Chance(33u)) pct = prng.Chance(50u) ? 80u : 100u;
         diff.ExpectEqualI64(std::format("buy#{}", i), "price", oracle.RunShopApplyPercent(price, static_cast<i32>(pct)),
                             ComputeShopBuyPrice(price, pct, classic));
 
@@ -590,12 +584,12 @@ TEST_CASE("UnlockedModern rules scale cleanly past retail limits and compose wit
     // Live ModHookBridge value hook dispatch: active in enhanced, bypassed in --vanilla.
     bof3::bridge::HookSystem::ResetAll();
     bof3::bridge::BindModHost({.luau = &luau, .rules = &runtime.Rules(), .vanilla = false});
-    CHECK(InvokeDispatchModValue(10, 400, 0, 3, 0) == 800);
-    CHECK(InvokeDispatchModValue(17, 1000, 0, 1) == 500);
+    CHECK(Port_HookValue(10, 400, 0, 3, 0) == 800);
+    CHECK(Port_HookValue(17, 1000, 0, 1) == 500);
 
     bof3::bridge::BindModHost({.luau = &luau, .rules = &runtime.Rules(), .vanilla = true});
-    CHECK(InvokeDispatchModValue(10, 400, 0, 3, 0) == 400);
-    CHECK(InvokeDispatchModValue(17, 1000, 0, 1) == 1000);
+    CHECK(Port_HookValue(10, 400, 0, 3, 0) == 400);
+    CHECK(Port_HookValue(17, 1000, 0, 1) == 1000);
     bof3::bridge::ClearModHost();
 }
 
@@ -664,6 +658,8 @@ TEST_CASE("PrototypeCatalog enforces append-only tombstoned IDs, patching, resto
 
 struct DirVfsBridge {
     std::filesystem::path root{};
+    usize area_reads{};
+    usize area_bytes{};
 
     static bool StatFile(void* host, const char* rel, sdk::FileStat* out) {
         if (host == nullptr || rel == nullptr || out == nullptr) return false;
@@ -691,7 +687,12 @@ struct DirVfsBridge {
 
     static bool ReadRange(void* host, const char* rel, u64 offset, u8* dst, usize cap, usize* out_size) {
         if (host == nullptr || rel == nullptr || dst == nullptr) return false;
-        const auto p = static_cast<DirVfsBridge*>(host)->root / rel;
+        auto& bridge = *static_cast<DirVfsBridge*>(host);
+        if (StrView{rel}.starts_with("BIN/WORLD")) {
+            ++bridge.area_reads;
+            bridge.area_bytes += cap;
+        }
+        const auto p = bridge.root / rel;
         std::ifstream f(p, std::ios::binary);
         if (!f) return false;
         f.seekg(static_cast<std::streamoff>(offset));
@@ -738,7 +739,7 @@ TEST_CASE("Real-disc DiscContentCompiler and DecompGameHost verification (gated 
     CHECK(c.masters == 17u);        // MASTER_COUNT = 17 retail Master table rows
     CHECK(c.dragon_genes == 18u);   // 18 retail Dragon Genes
     CHECK(c.dragon_splices == 25u); // 4 basic + 21 special forms
-    CHECK(c.characters == 7u);      // 7 playable characters
+    CHECK(c.characters == 8u);      // Seven growth records and the opening Whelp.
     CHECK(c.enemies > 100u);
     CHECK(c.formations > 50u);
     CHECK(c.bosses > 10u);
@@ -777,6 +778,14 @@ TEST_CASE("Real-disc DiscContentCompiler and DecompGameHost verification (gated 
     const RuleLimits classic = RuleLimits::Classic1to1();
     for (const auto& ch : cat_a->Characters().All()) {
         if (!ch.active) continue;
+        if (ch.retail_index == 10u) {
+            CHECK(ch.name == "Whelp");
+            CHECK(ch.starting_level == 0);
+            CHECK(ch.hp == 15);
+            CHECK(ch.ap == 15);
+            CHECK(ch.growth.empty());
+            continue;
+        }
         REQUIRE(ch.growth.size() == 99u);
         std::vector<LevelGrowthEntry> table(99u);
         for (usize lv = 0u; lv < 99u; ++lv) {
@@ -789,7 +798,7 @@ TEST_CASE("Real-disc DiscContentCompiler and DecompGameHost verification (gated 
                 .defense = g.defense,
                 .agility = g.agility,
                 .intelligence = g.intelligence,
-                .ability = g.learned_abilities.size() > 0u ? g.learned_abilities[0u] : 0u,
+                .ability = g.learned_abilities.empty() ? 0u : g.learned_abilities.front(),
                 .extra_ability = g.learned_abilities.size() > 1u ? g.learned_abilities[1u] : 0u,
             };
         }
@@ -830,7 +839,7 @@ TEST_CASE("Real-disc DiscContentCompiler and DecompGameHost verification (gated 
     INFO(diff.FormatSummary());
     REQUIRE_FALSE(diff.HasDivergence());
 
-    // 4. Verify DecompGameHost populates Luau data.raw.* on Load() in enhanced mode and bypasses in --vanilla.
+    // Unmodded startup needs no world archives. Catalog and Luau share one disc compilation.
     if (std::filesystem::is_directory(disc_env)) {
         DirVfsBridge bridge{.root = disc_env};
         sdk::VFSServiceTable vfs_tbl{};
@@ -851,13 +860,23 @@ TEST_CASE("Real-disc DiscContentCompiler and DecompGameHost verification (gated 
             bof3::bridge::DecompGameHost host;
             host.SetEnhancementPolicy(bof3::bridge::kEnhancedPolicy);
             REQUIRE(host.Load(&services, false));
+            CHECK(bridge.area_reads == 0u);
             CHECK(host.Catalog().Counts().abilities == 228u);
+            const usize catalog_reads = bridge.area_reads;
+            // Per area, one TOC and a single window covering map, encounters and messages.
+            constexpr usize kReadsPerArea = 2u;
+            constexpr usize kAreaBudget = 16u * core::kBytesPerMiB;
+            CHECK(catalog_reads == kReadsPerArea * c.areas);
+            CHECK(bridge.area_bytes <= kAreaBudget);
+            CHECK(host.Catalog().Counts().areas == c.areas);
+            CHECK(host.Catalog().Counts().dialogues == c.dialogues);
             CHECK(host.Catalog().Counts().dragon_genes == 18u);
             REQUIRE(host.Luau() != nullptr);
             CHECK(host.Luau()->Prototypes().Count("ability") == 228u);
             CHECK(host.Luau()->Prototypes().Count("master") == 17u);
             CHECK(host.Luau()->Prototypes().Count("shop") == 40u);
             CHECK(host.Luau()->Prototypes().Count("dragon_gene") == 18u);
+            CHECK(bridge.area_reads == catalog_reads);
             // Luau mod can inspect & patch real extracted disc prototypes live!
             const auto patch_res = host.Luau()->EvalModChunk("disc_mod", "patch.luau", R"(
                 local a = data.raw.ability["ability_1"]
@@ -870,12 +889,14 @@ TEST_CASE("Real-disc DiscContentCompiler and DecompGameHost verification (gated 
         }
 
         {
+            bridge.area_reads = 0u;
             bof3::bridge::DecompGameHost vanilla_host;
             vanilla_host.SetVanillaMode(true);
             REQUIRE(vanilla_host.Load(&services, false));
             CHECK(vanilla_host.Catalog().Empty());
             REQUIRE(vanilla_host.Luau() != nullptr);
             CHECK(vanilla_host.Luau()->Prototypes().TotalCount() == 0u);
+            CHECK(bridge.area_reads == 0u);
         }
     }
 }

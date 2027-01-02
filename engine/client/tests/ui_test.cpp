@@ -1,3 +1,4 @@
+#include <engine/client/render/display_layout.hpp>
 #include <engine/client/settings/registry.hpp>
 #include <engine/client/ui/layout_craft.hpp>
 #include <engine/client/ui/menu_registry.hpp>
@@ -11,6 +12,7 @@
 #include <engine/client/ui/ui_settings_controller.hpp>
 #include <engine/client/ui/ui_viewmodel.hpp>
 #include <engine/client/updater/mod_store_service.hpp>
+#include <engine/core/format_adapters.hpp>
 #include <engine/core/sha256.hpp>
 #include <engine/core/zip/writer.hpp>
 #include <engine/sim/host_bridge.hpp>
@@ -24,6 +26,7 @@
 #include <format>
 #include <fstream>
 #include <memory>
+#include <ranges>
 #include <span>
 #include <vector>
 
@@ -395,7 +398,10 @@ TEST_CASE("ui_test: mod_gui_renderer layout, input blocking, hit-testing, slider
     const auto dis_r = r2.FindWidgetRect("btn_dis");
     const auto sl_r = r2.FindWidgetRect("slider_vol");
     REQUIRE((ok_r && dis_r && sl_r));
-    const auto clk = r2.HandlePointerDown(ok_r->x + 10, ok_r->y + 10);
+    const auto pointer =
+        MapOverlayPointer({160 + (ok_r->x + 10) * 1.5f, (ok_r->y + 10) * 1.5f}, {160, 0, 960, 720}, {640, 480});
+    REQUIRE(pointer.inside);
+    const auto clk = r2.HandlePointerDown(pointer.logical.x, pointer.logical.y);
     REQUIRE((clk && clk->kind == ModWidgetEventKind::Click && clk->widget_id == "btn_ok" &&
              clk->owner_pack == "pack_a" && clk->generation == 1u && r2.IsEventCurrent(*clk)));
     CHECK_FALSE(r2.HandlePointerDown(dis_r->x + 10, dis_r->y + 10).has_value());
@@ -529,6 +535,7 @@ TEST_CASE("overlay_host: lifecycle, VFS loader, staggered teardown, and system f
     REQUIRE(host.LoadDefaultSystemFonts());
     CHECK(
         (host.MeasureTextWidth("iii", 16) > 0 && host.MeasureTextWidth("WWW", 16) > host.MeasureTextWidth("iii", 16)));
+    CHECK(host.MeasureTextWidth("Line\r\n", 16) == host.MeasureTextWidth("Line", 16));
     host.UnloadAllDocuments();
     host.Shutdown();
     CHECK_FALSE(host.IsInitialized());
@@ -585,6 +592,79 @@ TEST_CASE("overlay_host: lifecycle, VFS loader, staggered teardown, and system f
     CHECK(OverlayHost::ActiveHostCount() == 0u);
 }
 
+std::vector<OverlayAction> ClickOverlay(OverlayHost& host, i32 y, i32 x = 12) {
+    using Kind = OverlayInputEvent::Kind;
+    host.ForwardInput({Kind::Move, x, y});
+    host.ForwardInput({Kind::Press});
+    host.ForwardInput({Kind::Release});
+    return host.DrainActions();
+}
+
+void CheckChoiceRows(OverlayHost& host, OverlayFrameOutput& frame) {
+    const auto count = frame.vertices.size();
+    REQUIRE(count > 0u);
+    host.SyncBinding("entries[0].name", "first choice");
+    host.SyncBinding("entries[1].name", "second choice");
+    host.UpdateAndRender(frame);
+    const auto expanded = frame.vertices.size();
+    REQUIRE(expanded > count);
+    const auto choice = ClickOverlay(host, 100);
+    REQUIRE(choice.size() == 1u);
+    CHECK((choice.front().screen_id == "battle_hud" && choice.front().action_id == "choose" &&
+           choice.front().value == "second choice"));
+    host.SyncBinding("entries.size", "1");
+    host.UpdateAndRender(frame);
+    CHECK((frame.vertices.size() > count && frame.vertices.size() < expanded));
+    CHECK(ClickOverlay(host, 100).empty());
+    host.SyncBinding("entries.size", "0");
+    host.UpdateAndRender(frame);
+    CHECK(frame.vertices.size() == count);
+}
+
+TEST_CASE("overlay_host: dynamic list buttons dispatch bound indices and action ids") {
+    OverlayHost host;
+    host.SetFileLoader({.read = [](void*, StrView path, Str& out) {
+        if (path != "ui/screens/dialogue_overlay.rml") return false;
+        out = R"(<rml><head><style>
+        body { margin:0; width:100%; height:100%; font-family:sans-serif; }
+        button { display:block; width:90px; height:40px; tab-index:auto; }
+        </style></head><body data-model="hud">
+        <button data-for="choice : prompt.choices" data-action="choose" data-attr-value="it_index">{{choice}}</button>
+        <button data-for="tab : settings.tabs" data-attr-id="tab.action">{{tab.title}}</button>
+        </body></rml>)";
+        return true;
+    }});
+    REQUIRE(host.Initialize(320, 200));
+    REQUIRE(host.LoadDocumentHidden("ui/screens/dialogue_overlay.rml"));
+    host.SyncBinding("prompt.choices[0]", "Yes");
+    host.SyncBinding("prompt.choices[1]", "No");
+    host.SyncTypedBinding("prompt.choices.size", ui::ViewModelValue::Int(2));
+    host.SyncBinding("settings.tabs[0].action", "select-audio");
+    host.SyncBinding("settings.tabs[0].title", "Audio");
+    CHECK(ClickOverlay(host, 60).empty());
+    host.SetScreenVisible("dialogue_overlay", true);
+    OverlayFrameOutput frame;
+    host.UpdateAndRender(frame);
+    const auto choice = ClickOverlay(host, 60);
+    REQUIRE(choice.size() == 1u);
+    CHECK((choice.front().action_id == "choose" && choice.front().value == "1"));
+    const auto tab = ClickOverlay(host, 100);
+    REQUIRE(tab.size() == 1u);
+    CHECK(tab.front().action_id == "select-audio");
+    // More than one input tick can run before the next presentation.
+    host.SyncBinding("settings.tabs[0].action", "select-controls");
+    const auto changed = ClickOverlay(host, 100);
+    REQUIRE(changed.size() == 1u);
+    CHECK(changed.front().action_id == "select-controls");
+    host.Resize(960, 720);
+    host.UpdateAndRender(frame);
+    const auto pointer = MapOverlayPointer({172, 60}, {160, 0, 960, 720}, {640, 360});
+    REQUIRE(pointer.inside);
+    const auto resized = ClickOverlay(host, static_cast<i32>(pointer.pixels.y), static_cast<i32>(pointer.pixels.x));
+    REQUIRE(resized.size() == 1u);
+    CHECK((resized.front().action_id == "choose" && resized.front().value == "1"));
+}
+
 TEST_CASE("overlay_host: only visible documents claim screens and dispatch bound actions") {
     OverlayHost host;
     host.SetFileLoader({.read = [](void*, StrView path, Str& out) {
@@ -592,27 +672,22 @@ TEST_CASE("overlay_host: only visible documents claim screens and dispatch bound
         out = R"(<rml><head><style>body{margin:0;width:100%;height:100%;}
             button{display:block;width:90px;height:40px;background-color:#204080;tab-index:auto;}</style></head>
             <body data-model="hud"><button autofocus id="accept" data-attr-value="selection.name"></button>
-            <div data-for="row : entries" style="display:block;width:8px;height:8px;background-color:#ff0000;"></div>
+            <button data-for="row : entries" data-action="choose" data-attr-value="row.name"></button>
             </body></rml>)";
         return true;
     }});
     REQUIRE(host.Initialize(320, 200));
     host.SetScreenVisible("field_hud", true);
     CHECK(host.ReplacedScreensMask() == 0u);
+    REQUIRE(host.LoadDocumentHidden("ui/screens/battle_hud.rml"));
+    CHECK_FALSE(host.HasActiveDocument());
     host.SyncBinding("selection.name", "first");
     host.SetScreenVisible("battle_hud", true);
     REQUIRE(host.ReplacedScreensMask() == std::to_underlying(UiScreenBit::BattleHud));
     OverlayFrameOutput frame;
     host.UpdateAndRender(frame);
-    const auto count = frame.vertices.size();
-    REQUIRE(count > 0u);
     host.SyncBinding("selection.name", "second");
-    host.SyncBinding("entries[0].name", "choice");
-    host.UpdateAndRender(frame);
-    CHECK(frame.vertices.size() > count);
-    host.SyncBinding("entries.size", "0");
-    host.UpdateAndRender(frame);
-    CHECK(frame.vertices.size() == count);
+    CheckChoiceRows(host, frame);
     const auto generation = host.ContentGeneration();
     host.SyncBinding("selection.name", "second");
     host.SetScreenVisible("battle_hud", true);
@@ -620,20 +695,16 @@ TEST_CASE("overlay_host: only visible documents claim screens and dispatch bound
     CHECK(host.ContentGeneration() == generation);
     host.SetDpRatio(2.0f);
     CHECK(host.ContentGeneration() > generation);
-    using Kind = OverlayInputEvent::Kind;
-    host.ForwardInput({Kind::Move, 12, 12});
-    host.ForwardInput({Kind::Press});
-    host.ForwardInput({Kind::Release});
-    const auto actions = host.DrainActions();
+    const auto actions = ClickOverlay(host, 12);
     REQUIRE(actions.size() == 1u);
     CHECK((actions.front().screen_id == "battle_hud" && actions.front().action_id == "accept" &&
            actions.front().value == "second"));
     CHECK(host.DrainActions().empty());
     host.SetScreenVisible("battle_hud", false);
-    host.ForwardInput({Kind::Confirm});
+    host.ForwardInput({OverlayInputEvent::Kind::Confirm});
     CHECK((host.ReplacedScreensMask() == 0u && host.DrainActions().empty() && !host.HasActiveDocument()));
     host.SetScreenVisible("battle_hud", true);
-    host.ForwardInput({Kind::Confirm});
+    host.ForwardInput({OverlayInputEvent::Kind::Confirm});
     CHECK(host.DrainActions().size() == 1u);
     host.HideAllDocuments();
     CHECK((host.ReplacedScreensMask() == 0u && !host.HasActiveDocument()));
@@ -641,6 +712,149 @@ TEST_CASE("overlay_host: only visible documents claim screens and dispatch bound
     CHECK((host.ReplacedScreensMask() == std::to_underlying(UiScreenBit::BattleHud) && host.HasActiveDocument()));
     host.UnloadAllDocuments();
     CHECK(host.ReplacedScreensMask() == 0u);
+    host.SetScreenVisible("battle_hud", true);
+    CHECK(host.ReplacedScreensMask() == std::to_underlying(UiScreenBit::BattleHud));
+}
+
+TEST_CASE("overlay_host: idle ticks reuse geometry between scheduled updates") {
+    OverlayHost host;
+    REQUIRE(host.Initialize(200, 80));
+    REQUIRE(host.LoadDocumentFromMemory(R"(<rml><head><style>
+        body { margin: 0; width: 100%; height: 100%; }
+        ui-progress { display: block; position: relative; width: 200px; height: 20px; }
+        .ui-progress-trail { position: absolute; left: 0; height: 20px; background-color: #ff0000; }
+        </style></head><body data-model="meter"><ui-progress data-attr-value="amount"
+        data-attr-max="capacity" data-attr-meter-id="owner"></ui-progress></body></rml>)"));
+    OverlayFrameOutput cache;
+    const auto render = [&](f64 dt) {
+        host.AdvanceClock(dt);
+        sim::RenderFrameOutput frame;
+        return EmitOverlayFrame(host, cache, 200, 80, true, 900u, frame);
+    };
+    const auto width = [&] {
+        f32 right = 0.0f;
+        for (const auto& vertex : cache.vertices) right = std::max(right, vertex.x);
+        return right;
+    };
+
+    // The first sample has no trailing damage. Changing either the capacity or the owner starts a new pool.
+    host.SyncBinding("amount", "240");
+    host.SyncBinding("capacity", "960");
+    host.SyncBinding("owner", "dragon");
+    REQUIRE_FALSE(render(0.0));
+    CHECK(width() == doctest::Approx(50.0f));
+    host.SyncBinding("capacity", "100");
+    host.SyncBinding("amount", "10");
+    REQUIRE_FALSE(render(0.0));
+    CHECK(width() == doctest::Approx(20.0f));
+    host.SyncBinding("amount", "25");
+    host.SyncBinding("capacity", "500");
+    REQUIRE_FALSE(render(0.0));
+    CHECK(width() == doctest::Approx(10.0f));
+    host.SyncBinding("owner", "human");
+    host.SyncBinding("amount", "0");
+    REQUIRE_FALSE(render(0.0));
+    CHECK(width() == doctest::Approx(0.0f));
+    host.SyncBinding("capacity", "100");
+    host.SyncBinding("amount", "100");
+    REQUIRE_FALSE(render(0.0));
+    REQUIRE(width() == doctest::Approx(200.0f));
+    for (i32 tick = 0; tick < 60; ++tick) REQUIRE(render(1.0 / 60.0));
+    host.SyncBinding("amount", "90");
+    REQUIRE_FALSE(render(0.0));
+    CHECK(width() == doctest::Approx(200.0f));
+    CHECK(render(0.0));
+    CHECK_FALSE(render(0.1));
+    CHECK((width() > 180.0f && width() < 200.0f));
+    CHECK_FALSE(render(0.1));
+    CHECK(width() == doctest::Approx(180.0f));
+    CHECK(render(0.1));
+
+    host.SyncBinding("amount", "0");
+    REQUIRE_FALSE(render(0.0));
+    for (int i = 0; i < 24; ++i) (void)render(1.0 / 120.0);
+    CHECK(width() == doctest::Approx(158.0f).epsilon(0.01));
+    host.SyncBinding("capacity", "0");
+    REQUIRE_FALSE(render(0.0));
+    CHECK(width() == doctest::Approx(0.0f));
+    host.SyncBinding("capacity", "100");
+    host.SyncBinding("amount", "90");
+    REQUIRE_FALSE(render(0.0));
+    CHECK(width() == doctest::Approx(180.0f));
+
+    host.SetBodyClass("reduced-motion", true);
+    host.SyncBinding("amount", "50");
+    CHECK_FALSE(render(0.0));
+    CHECK(width() == doctest::Approx(100.0f));
+    CHECK(render(0.1));
+
+    // The text cursor requests its next update at the blink deadline.
+    host.UnloadAllDocuments();
+    REQUIRE(host.LoadDocumentFromMemory(
+        R"(<rml><body><input type="text" autofocus style="width: 120px; height: 24px;"/></body></rml>)"));
+    REQUIRE_FALSE(render(0.0));
+    CHECK(render(0.1));
+    CHECK_FALSE(render(0.65));
+    CHECK(render(0.0));
+}
+
+TEST_CASE("overlay_host: an authored pixel grid shares the drawing and pointer transform after resize") {
+    OverlayHost host;
+    host.SetFileLoader({.read = [](void*, StrView, Str& out) {
+        out = R"(<rml><head><style>
+          body {margin:0;width:100%;height:100%;}
+          button {position:absolute;display:block;width:24px;height:14px;}
+          #cell {left:20px;top:15px;background-color:#ff0000;}
+          #fixed {left:40px;top:30px;background-color:#00ff00;}
+          </style></head><body>
+          <ui-pixel-stage width="160" height="120">
+            <button id="cell"/>
+            <img src="game://ui/panel_tile.png" rect="48 64 16 16" style="position:absolute;left:100px;top:50px;"/>
+          </ui-pixel-stage>
+          <button id="fixed"/>
+        </body></rml>)";
+        return true;
+    }});
+    REQUIRE(host.Initialize(1280, 800));
+    host.SetScreenVisible("battle_hud", true);
+    OverlayFrameOutput frame;
+    const auto click = [&](i32 x, i32 y) {
+        using Kind = OverlayInputEvent::Kind;
+        host.ForwardInput({Kind::Move, x, y});
+        host.ForwardInput({Kind::Press});
+        host.ForwardInput({Kind::Release});
+        const auto actions = host.DrainActions();
+        REQUIRE(actions.size() <= 1u);
+        return actions.empty() ? Str{} : actions.front().action_id;
+    };
+    const auto verify = [&](i32 left, i32 top, i32 right) {
+        host.UpdateAndRender(frame);
+        REQUIRE(!frame.vertices.empty());
+        auto cell =
+            frame.vertices | std::views::filter([](const OverlayVertex& v) { return v.r == 255u && v.g == 0u; });
+        REQUIRE(!cell.empty());
+        const auto [low, high] = std::ranges::minmax(cell, {}, &OverlayVertex::x);
+        CHECK(low.x == doctest::Approx(left));
+        CHECK(high.x == doctest::Approx(right));
+        const auto tile = std::ranges::find_if(frame.commands, [](const auto& cmd) { return cmd.texture_id != 0; });
+        REQUIRE(tile != frame.commands.end());
+        const auto corners = std::span{frame.vertices}.subspan(tile->vertex_offset, tile->vertex_count);
+        REQUIRE(!corners.empty());
+        // Restore the authored coordinates before the sampler wraps the tile.
+        CHECK(std::ranges::min(corners, {}, &OverlayVertex::u).u * tile->u_scale == 3.0f);
+        CHECK(std::ranges::min(corners, {}, &OverlayVertex::v).v * tile->v_scale == 4.0f);
+        CHECK(click(left - 1, top + 1).empty());
+        CHECK(click(left + 1, top + 1) == "cell");
+        CHECK(click(right - 1, top + 1) == "cell");
+        CHECK(click(right + 1, top + 1).empty());
+        CHECK(click(40, 30) == "fixed");
+        // The layout engine includes the right edge of a pointer target.
+        CHECK(click(64, 30) == "fixed");
+        CHECK(click(65, 30).empty());
+    };
+    verify(240, 100, 400);
+    host.Resize(1920, 1080);
+    verify(420, 135, 636);
 }
 
 TEST_CASE("overlay_host: glyph atlas, scissor clipping, >60Hz caching, and IOverlayHost factory/mock") {
@@ -799,6 +1013,136 @@ body{display:block;width:400px;height:200px;margin:0;}
     CHECK((EmitOverlayFrame(mock, mc, 320, 240, true, 900u, mo) && mock.calls == 1u));
     mock.MarkContentDirty();
     CHECK((!EmitOverlayFrame(mock, mc, 320, 240, true, 900u, mo) && mock.calls == 2u));
+}
+
+TEST_CASE("overlay_host: cooked chrome preserves color and alpha across redraws") {
+    constexpr std::array<u8, 12> kPixels{21, 33, 95, 255, 51, 125, 255, 128, 240, 40, 2, 0};
+    const auto png = core::EncodePNG(3, 1, std::as_bytes(std::span{kPixels}));
+    REQUIRE(png.has_value());
+    struct Tile {
+        Str bytes;
+        int reads{};
+    } tile{Str(reinterpret_cast<const char*>(png->data()), png->size())};
+    OverlayHost host;
+    host.SetFileLoader({.ctx = &tile, .read = [](void* ctx, StrView path, Str& out) {
+                            if (path != "legacy-cooked/ui/chrome/panel_tile.png") return false;
+                            auto& asset = *static_cast<Tile*>(ctx);
+                            ++asset.reads;
+                            out = asset.bytes;
+                            return true;
+                        }});
+    REQUIRE(host.Initialize(320, 200));
+    REQUIRE(host.LoadDocumentFromMemory(R"(<rml><body data-model="hud">
+        <img src="game://ui/panel_tile.png" data-attr-rect="glyph.bounds"/></body></rml>)"));
+    host.SyncBinding("glyph.bounds", "0 0 1 1");
+    OverlayFrameOutput frame;
+    host.UpdateAndRender(frame);
+    REQUIRE(frame.textures.size() == 1u);
+    const auto& texture = frame.textures.front();
+    CHECK((texture.pixel_art && texture.repeat && texture.width == 3 && texture.height == 1));
+    CHECK(texture.rgba == std::vector<u8>{21, 33, 95, 255, 26, 63, 128, 128, 0, 0, 0, 0});
+    const auto revision = texture.revision;
+    const auto* atlas_data = texture.rgba.data();
+    REQUIRE(frame.vertices.size() == 4u);
+    CHECK(frame.vertices.front().u == doctest::Approx(0.0f));
+    CHECK(frame.vertices[2].u == doctest::Approx(1.0f / 3.0f));
+    host.SyncBinding("glyph.bounds", "1 0 1 1");
+    host.UpdateAndRender(frame);
+    REQUIRE(frame.vertices.size() == 4u);
+    CHECK(frame.vertices.front().u == doctest::Approx(1.0f / 3.0f));
+    CHECK(frame.vertices[2].u == doctest::Approx(2.0f / 3.0f));
+    host.Resize(640, 400);
+    host.UpdateAndRender(frame);
+    REQUIRE(frame.textures.size() == 1u);
+    CHECK((tile.reads == 1 && frame.textures.front().revision == revision));
+    CHECK(frame.textures.front().rgba.data() == atlas_data);
+    sim::RenderFrameOutput present;
+    // The focus change redraws once, then the interpolated presentation reuses the frame.
+    {
+        ScopedOverlayDraw draw{present};
+        present.images.emplace_back().asset_id = 42u;
+        present.triangles.emplace_back().texture = 1u;
+        draw.Emit(host, frame, {640, 400}, false, 900u);
+        REQUIRE((present.images.size() == 2u && present.triangles.size() == 3u));
+        draw.Emit(host, frame, {640, 400}, false, 900u);
+        REQUIRE((present.images.size() == 2u && present.triangles.size() == 3u));
+        const auto& image = present.images.back();
+        CHECK((image.rgba.empty() && image.view.data() == std::as_bytes(std::span{atlas_data, 12u}).data()));
+        CHECK((image.view.size() == 12u && image.revision == revision && image.pixel_art && image.repeat));
+        CHECK(present.triangles.back().texture == 2u);
+    }
+    REQUIRE((present.images.size() == 1u && present.triangles.size() == 1u));
+    CHECK((present.images.front().asset_id == 42u && present.triangles.front().texture == 1u));
+    frame.textures.front().revision = 0u;
+    frame.textures.front().rgba.front() = 0u;
+    host.UpdateAndRender(frame);
+    REQUIRE(frame.textures.size() == 1u);
+    CHECK((frame.textures.front().revision == revision && frame.textures.front().rgba.front() == 21u));
+
+    host.UnloadAllDocuments();
+    REQUIRE(host.LoadDocumentFromMemory(R"(<rml><body>
+        <img src="game://ui/panel_tile.png?tone=neutral"/></body></rml>)"));
+    host.UpdateAndRender(frame);
+    REQUIRE(frame.textures.size() == 1u);
+    CHECK(frame.textures.front().rgba == std::vector<u8>{36, 36, 36, 255, 59, 59, 59, 128, 0, 0, 0, 0});
+
+    host.UnloadAllDocuments();
+    REQUIRE(host.LoadDocumentFromMemory(R"(<rml><body>
+        <img src="game://ui/panel_tile.png?blend=half" rect="0 0 200 54" width="201" height="55"/>
+        </body></rml>)"));
+    host.UpdateAndRender(frame);
+    REQUIRE((frame.textures.size() == 1u && frame.vertices.size() == 4u));
+    CHECK(std::ranges::equal(frame.textures.front().rgba, kPixels));
+    sim::RenderFrameOutput scene;
+    EmitOverlayFrameQuads(frame, 640, 400, 900u, scene);
+    REQUIRE((scene.images.size() == 1u && scene.triangles.size() == 2u));
+    CHECK((scene.images.front().pixel_art && scene.images.front().repeat));
+    CHECK((scene.images.front().view.empty() &&
+           std::ranges::equal(scene.images.front().rgba, std::as_bytes(std::span{kPixels}))));
+    const auto& tri = scene.triangles.front();
+    CHECK((tri.blend == sim::BlendMode::Alpha && tri.rgba.w == 0.5f && tri.rgba.x == 1.0f));
+    CHECK(std::max({tri.uv_a.x, tri.uv_b.x, tri.uv_c.x}) == doctest::Approx(200.0f));
+    CHECK(std::max({tri.uv_a.y, tri.uv_b.y, tri.uv_c.y}) == doctest::Approx(54.0f));
+
+    host.UnloadAllDocuments();
+    REQUIRE(host.LoadDocumentFromMemory(R"(<rml><body style="width: 100vw; height: 100vh;">
+        <img src="game://ui/panel_tile.png?blend=add" rect="1 0 1 1"
+             style="position: absolute; left: 50%; width: 10vh; height: 10vh; opacity: 0.5;"/>
+        </body></rml>)"));
+    for (const auto size : {UVec2{640, 480}, UVec2{1280, 720}, UVec2{640, 480}}) {
+        sim::RenderFrameOutput output;
+        ScopedOverlayDraw draw{output};
+        draw.Emit(host, frame, size, true, 900u);
+        REQUIRE((output.images.size() == 1u && output.triangles.size() == 2u));
+        CHECK(std::ranges::equal(output.images.front().view, std::as_bytes(std::span{kPixels})));
+        const auto& flash = output.triangles.front();
+        CHECK((flash.blend == sim::BlendMode::Additive && flash.rgba.x == 1.0f));
+        CHECK(flash.rgba.w == doctest::Approx(0.5f).epsilon(0.01));
+        CHECK(std::min({flash.a.x, flash.b.x, flash.c.x}) == doctest::Approx(0.5f));
+        CHECK(std::max({flash.a.x, flash.b.x, flash.c.x}) ==
+              doctest::Approx(0.5f + 0.1f * static_cast<float>(size.y) / static_cast<float>(size.x)));
+    }
+}
+
+TEST_CASE("overlay_host: glyphs keep their texel bounds when the atlas grows during text layout") {
+    OverlayHost host;
+    REQUIRE(host.Initialize(1600, 480));
+    REQUIRE(host.LoadDocumentFromMemory(R"(<rml><head><style>
+        body { font-family: sans-serif; font-size: 112px; white-space: pre; }
+        </style></head><body>ABCD
+EFGHIJKLMN</body></rml>)"));
+    OverlayFrameOutput frame;
+    host.UpdateAndRender(frame);
+    REQUIRE(frame.textures.size() == 1u);
+    const auto& atlas = frame.textures.front();
+    REQUIRE(atlas.width > 256);
+    REQUIRE(frame.vertices.size() == 14u * 4u);
+    for (usize i = 0; i < frame.vertices.size(); i += 4) {
+        const auto& a = frame.vertices[i];
+        const auto& c = frame.vertices[i + 2];
+        CHECK((c.u - a.u) * static_cast<f32>(atlas.width) == doctest::Approx(c.x - a.x));
+        CHECK((c.v - a.v) * static_cast<f32>(atlas.height) == doctest::Approx(c.y - a.y));
+    }
 }
 
 TEST_CASE("overlay_host: multi-weight regular and bold faces at same size and font reload revision") {
@@ -1060,8 +1404,8 @@ TEST_CASE("ui_test: dynamic system.mod_store and system.mods pages backed by Mod
     const MenuRow* refresh_btn = find_row(store_page, "mod_store.refresh");
     REQUIRE((cat_filter && ui_row && audio_row && pk4_row && install_btn && update_btn && refresh_btn));
     CHECK((cat_filter->options.size() == 4u && cat_filter->options[0] == "All"));
-    CHECK((has_badge(*ui_row, "[Update]") && ui_row->detail().find("v1.0.0 -> v2.0.0") != Str::npos));
-    CHECK((has_badge(*audio_row, "[Available]") && audio_row->detail().find("v1.1.0") != Str::npos));
+    CHECK((has_badge(*ui_row, "[Update]") && ui_row->detail().contains("v1.0.0 -> v2.0.0")));
+    CHECK((has_badge(*audio_row, "[Available]") && audio_row->detail().contains("v1.1.0")));
     CHECK(has_badge(*pk4_row, "[Installed]"));
     CHECK((!install_btn->enabled && update_btn->enabled));
 
@@ -1105,9 +1449,13 @@ TEST_CASE("ui_test: layout_craft canonical skin WCAG contrast, non-stretchy solv
           "handheld legibility") {
     using namespace client::ui;
 
-    // 1. Single canonical royal-blue skin palette (WCAG AA+ contrast, zero multi-theme sprawl).
+    // 1. Neutral chrome with WCAG AA contrast.
     CHECK(UiThemePreset{} == UiThemePreset::ClassicRoyalBlue);
     const ThemePalette p = ResolveThemePalette();
+    for (const auto& color :
+         {p.bg_surface, p.bg_elevated, p.text_primary, p.text_secondary, p.accent, p.hairline_rgb, p.focus_pill_rgb}) {
+        CHECK((color.x == color.y && color.y == color.z));
+    }
     CHECK(ComputeWcagContrastRatio(p.text_primary, p.bg_surface) >= 4.5f);
     CHECK(ComputeWcagContrastRatio(p.text_primary, p.bg_elevated) >= 4.5f);
     CHECK(ComputeWcagContrastRatio(p.text_secondary, p.bg_surface) >= 4.5f);
@@ -1335,6 +1683,67 @@ body { display: block; width: 200px; height: 40px; margin: 0; }
     }
 }
 
+TEST_CASE("settings: follow nested links, step back once and compare live menu size without rolling back edits") {
+    using namespace client::ui;
+    settings::ClientSettings live{};
+    const core::UVec2 viewport{1280u, 800u};
+    UiSettingsController controller;
+    settings::DisplayPreviewSession preview;
+    StudioPreviewCompare compare;
+    controller.Initialize(&live, viewport, true, false);
+    const auto send = [&](Str id, Str value = {}) {
+        return controller.HandleAction({.action_id = std::move(id), .value = std::move(value)}, preview, compare,
+                                       viewport);
+    };
+    const auto& stack = controller.NavStack();
+    REQUIRE(send("tab-system").handled);
+    REQUIRE(stack.Current()->page_id == "system");
+    REQUIRE(send("settings-row-activate", "0").handled);
+    REQUIRE(stack.Current()->page_id == "system.accessibility");
+    CHECK_FALSE(send("settings-back").close_requested);
+    REQUIRE(stack.Current()->page_id == "system");
+    REQUIRE(send("settings-row-activate", "1").handled);
+    REQUIRE(stack.Current()->page_id == "system.mods");
+    REQUIRE(send("settings-row-activate", "0").handled);
+    REQUIRE(stack.Current()->page_id == "system.mod_store");
+    CHECK_FALSE(send("settings-back").close_requested);
+    CHECK(stack.Current()->page_id == "system.mods");
+    CHECK_FALSE(send("settings-back").close_requested);
+    CHECK(stack.Current()->page_id == "system");
+    CHECK(send("settings-back").close_requested);
+
+    REQUIRE(send("tab-display").handled);
+    CHECK_FALSE(preview.Active());
+    const auto original = live.ui.ui_scale_percent;
+    REQUIRE(send("settings-row-inc", "1").settings_changed);
+    REQUIRE(live.ui.ui_scale_percent > original);
+    const auto adjusted = live.ui.ui_scale_percent;
+    MenuContext context{};
+    const auto page = controller.Registry().BuildPage("display", context);
+    const auto row = std::ranges::find(page.rows, "preview-compare", &MenuRow::id);
+    REQUIRE(row != page.rows.end());
+    const auto index = std::to_string(row - page.rows.begin());
+    REQUIRE(send("settings-row-activate", index).settings_changed);
+    CHECK((preview.CompareHeld() && compare.BlinkShowingB()));
+    CHECK(preview.EffectiveSettings().ui.ui_scale_percent == original);
+    REQUIRE(send("settings-row-activate", index).settings_changed);
+    CHECK_FALSE(preview.CompareHeld());
+    CHECK(preview.EffectiveSettings().ui.ui_scale_percent == adjusted);
+    REQUIRE(send("settings-row-activate", index).handled);
+    REQUIRE(send("tab-audio").handled);
+    CHECK_FALSE(preview.Active());
+    CHECK(live.ui.ui_scale_percent == adjusted);
+    const auto volume = live.audio.volume;
+    REQUIRE(send("settings-row-dec", "0").settings_changed);
+    CHECK(send("settings-back").close_requested);
+    CHECK(live.audio.volume < volume);
+    CHECK(live.ui.ui_scale_percent == adjusted);
+    controller.Initialize(&live, viewport, true, true);
+    CHECK_FALSE(send("settings-row-activate", index).settings_changed);
+    CHECK_FALSE(preview.Active());
+    CHECK_FALSE(send("settings-row-activate", "0").backend_toggled);
+}
+
 TEST_CASE("ViewModelStore, ScreenRegistry, ComponentRegistry, UiRouter, and UiSettingsController") {
     using namespace client::ui;
 
@@ -1439,7 +1848,7 @@ cancel_closes = true
     CHECK_FALSE(router.IsScreenActive("pause_modal"));
     CHECK(router.IsScreenActive("hud_main"));
 
-    // 5. UiSettingsController 6-tab flow and live UI backend / accessibility toggles.
+    // 5. Changing tabs must not leave a preview that rolls back unrelated settings on close.
     settings::ClientSettings client_cfg{};
     settings::DisplayPreviewSession preview{};
     StudioPreviewCompare compare{};
@@ -1447,7 +1856,42 @@ cancel_closes = true
     UiSettingsController settings_ctrl;
     settings_ctrl.Initialize(&client_cfg, vp, true, false);
     CHECK(settings_ctrl.HandleAction(OverlayAction{.action_id = "tab-display"}, preview, compare, vp).handled);
+    CHECK_FALSE(preview.Active());
     CHECK(settings_ctrl.DocumentUiEnabled());
+    CHECK(settings_ctrl
+              .HandleAction(OverlayAction{.action_id = "settings-row-activate", .value = "3"}, preview, compare, vp)
+              .settings_changed);
+    CHECK_FALSE(client_cfg.video.precise_geometry);
+    CHECK(settings_ctrl
+              .HandleAction(OverlayAction{.action_id = "settings-row-activate", .value = "4"}, preview, compare, vp)
+              .settings_changed);
+    CHECK(client_cfg.video.FxaaEnabled());
+    CHECK(client_cfg.video.camera_lock);
+    CHECK(settings_ctrl
+              .HandleAction(OverlayAction{.action_id = "settings-row-activate", .value = "5"}, preview, compare, vp)
+              .settings_changed);
+    CHECK_FALSE(client_cfg.video.camera_lock);
+    CHECK(settings_ctrl.HandleAction(OverlayAction{.action_id = "tab-audio"}, preview, compare, vp).handled);
+    const auto volume = client_cfg.audio.volume;
+    CHECK(settings_ctrl.HandleAction(OverlayAction{.action_id = "settings-row-dec", .value = "0"}, preview, compare, vp)
+              .settings_changed);
+    CHECK(client_cfg.audio.volume < volume);
+    CHECK(
+        settings_ctrl.HandleAction(OverlayAction{.action_id = "settings-close"}, preview, compare, vp).close_requested);
+    CHECK_FALSE(preview.Active());
+    CHECK(settings_ctrl.HandleAction(OverlayAction{.action_id = "tab-controls"}, preview, compare, vp).handled);
+    CHECK(settings_ctrl.HandleAction(OverlayAction{.action_id = "settings-row-dec", .value = "0"}, preview, compare, vp)
+              .settings_changed);
+    CHECK(client_cfg.gameplay.fast_forward_speed == settings::kDefaultFastForwardSpeed - 1u);
+    CHECK(settings_ctrl.HandleAction(OverlayAction{.action_id = "tab-system"}, preview, compare, vp).handled);
+    REQUIRE(settings_ctrl
+                .HandleAction(OverlayAction{.action_id = "settings-row-activate", .value = "0"}, preview, compare, vp)
+                .handled);
+    REQUIRE(settings_ctrl.NavStack().Current()->page_id == "system.accessibility");
+    CHECK(settings_ctrl
+              .HandleAction(OverlayAction{.action_id = "settings-row-activate", .value = "2"}, preview, compare, vp)
+              .settings_changed);
+    CHECK(client_cfg.ui.flash_reduction);
     CHECK(settings_ctrl.HandleAction(OverlayAction{.action_id = "settings-backend-switch"}, preview, compare, vp)
               .backend_toggled);
     CHECK_FALSE(settings_ctrl.DocumentUiEnabled());

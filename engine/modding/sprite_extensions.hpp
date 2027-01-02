@@ -5,6 +5,7 @@
 // multi-frame animation, flip-aware sub-pixel stitched anchoring, explicit Z-order layering, and
 // lighting/shadow/palette/PBR material inheritance.
 
+#include <engine/core/hash.hpp>
 #include <engine/core/json/json.hpp>
 #include <engine/core/memory/string_map.hpp>
 #include <engine/core/scalars.hpp>
@@ -89,6 +90,13 @@ struct SpriteExtensionTile {
     SpriteAnchorDesc anchor{};
     SpriteAnimDesc anim{};
     SpriteMaterialInheritance material{};
+    u64 pack_id = 0u;
+
+    [[nodiscard]] u64 TextureId(StrView file) const noexcept {
+        if (file.empty()) return 0u;
+        const u64 file_id = core::Fnv1a64Str(file);
+        return pack_id == 0u ? file_id : core::Fnv1a64MixU64(pack_id, file_id);
+    }
 
     [[nodiscard]] StrView SelectFile(bool high_res) const noexcept;
     [[nodiscard]] StrView SelectFrameFile(bool high_res, u32 frame_index) const noexcept;
@@ -117,6 +125,25 @@ struct SpriteCompositionInput {
     bool parent_flip_y = false;
     f64 anim_time_sec = 0.0;
     bool high_res = true;
+};
+
+// Transforms borrow tiles until the next registry change. The caller owns the vector's reusable storage.
+struct SpriteCompositionPlan {
+    bool suppress_parent = false;
+    std::vector<SpriteExtensionTransform> transforms;
+};
+
+struct SpriteLayerPlacement {
+    StrView active_file{};
+    u32 frame_index = 0u;
+    f32 uv_min_x = 0.0f;
+    f32 uv_min_y = 0.0f;
+    f32 uv_max_x = 1.0f;
+    f32 uv_max_y = 1.0f;
+    f32 stitched_x = 0.0f;
+    f32 stitched_y = 0.0f;
+    bool flip_x = false;
+    bool flip_y = false;
 };
 
 struct SpriteCompositionLayer {
@@ -170,12 +197,19 @@ public:
     ResolveActiveTransforms(u32 area_id, SpriteJointBox parent_joint, Span<const SpriteJointBox> present_joints,
                             f64 anim_time_sec, const SpriteExtensionScriptHook& script_hook = {}) const;
 
-    [[nodiscard]] inline SpriteCompositionResult
-    ResolveComposition(const SpriteCompositionInput& input, const SpriteExtensionScriptHook& script_hook = {}) const;
+    [[nodiscard]] SpriteCompositionResult ResolveComposition(const SpriteCompositionInput& input,
+                                                             const SpriteExtensionScriptHook& script_hook = {}) const;
+
+    inline void PlanComposition(const SpriteCompositionInput& input, SpriteCompositionPlan& plan,
+                                const SpriteExtensionScriptHook& script_hook = {}) const;
 
     [[nodiscard]] usize PackCount() const noexcept { return m_pack_count; }
 
 private:
+    template <typename Visit>
+    void ForEachActiveTile(u32 area_id, SpriteJointBox parent_joint, Span<const SpriteJointBox> present_joints,
+                           Visit&& visit) const;
+
     struct AreaEntries {
         std::vector<SpriteExtensionTile> tiles;
         StringMap<usize> index_by_id;
@@ -528,7 +562,7 @@ ParseSpriteExtOptionalMaterial(const core::json::Value& obj) {
 }
 
 inline void ApplySpriteExtAnimUvRect(const SpriteAnimDesc& anim, bool high_res, u32 frame_index,
-                                     SpriteCompositionLayer& layer) noexcept {
+                                     SpriteLayerPlacement& layer) noexcept {
     const bool has_per_frame_files = high_res ? !anim.frames_4x.empty() : !anim.frames_1x.empty();
     if (anim.frame_count <= 1u || has_per_frame_files) return;
     const u32 cols = anim.columns > 0u ? anim.columns : anim.frame_count;
@@ -595,19 +629,21 @@ inline Expected<SpriteExtensionPack, Str> ParseSpriteExtensionsJson(StrView pack
     const auto* tiles_arr = tiles_val->AsArray();
     std::vector<SpriteExtensionTile> tiles;
     tiles.reserve(tiles_arr->size());
+    const u64 pack_id = core::Fnv1a64Str(pack_name);
     for (const auto& item : *tiles_arr) {
         auto tile = sprite_ext_internal::ParseSpriteExtTile(item);
         if (!tile) return std::unexpected(std::move(tile.error()));
+        tile->pack_id = pack_id;
         tiles.push_back(std::move(*tile));
     }
 
     return SpriteExtensionPack{Str{pack_name}, std::move(*areas), std::move(tiles)};
 }
 
-inline Expected<usize, Str> SpriteExtensionRegistry::LoadFromVfs(const io::Vfs& vfs) {
+[[nodiscard]] inline Expected<std::vector<SpriteExtensionPack>, Str> LoadSpriteExtensionPacks(const io::Vfs& vfs) {
     const auto listed = vfs.List(sprite_ext_internal::kSpriteExtRootDir);
     if (!listed) {
-        if (listed.error() == io::VfsError::NotFound) return usize{0u};
+        if (listed.error() == io::VfsError::NotFound) return std::vector<SpriteExtensionPack>{};
         return std::unexpected(Str{"failed to list "} + Str{sprite_ext_internal::kSpriteExtRootDir} + ": " +
                                Str{io::VfsErrorName(listed.error())});
     }
@@ -633,9 +669,14 @@ inline Expected<usize, Str> SpriteExtensionRegistry::LoadFromVfs(const io::Vfs& 
         staged.push_back(std::move(*pack));
     }
 
-    const usize loaded = staged.size();
-    for (auto& pack : staged) RegisterPack(std::move(pack));
-    return loaded;
+    return staged;
+}
+
+inline Expected<usize, Str> SpriteExtensionRegistry::LoadFromVfs(const io::Vfs& vfs) {
+    auto packs = LoadSpriteExtensionPacks(vfs);
+    if (!packs) return std::unexpected(std::move(packs.error()));
+    for (auto& pack : *packs) RegisterPack(std::move(pack));
+    return packs->size();
 }
 
 inline void SpriteExtensionRegistry::RegisterPack(SpriteExtensionPack pack) {
@@ -657,23 +698,41 @@ inline void SpriteExtensionRegistry::RegisterPack(SpriteExtensionPack pack) {
     ++m_pack_count;
 }
 
+template <typename Visit>
+void SpriteExtensionRegistry::ForEachActiveTile(u32 area_id, SpriteJointBox parent_joint,
+                                                Span<const SpriteJointBox> present_joints, Visit&& visit) const {
+    const auto it = m_areas.find(area_id);
+    if (it == m_areas.end()) return;
+    for (const auto& tile : it->second.tiles) {
+        if (tile.parent_joint != parent_joint) continue;
+        if (tile.unless_present && std::ranges::find(present_joints, *tile.unless_present) != present_joints.end()) {
+            continue;
+        }
+        visit(tile);
+    }
+}
+
 inline std::vector<const SpriteExtensionTile*>
 SpriteExtensionRegistry::QueryActiveTiles(u32 area_id, SpriteJointBox parent_joint,
                                           Span<const SpriteJointBox> present_joints) const {
     std::vector<const SpriteExtensionTile*> active;
-    const auto it = m_areas.find(area_id);
-    if (it == m_areas.end()) return active;
-
-    for (const SpriteExtensionTile& tile : it->second.tiles) {
-        if (tile.parent_joint != parent_joint) continue;
-        if (tile.unless_present.has_value() &&
-            std::ranges::find(present_joints, *tile.unless_present) != present_joints.end()) {
-            continue;
-        }
-        active.push_back(&tile);
-    }
+    ForEachActiveTile(area_id, parent_joint, present_joints, [&](const auto& tile) { active.push_back(&tile); });
     return active;
 }
+
+namespace sprite_ext_internal {
+[[nodiscard]] inline SpriteExtensionTransform TransformTile(const SpriteExtensionTile& tile, f64 anim_time_sec,
+                                                            const SpriteExtensionScriptHook& script_hook) {
+    SpriteExtensionTransform transform{
+        .tile = &tile,
+        .offset_x = tile.rel_x,
+        .offset_y = tile.rel_y,
+        .z_bias = tile.z_bias,
+    };
+    if (script_hook && !tile.script_path.empty()) script_hook(tile, anim_time_sec, transform);
+    return transform;
+}
+} // namespace sprite_ext_internal
 
 inline std::vector<SpriteExtensionTransform>
 SpriteExtensionRegistry::ResolveActiveTransforms(u32 area_id, SpriteJointBox parent_joint,
@@ -682,84 +741,57 @@ SpriteExtensionRegistry::ResolveActiveTransforms(u32 area_id, SpriteJointBox par
     const auto tiles = QueryActiveTiles(area_id, parent_joint, present_joints);
     std::vector<SpriteExtensionTransform> out;
     out.reserve(tiles.size());
-    for (const SpriteExtensionTile* tile : tiles) {
+    for (const auto* tile : tiles) {
         if (tile->op == SpriteCompositionOp::Suppress) continue;
-        SpriteExtensionTransform xform{
-            .tile = tile,
-            .offset_x = tile->rel_x,
-            .offset_y = tile->rel_y,
-            .z_bias = tile->z_bias,
-            .visible = true,
-        };
-        if (script_hook && !tile->script_path.empty()) {
-            script_hook(*tile, anim_time_sec, xform);
-        }
-        if (xform.visible && xform.alpha > 0.0f) {
-            out.push_back(xform);
-        }
+        const auto transform = sprite_ext_internal::TransformTile(*tile, anim_time_sec, script_hook);
+        if (transform.visible && transform.alpha > 0.0f) out.push_back(transform);
     }
     return out;
 }
 
-inline SpriteCompositionResult
-SpriteExtensionRegistry::ResolveComposition(const SpriteCompositionInput& input,
-                                            const SpriteExtensionScriptHook& script_hook) const {
-    SpriteCompositionResult result{};
-    const auto tiles = QueryActiveTiles(input.area_id, input.parent_joint, input.present_joints);
-    result.layers.reserve(tiles.size());
-    for (const SpriteExtensionTile* tile : tiles) {
-        if (tile->op == SpriteCompositionOp::Suppress || tile->op == SpriteCompositionOp::Replace) {
-            result.suppress_parent = true;
+inline void SpriteExtensionRegistry::PlanComposition(const SpriteCompositionInput& input, SpriteCompositionPlan& plan,
+                                                     const SpriteExtensionScriptHook& script_hook) const {
+    plan.suppress_parent = false;
+    plan.transforms.clear();
+    ForEachActiveTile(input.area_id, input.parent_joint, input.present_joints, [&](const auto& tile) {
+        if (tile.op == SpriteCompositionOp::Suppress || tile.op == SpriteCompositionOp::Replace) {
+            plan.suppress_parent = true;
         }
-        if (tile->op == SpriteCompositionOp::Suppress) continue;
-
-        SpriteExtensionTransform xform{
-            .tile = tile,
-            .offset_x = tile->rel_x,
-            .offset_y = tile->rel_y,
-            .z_bias = tile->z_bias,
-            .visible = true,
-        };
-        if (script_hook && !tile->script_path.empty()) {
-            script_hook(*tile, input.anim_time_sec, xform);
-        }
-        if (!xform.visible || xform.alpha <= 0.0f) continue;
-
-        const f32 base_x = static_cast<f32>(xform.offset_x) + tile->anchor.subpixel_x -
-                           (tile->anchor.anchor_x * static_cast<f32>(tile->w));
-        const f32 base_y = static_cast<f32>(xform.offset_y) + tile->anchor.subpixel_y -
-                           (tile->anchor.anchor_y * static_cast<f32>(tile->h));
-        const f32 stitched_x = sprite_ext_internal::ComputeSpriteExtStitchedAxis(
-            base_x, input.parent_width, tile->w, input.parent_flip_x && tile->anchor.mirror_x_on_flip);
-        const f32 stitched_y = sprite_ext_internal::ComputeSpriteExtStitchedAxis(
-            base_y, input.parent_height, tile->h, input.parent_flip_y && tile->anchor.mirror_y_on_flip);
-
-        const u32 frame_idx = sprite_ext_internal::ResolveSpriteExtAnimFrameIndex(tile->anim, input.anim_time_sec);
-        SpriteCompositionLayer layer{
-            .tile = tile,
-            .op = tile->op,
-            .layer_order = tile->layer_order,
-            .active_file = tile->SelectFrameFile(input.high_res, frame_idx),
-            .frame_index = frame_idx,
-            .stitched_x = stitched_x,
-            .stitched_y = stitched_y,
-            .scale_x = xform.scale_x,
-            .scale_y = xform.scale_y,
-            .alpha = xform.alpha,
-            .z_bias = xform.z_bias,
-            .flip_x = input.parent_flip_x && tile->anchor.flip_texture_with_parent,
-            .flip_y = input.parent_flip_y && tile->anchor.flip_texture_with_parent,
-            .material = tile->material,
-        };
-        sprite_ext_internal::ApplySpriteExtAnimUvRect(tile->anim, input.high_res, frame_idx, layer);
-        result.layers.push_back(std::move(layer));
-    }
-
-    std::ranges::stable_sort(result.layers, [](const SpriteCompositionLayer& a, const SpriteCompositionLayer& b) {
-        if (a.layer_order != b.layer_order) return static_cast<u8>(a.layer_order) < static_cast<u8>(b.layer_order);
-        return a.z_bias < b.z_bias;
+        if (tile.op == SpriteCompositionOp::Suppress) return;
+        auto transform = sprite_ext_internal::TransformTile(tile, input.anim_time_sec, script_hook);
+        if (!transform.visible || transform.alpha <= 0.0f) return;
+        transform.tile = &tile;
+        plan.transforms.push_back(transform);
     });
-    return result;
+
+    // All tiles belong to the same contiguous area. Their order breaks ties without stable_sort's temporary buffer.
+    std::ranges::sort(plan.transforms, [](const auto& a, const auto& b) {
+        if (a.tile->layer_order != b.tile->layer_order) return a.tile->layer_order < b.tile->layer_order;
+        if (a.z_bias != b.z_bias) return a.z_bias < b.z_bias;
+        return a.tile < b.tile;
+    });
+}
+
+[[nodiscard]] inline SpriteLayerPlacement PlaceSpriteLayer(const SpriteCompositionInput& input,
+                                                           const SpriteExtensionTransform& transform) noexcept {
+    const auto& tile = *transform.tile;
+    const f32 base_x = static_cast<f32>(transform.offset_x) + tile.anchor.subpixel_x -
+                       (tile.anchor.anchor_x * static_cast<f32>(tile.w));
+    const f32 base_y = static_cast<f32>(transform.offset_y) + tile.anchor.subpixel_y -
+                       (tile.anchor.anchor_y * static_cast<f32>(tile.h));
+    const u32 frame_idx = sprite_ext_internal::ResolveSpriteExtAnimFrameIndex(tile.anim, input.anim_time_sec);
+    SpriteLayerPlacement placement{
+        .active_file = tile.SelectFrameFile(input.high_res, frame_idx),
+        .frame_index = frame_idx,
+        .stitched_x = sprite_ext_internal::ComputeSpriteExtStitchedAxis(
+            base_x, input.parent_width, tile.w, input.parent_flip_x && tile.anchor.mirror_x_on_flip),
+        .stitched_y = sprite_ext_internal::ComputeSpriteExtStitchedAxis(
+            base_y, input.parent_height, tile.h, input.parent_flip_y && tile.anchor.mirror_y_on_flip),
+        .flip_x = input.parent_flip_x && tile.anchor.flip_texture_with_parent,
+        .flip_y = input.parent_flip_y && tile.anchor.flip_texture_with_parent,
+    };
+    sprite_ext_internal::ApplySpriteExtAnimUvRect(tile.anim, input.high_res, frame_idx, placement);
+    return placement;
 }
 
 } // namespace modding

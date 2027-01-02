@@ -14,6 +14,8 @@
 
 #ifdef __cplusplus
 extern "C" {
+    /* Match the native battle overlay's symbol prefix for battle/records.h. */
+  #define g_BattleEffects g_BattleEffects__emi_battle_battle_03
 #endif
 
 /* Address translation between PS1 guest addresses and host pointers. */
@@ -63,6 +65,7 @@ uint8_t* Port_HookItemRecord(int32_t category, int32_t item_id, uint8_t* record)
 void Port_HookTextDrawBegin(int16_t x, int16_t y, const uint8_t* text);
 int Port_ViewportLeft(void);
 int Port_ViewportRight(void);
+void Port_OnPanorama(void);
 int Port_RingInset(int inset);
 int Port_WorldMapCloudDepth(int otz, int cue);
 void Port_FixedEnemyCard(int32_t* x, int32_t* y);
@@ -91,7 +94,7 @@ int Port_HookScriptOpcode(void* ctx, int op);
 #define HOOK_FIX(id) Port_HookFix((int)(id))
 #define HOOK_FEATURE(id) Port_HookFeature((int)(id))
 #define HOOK_FUNC_CALL(id, ...) Port_HookFuncCall((int)(id), __VA_ARGS__)
-#define HOOK_TABLE_BASE(name, default_base) Port_HookTableBase(#name, (default_base))
+#define HOOK_TABLE_BASE(name, default_base) Port_HookTableBase(#name, (const volatile void*)(default_base))
 #define HOOK_TABLE_COUNT(name, default_count) Port_HookTableCount(#name, (uint32_t)(default_count))
 
 typedef void (*PortBattleInitEnemyFn)(uint8_t enemy_slot, uint16_t enemy_index, int32_t x, int32_t y);
@@ -128,7 +131,6 @@ void Port_EndFieldDraw(void);
       Port_OnFieldCamera((Bof3FieldCamera){(tick), (id), (mode), (cam).x, (cam).y, (cam).height, (cam).angle.vx,       \
                                            (cam).angle.vy, (cam).angle.vz, (dx), (dy), (dz)})
   #define HOOK_FIELD_CAMERA_RESET() Port_ResetFieldCamera()
-void Port_OnPanorama(void);
   #define HOOK_BEGIN_FIELD_SPRITE(actor) Port_BeginFieldSprite(actor)
   #define HOOK_BEGIN_FIELD_MODEL(owner) Port_BeginFieldModel(owner)
   #define HOOK_BEGIN_FIELD_DECAL(quad, scroll, drift)                                                                  \
