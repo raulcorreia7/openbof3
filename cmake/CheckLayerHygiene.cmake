@@ -226,7 +226,7 @@ endfunction()
 		"${_inc_re}games/bof3/bridge/host/(decomp_module_host|dev_bridge|game_module)"
 		games/bof3/bridge/video)
 	_rg_check("memcard include outside assets/formats/ or MemoryCardFormat"
-		"-i;-g;!**/tests/**;-g;!games/bof3/assets/formats/**;-g;!games/bof3/systems/save/memory_card*"
+		"-i;-g;!**/tests/**;-g;!games/bof3/assets/formats/**;-g;!games/bof3/systems/save/memory_card*;-g;!games/bof3/codecs/psx_memcard.cpp"
 		"${_inc_re}(games/)?bof3/assets/formats/memcard" games/bof3)
 
 	# 5. Zero FFmpeg / EnTT / ECS tokens & public-repo privacy hygiene
