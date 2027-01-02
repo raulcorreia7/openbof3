@@ -365,10 +365,30 @@ core::Expected<DecodedProviderAsset, core::Str> DecodeWithMountProvider(core::St
     return DecodeWithProviderApi(opened->second, format_id, raw);
 }
 
+// The module VFS exposes stat and range reads only. Pin a deterministic inventory
+// beside the order manifest so discovery observes the same mounts as the files.
+static Expected<io::NamedBytes, Str> PackInventory(const io::Mount& mount, const Str& prefix) {
+    constexpr core::usize kIndexBytes = core::kBytesPerMiB;
+    Str index;
+    const auto files = mount.ListFiles("assets");
+    if (!files && files.error() != io::VfsError::NotFound) return std::unexpected("Cannot index " + prefix);
+    if (files) {
+        for (const auto& file : *files) {
+            if (file.find_first_of("\r\n") != Str::npos || file.size() >= kIndexBytes - index.size())
+                return std::unexpected("Invalid asset inventory in " + prefix);
+            index += file;
+            index.push_back('\n');
+        }
+    }
+    const auto bytes = std::as_bytes(std::span{index});
+    return io::NamedBytes{prefix + "/.assets", {bytes.begin(), bytes.end()}};
+}
+
 Expected<ScriptPacks, Str> PrepareScriptPacks(const StagedMountStack& staged, bool allow_scripts) {
     ScriptPacks scripts;
     if (!allow_scripts) return scripts;
     Str order_manifest;
+    std::vector<io::NamedBytes> manifests;
     ankerl::unordered_dense::set<Str> seen;
     for (const StagedMountEntry& entry : staged.entries) {
         if (!entry.AllowsScripts()) continue;
@@ -378,12 +398,16 @@ Expected<ScriptPacks, Str> PrepareScriptPacks(const StagedMountStack& staged, bo
             return std::unexpected(Str{"invalid or duplicate script pack id: "} + entry.id);
         }
         const Str prefix = Str{"mods/"} + *id;
+        auto inventory = PackInventory(*entry.mount, prefix);
+        if (!inventory) return std::unexpected(inventory.error());
+        manifests.push_back(std::move(*inventory));
         scripts.packs.emplace_back(prefix, MakePrefixedMount(prefix, entry.mount));
         order_manifest += prefix;
         order_manifest.push_back('\n');
     }
     const auto bytes = std::as_bytes(std::span{order_manifest});
-    auto order = io::MakeMemoryMount({io::NamedBytes{"mods/.pack_order", {bytes.begin(), bytes.end()}}});
+    manifests.push_back({"mods/.pack_order", {bytes.begin(), bytes.end()}});
+    auto order = io::MakeMemoryMount(std::move(manifests));
     if (!order) return std::unexpected(Str{"cannot create script pack order"});
     scripts.order = std::move(*order);
     return scripts;

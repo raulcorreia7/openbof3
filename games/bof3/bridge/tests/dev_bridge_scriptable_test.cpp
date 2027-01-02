@@ -252,7 +252,15 @@ TEST_CASE("DevSpellCatalog covers all 228 retail spells, encounter_table.json ca
     })";
     REQUIRE(catalog.LoadEncounterTableJson(kSampleEncounterJson));
     CHECK(catalog.LoadedFromJson());
-    const SpellCatalogEntry* flare = catalog.Find(70u);
+    CHECK(catalog.SelectedSpellId() == 91u);
+    CHECK(catalog.Selected().name == "flare");
+    CHECK(catalog.Find(70u)->name == "heal");
+    CHECK(catalog.Find(70u)->category == "healing_assist_magic");
+    CHECK(catalog.Find(93u)->name == "inferno");
+    CHECK(catalog.Find(96u)->name == "blizzard");
+    CHECK(catalog.Find(151u)->name == "accession");
+    CHECK_FALSE(catalog.Find(151u)->enemy_only);
+    const SpellCatalogEntry* flare = catalog.Find(91u);
     REQUIRE(flare != nullptr);
     CHECK(flare->camera_offset_y == 88);
     const SpellCatalogEntry* enemy_cap = catalog.Find(220u);

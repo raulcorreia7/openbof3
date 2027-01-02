@@ -1057,6 +1057,27 @@ void LoadLegacyScripts(const sdk::HostServiceTable* services, sim::LuauHost& lua
 
 } // namespace
 
+bool DecompGameHost::ActivatePinnedPacks(const sdk::HostServiceTable* services,
+                                         std::span<const sdk::StrView> requested) {
+    const auto entries = sim::ReadScriptPackOrder(services, requested);
+    if (!entries) {
+        ENGINE_LOG_CH_ERROR(::core::LogChannel::Mods, entries.error());
+        return false;
+    }
+    auto presentation = visuals::LoadPresentation(services, *entries);
+    if (!presentation) {
+        ENGINE_LOG_CH_ERROR(::core::LogChannel::Mods, presentation.error());
+        return false;
+    }
+    if (!entries->empty()) CompileDiscCatalogIntoLuau();
+    if (auto result = sim::ActivateScriptPacks(services, *entries, *m_luau, m_pack_base); !result) {
+        ENGINE_LOG_CH_ERROR(::core::LogChannel::Mods, result.error());
+        return false;
+    }
+    if (m_video) m_video->SetPresentation(std::move(*presentation));
+    return true;
+}
+
 bool DecompGameHost::BootstrapModsFromVfs(const sdk::HostServiceTable* services, const sdk::StrView* mod_paths,
                                           usize mod_count) {
     if (!m_policy.mod_hooks || !sdk::SupportsVFS(services) || !m_luau) return true;
@@ -1065,16 +1086,7 @@ bool DecompGameHost::BootstrapModsFromVfs(const sdk::HostServiceTable* services,
     if (!mod_paths && mod_count) return false;
     const std::span<const sdk::StrView> requested{mod_paths, mod_count};
     if (pinned) {
-        const auto entries = sim::ReadScriptPackOrder(services, requested);
-        if (!entries) {
-            ENGINE_LOG_CH_ERROR(::core::LogChannel::Mods, entries.error());
-            return false;
-        }
-        if (!entries->empty()) CompileDiscCatalogIntoLuau();
-        if (auto result = sim::ActivateScriptPacks(services, *entries, *m_luau, m_pack_base); !result) {
-            ENGINE_LOG_CH_ERROR(::core::LogChannel::Mods, result.error());
-            return false;
-        }
+        if (!ActivatePinnedPacks(services, requested)) return false;
     } else {
         const auto entries = LegacyModOrder(services, requested);
         if (!entries.empty()) CompileDiscCatalogIntoLuau();

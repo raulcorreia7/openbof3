@@ -70,8 +70,9 @@ struct PcmCaptureSynth {
     explicit PcmCaptureSynth(u32 rate)
         : sound_world(rate > 0u ? rate : kCaptureDefaultSampleRate, kCaptureChannels),
           sample_rate(rate > 0u ? rate : kCaptureDefaultSampleRate) {
-        (void)sound_world.AttachSynthNode(
-            {ENGINE_AUDIO_SYNTH_ABI_VERSION, sizeof(AudioSynthNode), "pcm_capture_playlist", this, &MixScore});
+        (void)sound_world.AttachSynthBus(
+            {ENGINE_AUDIO_SYNTH_ABI_VERSION, sizeof(AudioSynthNode), "pcm_capture_playlist", this, &MixScore}, 1.0f,
+            client::SynthRole::Music);
     }
 
     ~PcmCaptureSynth() {

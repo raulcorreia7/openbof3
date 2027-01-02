@@ -17,7 +17,6 @@ constexpr f32 kAcesC = 2.43f;
 constexpr f32 kAcesD = 0.59f;
 constexpr f32 kAcesE = 0.14f;
 constexpr f32 kPbrNeutralStartCompression = 0.80f;
-constexpr f32 kPbrNeutralDesaturation = 0.15f;
 constexpr Vec4 kTerrainClearColor{0.02f, 0.03f, 0.05f, 1.0f};
 constexpr u32 kBillboardQuadVertices = 6u;
 constexpr u32 kFullscreenTriangleVertices = 3u;
@@ -54,7 +53,7 @@ constexpr u32 kFullscreenTriangleVertices = 3u;
 // Palette-preserving Khronos-shoulder derivative: omits the 0.04 glTF dielectric dark-toe subtraction
 // so darks and midtones below 0.80 linear remain strictly 1:1 with smooth HDR highlight roll-off.
 Vec3 KhronosPbrNeutralTonemap(Vec3 hdr_rgb) noexcept {
-    Vec3 color = SanitizeHdr(hdr_rgb);
+    const Vec3 color = SanitizeHdr(hdr_rgb);
     const f32 peak = std::max({color.x, color.y, color.z});
     if (peak < kPbrNeutralStartCompression) {
         return Vec3{std::clamp(color.x, 0.0f, 1.0f), std::clamp(color.y, 0.0f, 1.0f), std::clamp(color.z, 0.0f, 1.0f)};
@@ -62,11 +61,9 @@ Vec3 KhronosPbrNeutralTonemap(Vec3 hdr_rgb) noexcept {
 
     const f32 d = 1.0f - kPbrNeutralStartCompression;
     const f32 new_peak = 1.0f - (d * d) / (peak + d - kPbrNeutralStartCompression);
-    color = color * (new_peak / peak);
-
-    const f32 g = 1.0f - 1.0f / (kPbrNeutralDesaturation * (peak - new_peak) + 1.0f);
-    const Vec3 mapped = math::Lerp(color, Vec3{new_peak}, g);
-    return Vec3{std::clamp(mapped.x, 0.0f, 1.0f), std::clamp(mapped.y, 0.0f, 1.0f), std::clamp(mapped.z, 0.0f, 1.0f)};
+    // The OKLab transform is homogeneous of degree 1/3. Scaling RGB by one
+    // positive factor keeps the OKLCH hue invariant after the shoulder.
+    return color * (new_peak / peak);
 }
 
 Vec3 AgxTonemap(Vec3 hdr_rgb) noexcept {

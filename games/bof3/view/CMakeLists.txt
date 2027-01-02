@@ -7,6 +7,8 @@ add_library(bof3_view STATIC
 	scene_projector.cpp
 	scene_assets.cpp
 	scene_materials.cpp
+	scene_overrides.cpp
+	scene_presentation.cpp
 	scene_terrain.cpp
 	shadow_projector.cpp
 	audio_ui_projector.cpp
@@ -23,6 +25,7 @@ target_sources(bof3_view PUBLIC
 	FILES
 		view_policy.hpp
 		scene_projector.hpp
+		scene_presentation.hpp
 		shadow_projector.hpp
 		audio_ui_projector.hpp
 		modern_game_session.hpp

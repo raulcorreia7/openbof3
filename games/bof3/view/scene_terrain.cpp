@@ -1015,12 +1015,9 @@ void CachedEmiAreaAsset::EmitTerrain(const SceneProjectionInput& input, const En
     const auto append = [&](const ProjectedAreaMesh& source, usize batch, usize texture = 0u) {
         if (!source.vertex_count) return;
         auto& mesh = out.area_meshes.emplace_back(source);
-        constexpr u64 kTerrainDrawBase = 0x1000u;
-        constexpr u64 kDrawsPerArea = 16u;
         constexpr u64 kModelDrawBase = 1ull << 40u;
         constexpr u64 kModelAreaStride = 1ull << 24u;
-        mesh.draw_id = texture ? kModelDrawBase + area_id * kModelAreaStride + batch
-                               : kTerrainDrawBase + area_id * kDrawsPerArea + batch;
+        mesh.draw_id = texture ? kModelDrawBase + area_id * kModelAreaStride + batch : GroundDrawId(area_id) + batch;
         mesh.material = FieldMaterial(source, policy, input.anim_time_sec);
         mesh.material.albedo_tex_id = textures[texture].texture_id;
         mesh.clut_palette_id = textures[texture].clut_palette_id;

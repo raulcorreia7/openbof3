@@ -146,33 +146,71 @@ Registered in [`engine/core/format_adapters.hpp`](../../engine/core/format_adapt
 | Data and i18n   | UTF-8 JSON, TOML, CSV, Markdown                                                                          | `toml++`, JSON/CSV decoders, Markdown CommonMark/GFM (`md4c`) + TOML deep merge                                                                                    |
 | Scripts         | Luau `.luau` (`--!strict` named types)                                                                   | Luau `0.751` compiler/AST + sandboxed VM                                                                                                                           |
 
-### Field materials in the direct module
+### Presentation assets in the direct module
 
-For `game_modern`, add `materials/field.json` to a pack selected with `--mod`. This example binds
-three maps to the opaque ground batch in Area 024.
+For `game_modern`, put these files under `assets/` in a declared pack and select it with
+`--mod`. The host pins the asset inventory with the pack order. The
+[loader](../../games/bof3/view/scene_overrides.cpp) reads the files at activation. A failed
+reload keeps the previous bindings. An empty stack and `--vanilla` use the original scene.
 
-```json
-[
-  {
-    "area": 24,
-    "draw_id": 4480,
-    "normal_map": "materials/ground.ktx2",
-    "orm_map": "materials/stone.png",
-    "emissive_map": "materials/veins.png"
-  }
-]
+The following `assets/materials/areas/024/ground.mat.toml` binds the opaque ground batch in
+area 24. Use `draw_4480` in place of `ground` to address an untagged
+[mesh draw ID](../../games/bof3/view/scene_terrain.cpp) directly. Each ID must be unique in
+the visible area.
+
+```toml
+albedo = "textures/stone.png"
+normal = "textures/ground.ktx2"
+orm = "textures/stone_orm.png"
+emissive = "CLEAR"
+height = "textures/height.png"
+palette_lut = "UNSET"
 ```
 
-Use the untagged [mesh draw ID](../../games/bof3/view/scene_terrain.cpp) and at least one map.
-The fixed ground ID is `4096 + 16 * area`. A binding applies only to a unique visible mesh in that
-area. The original albedo, UVs and palette stay in place. The direct texture upload uses the base
-level. Two-channel KTX2 normals recover positive Z. Author ORM as linear occlusion, roughness and
-metalness in RGB order. Emission uses sRGB and alpha.
+Omit a channel or use `"UNSET"` to inherit it. A path sets it from the declaring pack.
+`"CLEAR"` restores the base channel. Use lowercase paths from the pack root or start with
+`textures/` for `assets/textures/`. Two-channel KTX2 normals recover positive Z. ORM stores
+linear occlusion, roughness and metalness in RGB order. Emission uses sRGB and alpha.
+Height supplies normal alpha from a matching red channel. A palette LUT maps each albedo
+red byte to a linear index in an RGBA image. The combined map and projected geometry budget
+is 256 MiB. Individual map files may be up to 64 MiB.
 
-Use lowercase paths relative to the pack root. Later packs replace the whole binding for an area
-and draw ID. The [loader](../../games/bof3/view/scene_materials.cpp) accepts up to 1 MiB of
-manifests and 256 MiB of decoded base levels across the selection, with a 64 MiB input limit per
-map. A failed reload keeps the previous bindings. `--vanilla` bypasses field materials.
+Use `assets/models/areas/024/ground.glb` to replace the geometry. Its optional
+`ground.model.toml` accepts a positive `scale`. Mesh coordinates are world units. The loader
+retains node transforms, primitive material indices, animation tracks and signed glTF tangents.
+The direct module projects the static pose with the draw's material. Author pigment in
+`COLOR_0` and a separate floating-point multiplier in `_BOF3_SHADE` (1 is neutral).
+Use `assets/sprites/7.png` to replace the party billboard for character 7.
+
+An area can override individual lighting defaults in `assets/lighting/area_024.toml`.
+
+```toml
+[atmosphere]
+ambient_color = [0.51, 0.58, 0.73]
+key_color = [1.0, 0.89, 0.67]
+time_of_day = 0.35
+```
+
+The following `assets/spells/91.vfx.toml` changes the impact motif and light of Flare.
+The battle still resolves ability 91. Each impact uses an existing motif and the original
+cast lifetime. Safety limits are 3 flashes per second, 0.18 accent intensity, 0.11 additive
+contribution and a minimum bloom threshold of 0.92.
+
+```toml
+motif_id = 7
+color = [0.2, 0.5, 1.0]
+radius_vh = 0.28
+intensity = 0.18
+shader = "assets/shaders/ice.slang"
+```
+
+The optional Slang tint accepts only the following expression with three coefficients in
+[0, 1]. The loader folds the coefficients into the impact light at activation. Imports,
+resources and other statements are rejected.
+
+```hlsl
+float3 tint(float3 color) { return color * float3(0.6, 0.8, 1.0); }
+```
 
 ### Replacement texture packs
 

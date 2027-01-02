@@ -4,6 +4,7 @@
 
 #include "asset_store_internal.hpp"
 
+#include <array>
 #include <utility>
 
 namespace core {
@@ -90,8 +91,15 @@ Expected<MaterialAsset, SemanticError> ParseMaterialToml(StrView toml_text) {
 
     MaterialAsset mat{};
     mat.from_manifest = true;
-    if (!ReadMaterialTexSlot(root, "albedo", mat.albedo) || !ReadMaterialTexSlot(root, "normal", mat.normal) ||
-        !ReadMaterialTexSlot(root, "brightmap", mat.brightmap) ||
+    constexpr std::array kSlots{
+        std::pair{"albedo", &MaterialAsset::albedo}, std::pair{"normal", &MaterialAsset::normal},
+        std::pair{"orm", &MaterialAsset::orm},       std::pair{"emissive", &MaterialAsset::emissive},
+        std::pair{"height", &MaterialAsset::height}, std::pair{"palette_lut", &MaterialAsset::palette_lut},
+    };
+    for (const auto& [key, member] : kSlots) {
+        if (!ReadMaterialTexSlot(root, key, mat.*member)) return std::unexpected(SemanticError::ValidationFailed);
+    }
+    if (!ReadMaterialTexSlot(root, "brightmap", mat.brightmap) ||
         !ReadMaterialTexOrFactor(root, "roughness", mat.roughness, mat.roughness_factor) ||
         !ReadMaterialTexOrFactor(root, "metallic", mat.metallic, mat.metallic_factor) ||
         !ReadMaterialFactorSlot(root, "roughness_factor", mat.roughness_factor) ||

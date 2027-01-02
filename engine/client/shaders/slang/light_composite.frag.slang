@@ -617,7 +617,7 @@ float4 main(FragmentInput input) : SV_Target0
         if (weatherWetness > 0.01 && surf.isGround && !surf.isLuminousFx)
             pbrRough = lerp(pbrRough, 0.18, weatherWetness);
 
-        float alpha2 = filterGgxAlpha2(pbrRough, pbrN, sd.normVar);
+        float alpha2 = filterGgxAlpha2(pbrRough, pbrN, 0.0);
         float3 F0 = lerp(float3(0.04, 0.04, 0.04), workAlbedo, pbrMetal);
         float3 V = float3(0.0, 0.0, 1.0);
         float3 pbrLightCol = doGi ? (sd.radSingle + float3(0.055, 0.052, 0.048))

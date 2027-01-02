@@ -6,9 +6,9 @@ import color_space;
 // classification, and micro-relief helpers.
 // Zero uniform dependencies; portable across SPIR-V 1.3 (Vulkan 1.1), WGSL, Metal, and DXIL.
 
-// Tokuyoshi & Kaplanyan (JCGT 2021) projected-space NDF filtering for specular AA.
+// Tokuyoshi and Kaplanyan Eq. 5 with Toksvig variance from filtered normal mips.
 // Must execute in quad-uniform control flow (prior to non-uniform early returns) for WGSL compliance.
-public float filterGgxAlpha2(float roughness, float3 N, float extraVar)
+public float filterGgxAlpha2(float roughness, float3 N, float mipVariance)
 {
     float3 dNdx;
     float3 dNdy;
@@ -22,11 +22,9 @@ public float filterGgxAlpha2(float roughness, float3 N, float extraVar)
         dNdx = ddx(N);
         dNdy = ddy(N);
     }
-    float variance = dot(dNdx, dNdx) + dot(dNdy, dNdy) + extraVar;
-    float a2 = clamp(roughness * roughness * roughness * roughness, 0.002, 0.999);
-    float proj = a2 / max(1.0 - a2, 1e-4);
-    float filtered = proj + min(2.0 * variance, 0.25);
-    return clamp(filtered / (filtered + 1.0), 0.036, 1.0);
+    float dsum = dot(dNdx, dNdx) + dot(dNdy, dNdy);
+    float variance = min(0.25 * dsum + 2.0 * mipVariance, 0.18);
+    return clamp(roughness * roughness * roughness * roughness + variance, 0.0004, 1.0);
 }
 
 // Height-Correlated Smith GGX specular BRDF (Heitz JCGT 2014) with Fresnel output for energy conservation.

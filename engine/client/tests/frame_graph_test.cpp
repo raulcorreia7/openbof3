@@ -48,6 +48,14 @@ TEST_CASE("frame_graph_test: shader_pso_disk_cache, culling_aliasing_hd2d, and r
     const Vec3 pbr_mid = KhronosPbrNeutralTonemap(Vec3{0.50f, 0.25f, 0.75f});
     CHECK((ldr.x > 0.0f && ldr.x <= 1.0f && pbr_mid.x == doctest::Approx(0.50f)));
 
+    for (const Vec3 pigment : {Vec3{0.51f, 0.13f, 1.0f}, Vec3{1.0f, 0.21f, 0.03f}, Vec3{0.09f, 1.0f, 0.51f}}) {
+        const auto mapped = KhronosPbrNeutralTonemap(pigment * 8.0f);
+        const auto peak = std::max({mapped.x, mapped.y, mapped.z});
+        REQUIRE((peak > 0.8f && peak < 1.0f));
+        CHECK(mapped.x / peak == doctest::Approx(pigment.x));
+        CHECK(mapped.y / peak == doctest::Approx(pigment.y));
+        CHECK(mapped.z / peak == doctest::Approx(pigment.z));
+    }
     const TextureHandle atlas = dev.CreateTexture({2048, 2048, 1, TextureFormat::RGBA8Unorm, "atlas"});
     REQUIRE(dev.Valid(atlas));
     const usize slots_before = dev.BindlessSlotCount();

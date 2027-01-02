@@ -464,9 +464,13 @@ TEST_CASE("view/modern_session: pinned packs seed the roster once and reload rul
         local gain = require('value')
         rules.add('spell.power', 'boost', 'resolve', 1, function(n, cancelled) return n + gain, cancelled end)
     )";
-    // Both packs target the same ground draw. Only the winning pack's maps may be submitted.
-    constexpr StrView kField = R"([{"area":4,"draw_id":4160,"normal_map":"slope.ktx2",
-                                     "orm_map":"mask.png","emissive_map":"mask.png"}])";
+    constexpr StrView kInventory = "assets/materials/areas/004/ground.mat.toml\n";
+    constexpr StrView kField = R"(normal="slope.ktx2"
+orm="UNSET"
+emissive="CLEAR"
+albedo="index.png"
+palette_lut="mask.png"
+height="mask.png")";
     auto xy = fixtures::Ktx2Header(16u, {}, 0u, {});
     fixtures::PutLe32(xy, 80u, static_cast<u32>(xy.size()));
     fixtures::PutLe32(xy, 88u, 2u);
@@ -475,11 +479,19 @@ TEST_CASE("view/modern_session: pinned packs seed the roster once and reload rul
     constexpr std::array kMask{byte{92}, byte{30}, byte{0}, byte{255}};
     const auto png = ::core::EncodePNG(1, 1, kMask);
     REQUIRE(png.has_value());
+    constexpr std::array kIndex{byte{0}, byte{0}, byte{0}, byte{255}};
+    const auto index_png = ::core::EncodePNG(1, 1, kIndex);
+    REQUIRE(index_png);
     auto valid = mount({
         {"mods/.pack_order", ToBytes("mods/base\nmods/tuning\n")},
-        {"mods/base/materials/field.json", ToBytes(R"([{"area":4,"draw_id":4160,"normal_map":"mask.png"}])")},
+        {"mods/base/.assets", ToBytes(kInventory)},
+        {"mods/base/assets/materials/areas/004/ground.mat.toml",
+         ToBytes("normal='mask.png'\norm='mask.png'\nemissive='mask.png'")},
         {"mods/base/mask.png", *png},
-        {"mods/tuning/materials/field.json", ToBytes(kField)},
+        {"mods/tuning/.assets", ToBytes(Str{kInventory} + "assets/lighting/area_004.toml\n")},
+        {"mods/tuning/assets/lighting/area_004.toml", ToBytes("[atmosphere]\nambient_color=[0.1,0.2,0.7]")},
+        {"mods/tuning/index.png", *index_png},
+        {"mods/tuning/assets/materials/areas/004/ground.mat.toml", ToBytes(kField)},
         {"mods/tuning/slope.ktx2", xy},
         {"mods/tuning/mask.png", *png},
         {"mods/base/scripts/data.luau", ToBytes(kCharacterPatch)},
@@ -506,21 +518,25 @@ TEST_CASE("view/modern_session: pinned packs seed the roster once and reload rul
     const auto scene = project(kEnhancedPolicy);
     REQUIRE_FALSE(scene.draw_metas.empty());
     const auto& ground = scene.draw_metas.front();
-    REQUIRE((ground.normal_tex_id && ground.orm_tex_id && ground.emissive_tex_id == ground.orm_tex_id));
+    REQUIRE((ground.normal_tex_id && ground.orm_tex_id && ground.emissive_tex_id == 0u));
     const auto pixels = [&](u64 id) {
         const auto tex = std::ranges::find(scene.textures, id, &ProjectedTextureAtlas::texture_id);
         REQUIRE(tex != scene.textures.end());
         return tex->Pixels();
     };
-    CHECK(std::ranges::equal(pixels(ground.normal_tex_id), std::array{byte{204}, byte{128}, byte{229}, byte{255}}));
+    CHECK(std::ranges::equal(pixels(ground.normal_tex_id), std::array{byte{204}, byte{128}, byte{229}, byte{92}}));
     CHECK(std::ranges::equal(pixels(ground.orm_tex_id), kMask));
+    CHECK(std::ranges::equal(pixels(scene.meshes.front().texture_id), kMask));
+    CHECK(scene.environment.ambient_color.b == doctest::Approx(0.7f));
     const auto original = project(kVanillaPolicy);
-    CHECK(scene.textures.size() == original.textures.size() + 2u);
+    CHECK(scene.textures.size() == original.textures.size() + 3u);
+    CHECK(scene.meshes.front().texture_id != original.meshes.front().texture_id);
     CHECK(original.draw_metas.front().normal_tex_id == 0u);
 
     host.SetPackVfs(mount({
         {"mods/.pack_order", ToBytes("mods/tuning\n")},
-        {"mods/tuning/materials/field.json", ToBytes(kField)},
+        {"mods/tuning/.assets", ToBytes(kInventory)},
+        {"mods/tuning/assets/materials/areas/004/ground.mat.toml", ToBytes(kField)},
     }));
     CHECK_FALSE(session.ReloadMods(services, {}).has_value());
     CHECK(project(kEnhancedPolicy).draw_metas.front().normal_tex_id == ground.normal_tex_id);
@@ -1248,6 +1264,42 @@ TEST_CASE("view/shadow_projector: Option D texel-snapped cascades, normal-offset
           shadows_a.cascades[0u].texel_world_size + 1e-4f);
 }
 
+void CheckSpellPresentation(const ModernGameSession& session, const SceneProjectionInput& input) {
+    sim::SimRuntime runtime;
+    sim::GameHost host{runtime};
+    const auto pack = [&](StrView spell) {
+        using fixtures::ToBytes;
+        auto files = io::MakeMemoryMount({
+            {"mods/spell/.assets", ToBytes("assets/spells/91.vfx.toml\n")},
+            {"mods/spell/assets/spells/91.vfx.toml", ToBytes(spell)},
+            {"mods/spell/assets/shaders/tint.slang",
+             ToBytes("float3 tint(float3 color) { return color * float3(1, 0.5, 1); }")},
+        });
+        REQUIRE(files);
+        io::Vfs pinned;
+        pinned.Add(*files);
+        host.SetPackVfs(std::move(pinned));
+        SceneProjector projector;
+        const std::array paths{Str{"mods/spell"}};
+        return projector.AttachFieldPacks(&host.Services(), paths).transform([&] {
+            return projector.Project(input, kEnhancedPolicy);
+        });
+    };
+    const auto digest = session.ComputeStateDigest();
+    const auto custom = pack("motif_id=7\ncolor=[0,1,1]\nintensity=0.18\nshader='assets/shaders/tint.slang'");
+    REQUIRE(custom);
+    REQUIRE(custom->vfx_cues.size() == 1u);
+    CHECK(custom->vfx_cues.front().motif_id == 7u);
+    REQUIRE(custom->local_lights.size() == 1u);
+    CHECK(custom->local_lights.front().g == doctest::Approx(0.5f));
+    CHECK(custom->local_lights.front().intensity == doctest::Approx(0.18f));
+    CHECK(session.ComputeStateDigest() == digest);
+    for (const StrView invalid : {"flashes_per_second=4", "battleAdditiveLimit=0.12", "spellAccentCap=0.19",
+                                  "bloomThreshold=0.91", "shader='../outside.slang'", "intensity=nan"}) {
+        CHECK_FALSE(pack(invalid).has_value());
+    }
+}
+
 TEST_CASE("view/battle: resolved impacts follow their owners until the cast ends or a save is restored") {
     constexpr u32 kFireAbility = 91u;
     constexpr u32 kUnknownAbility = 9999u;
@@ -1312,6 +1364,7 @@ TEST_CASE("view/battle: resolved impacts follow their owners until the cast ends
     const auto& beam = projected.vfx_cues.front();
     CHECK((beam.x > 0.5f && beam.target_x < 0.5f && beam.z == 10.0f && beam.target_z == 11.0f));
     CHECK(session.SceneView().Project(input, kVanillaPolicy).vfx_cues.empty());
+    CheckSpellPresentation(session, input);
     // An actor keeps its entity across Accession and reversion. Only continuous motion interpolates.
     prev.actors.front().position.x = 1.0f;
     const auto party_x = [&] {
