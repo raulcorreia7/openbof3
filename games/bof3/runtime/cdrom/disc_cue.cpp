@@ -88,14 +88,7 @@ struct OwnedByteReader {
 
     OwnedByteReader(OwnedByteReader&& other) noexcept : reader(other.reader) { other.reader = {}; }
 
-    OwnedByteReader& operator=(OwnedByteReader&& other) noexcept {
-        if (this != &other) {
-            Reset();
-            reader = other.reader;
-            other.reader = {};
-        }
-        return *this;
-    }
+    OwnedByteReader& operator=(OwnedByteReader&&) = delete;
 
     ~OwnedByteReader() { Reset(); }
 
@@ -506,10 +499,9 @@ std::unique_ptr<IDiscSource> OpenSectorImage(std::unique_ptr<IDiscSource> source
 std::unique_ptr<IDiscSource> OpenDiscImage(StrView image_label, DiscCatalog catalog) {
     const auto bin = FirstTrackFile(image_label);
     const StrView bin_path = bin ? StrView(*bin) : image_label;
-    for (const u32 stride : {kRawSectorSize, kXaSectorSize, kSectorSize}) {
-        if (auto disc = OpenLocalTrack(image_label, bin_path, stride, catalog)) return disc;
-    }
-    return nullptr;
+    auto local = OpenLocalFileReader(bin_path, image_label);
+    if (!local) return nullptr;
+    return OpenByteReaderDisc(*local, catalog);
 }
 
 std::unique_ptr<IDiscSource> OpenCueImage(StrView cue) {

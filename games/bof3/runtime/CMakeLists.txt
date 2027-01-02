@@ -33,7 +33,7 @@ if(_psx_runtime_sources)
 	)
 	target_link_libraries(bof3_psx_runtime
 		PUBLIC engine::core
-		PRIVATE minicoro sha1 ankerl::unordered_dense
+		PRIVATE bof3::formats minicoro sha1 ankerl::unordered_dense
 	)
 	if(TARGET psx_backend_headers)
 		target_link_libraries(bof3_psx_runtime PRIVATE psx_backend_headers)

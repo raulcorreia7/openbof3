@@ -1,3 +1,5 @@
+#include <bof3/assets/formats/memcard.hpp>
+
 #include "compat_platform.hpp"
 #include "memcard/memcard.h"
 #include "memcard/memcard_internal.h"
@@ -26,16 +28,7 @@ using detail::kDirNameOffset;
 using detail::kDirNextOffset;
 using detail::kFrameChecksumOffset;
 using detail::kNextBlockEnd;
-using detail::UpdateFrameChecksum;
 using detail::WriteDirFrame;
-constexpr u32 kBrokenSectorWord = 0xFFFFFFFFU;
-constexpr usize kBrokenSectorFrameBegin = 16U;
-constexpr usize kBrokenSectorFrameEnd = 36U;
-constexpr usize kTestSectorFrame = 63U;
-
-u8* FrameAt(u8* card, usize frame) noexcept {
-    return card + (frame * kMemCardFrameSize);
-}
 
 const u8* LeafSlotFrame(std::span<const u8> card, int slot) noexcept {
     if (card.size() != kMemCardSize || slot < 1 || std::cmp_greater(slot, kMemCardSlotCount)) {
@@ -190,18 +183,9 @@ void FormatBlankMemCard(std::span<u8> card) noexcept {
     if (card.size() != kMemCardSize) {
         return;
     }
-    std::memset(card.data(), 0, kMemCardSize);
-    u8* header = FrameAt(card.data(), 0U);
-    header[0] = 'M';
-    header[1] = 'C';
-    UpdateFrameChecksum(header);
-    for (usize slot = 0; slot < kMemCardSlotCount; ++slot) {
-        WriteDirFrame(FrameAt(card.data(), slot + 1U), kBlockStateFree, 0U, kNextBlockEnd, {});
-    }
-    for (usize frame = kBrokenSectorFrameBegin; frame < kBrokenSectorFrameEnd; ++frame) {
-        WriteDirFrame(FrameAt(card.data(), frame), kBrokenSectorWord, 0U, kNextBlockEnd, {});
-    }
-    std::memcpy(FrameAt(card.data(), kTestSectorFrame), header, kMemCardFrameSize);
+    static_assert(kMemCardSize == bof3::assets::formats::kMemcardSize);
+    bof3::assets::formats::FormatBlankMemcard(
+        std::as_writable_bytes(card).first<bof3::assets::formats::kMemcardSize>());
 }
 
 void FormatBlankMemCard(std::vector<u8>& card) {

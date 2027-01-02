@@ -234,7 +234,7 @@ StrView NormalizeDiscPathInto(StrView path, core::memory::Arena& arena) noexcept
     if (dst == nullptr) return {};
     for (usize i = 0u; i < path.size(); ++i) {
         const char c = path[i];
-        dst[i] = c == '\\' ? '/' : compat::ToUpperAsciiChar(c);
+        dst[i] = c == '\\' ? '/' : compat::ToUpperAscii(c);
     }
     dst[path.size()] = '\0';
     return {dst, path.size()};
@@ -252,7 +252,7 @@ Str NormalizeDiscPath(StrView path) {
     Str out;
     out.reserve(path.size());
     for (const char c : path) {
-        out += c == '\\' ? '/' : compat::ToUpperAsciiChar(c);
+        out += c == '\\' ? '/' : compat::ToUpperAscii(c);
     }
     if (const usize first = out.find_first_not_of('/'); first != Str::npos) {
         out.erase(0u, first);

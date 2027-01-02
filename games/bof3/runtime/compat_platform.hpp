@@ -8,6 +8,7 @@
 #include <engine/core/memory/arena.hpp>
 #include <engine/core/memory/string_map.hpp>
 #include <engine/core/raii/unique_resource.hpp>
+#include <engine/core/strings.hpp>
 
 #include <algorithm>
 #include <bit>
@@ -228,40 +229,14 @@ using XoshiroState = std::array<u64, kXoshiroStateWords>;
     return result;
 }
 
-// ASCII text utilities.
-[[nodiscard]] constexpr bool IsAsciiSpace(char ch) noexcept {
-    return ch == ' ' || ch == '\t' || ch == '\r' || ch == '\n' || ch == '\f' || ch == '\v';
-}
-
-[[nodiscard]] constexpr bool IsAsciiDigit(char ch) noexcept {
-    return ch >= '0' && ch <= '9';
-}
-
-[[nodiscard]] constexpr bool IsAsciiAlpha(char ch) noexcept {
-    return (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z');
-}
-
-[[nodiscard]] constexpr char ToLowerAsciiChar(char ch) noexcept {
-    return (ch >= 'A' && ch <= 'Z') ? static_cast<char>(ch + ('a' - 'A')) : ch;
-}
-
-[[nodiscard]] constexpr char ToUpperAsciiChar(char ch) noexcept {
-    return (ch >= 'a' && ch <= 'z') ? static_cast<char>(ch - ('a' - 'A')) : ch;
-}
-
-[[nodiscard]] constexpr StrView TrimAscii(StrView text) noexcept {
-    while (!text.empty() && IsAsciiSpace(text.front())) text.remove_prefix(1u);
-    while (!text.empty() && IsAsciiSpace(text.back())) text.remove_suffix(1u);
-    return text;
-}
-
-[[nodiscard]] constexpr bool EqualsIgnoreCaseAscii(StrView a, StrView b) noexcept {
-    if (a.size() != b.size()) return false;
-    for (usize i = 0u; i < a.size(); ++i) {
-        if (ToLowerAsciiChar(a[i]) != ToLowerAsciiChar(b[i])) return false;
-    }
-    return true;
-}
+// ASCII text utilities reused from engine/core/strings.hpp.
+using core::EqualsIgnoreCaseAscii;
+using core::IsAsciiAlpha;
+using core::IsAsciiDigit;
+using core::IsAsciiSpace;
+using core::ToLowerAscii;
+using core::ToUpperAscii;
+using core::TrimAscii;
 
 [[nodiscard]] constexpr bool StartsWithIgnoreCaseAscii(StrView text, StrView prefix) noexcept {
     return text.size() >= prefix.size() && EqualsIgnoreCaseAscii(text.substr(0u, prefix.size()), prefix);
