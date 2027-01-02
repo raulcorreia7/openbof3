@@ -26,13 +26,7 @@ constexpr u32 kBitModWidgets = 1u << static_cast<u32>(UiScreenId::ModWidgets);
 
 using UiFiles = decltype(sdk::HostServices{}.VFS());
 
-[[nodiscard]] inline bool HasAtlas(const UiFiles& files, const char* direct, const char* cooked) {
-    for (const char* path : {direct, cooked}) {
-        sdk::FileStat info{};
-        if (files.StatFile(path, &info) && info.exists) return !info.is_directory && info.size != 0;
-    }
-    return false;
-}
+[[nodiscard]] bool HasAtlas(const UiFiles& files, const char* direct, const char* cooked);
 
 [[nodiscard]] Str DecodeBof3Name(const ::core::u8* bytes, ::core::usize max_len);
 [[nodiscard]] bool HasUiImage(const UiFiles& vfs, const char* direct, const char* cooked, u32 width, u32 height);

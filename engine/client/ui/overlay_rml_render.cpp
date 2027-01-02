@@ -160,27 +160,14 @@ void RmlRenderBackend::ReleaseGeometry(Rml::CompiledGeometryHandle geometry) {
 
 namespace {
 
-[[nodiscard]] core::Opt<StoredTexture> TryDecodeTexture(const Rml::String& source, core::u64 revision) {
-    auto* file_iface = Rml::GetFileInterface();
-    if (file_iface == nullptr || source.empty()) return std::nullopt;
-    const Rml::FileHandle fh = file_iface->Open(source);
-    if (fh == 0u) return std::nullopt;
-
-    const core::usize len = file_iface->Length(fh);
-    if (len == 0u) {
-        file_iface->Close(fh);
-        return std::nullopt;
-    }
-    std::vector<core::byte> raw(len);
-    const core::usize read_n = file_iface->Read(raw.data(), len, fh);
-    file_iface->Close(fh);
-    if (read_n != len) return std::nullopt;
-
+[[nodiscard]] core::Opt<StoredTexture> DecodeOverlayTexture(const Rml::String& source, core::u64 revision,
+                                                            core::ByteSpan raw) {
+    if (raw.empty()) return std::nullopt;
     constexpr core::usize kChannels = 4u;
     constexpr core::usize kAlphaChannel = 3u;
     constexpr core::u32 kRoundHalf = 127u;
     constexpr core::u32 kMaxByte = 255u;
-    auto decoded = core::DecodeImage(core::ByteSpan{raw.data(), raw.size()});
+    auto decoded = core::DecodeImage(raw);
     if (!decoded || decoded->width == 0u || decoded->height == 0u) return std::nullopt;
     const core::usize pixel_count =
         static_cast<core::usize>(decoded->width) * static_cast<core::usize>(decoded->height);
@@ -400,54 +387,36 @@ constexpr std::array<ChromeFallbackEntry, 7> kChromeFallbacks = {{
 }
 
 } // namespace
-
-Rml::TextureHandle RmlRenderBackend::LoadTexture(Rml::Vector2i& texture_dimensions, const Rml::String& source) {
-    const core::u64 rev = m_next_texture_revision++;
-    if (auto decoded = TryDecodeTexture(source, rev); decoded.has_value()) {
+StoredTexture RmlRenderBackend::ResolveTexture(const Rml::String& source, core::ByteSpan raw, core::i32& scale) {
+    const auto rev = m_next_texture_revision++;
+    const auto& fallback = m_fallback;
+    auto decoded = DecodeOverlayTexture(source, rev, raw);
+    if (decoded) {
         ApplyChromeTextureFlags(source, *decoded);
-        NeutralizeChrome(source, *decoded);
-        texture_dimensions = Rml::Vector2i{decoded->width, decoded->height};
-        const core::u64 id = m_next_texture_id++;
-        m_textures.emplace(id, std::move(*decoded));
-        return static_cast<Rml::TextureHandle>(id);
-    }
-    if (m_fallback.synthesize != nullptr) {
+    } else {
+        scale = 1;
         OverlayTexture custom{};
-        if (m_fallback.synthesize(m_fallback.ctx, source, custom) && custom.width > 0 && custom.height > 0 &&
-            !custom.rgba.empty()) {
-            StoredTexture tex{
-                .width = custom.width,
-                .height = custom.height,
-                .revision = rev,
-                .repeat = custom.repeat,
-                .pixel_art = custom.pixel_art,
-                .rgba = std::move(custom.rgba),
-            };
-            NeutralizeChrome(source, tex);
-            texture_dimensions = Rml::Vector2i{tex.width, tex.height};
-            const core::u64 id = m_next_texture_id++;
-            m_textures.emplace(id, std::move(tex));
-            return static_cast<Rml::TextureHandle>(id);
+        if (fallback.synthesize && fallback.synthesize(fallback.ctx, source, custom) && custom.width > 0 &&
+            custom.height > 0 && !custom.rgba.empty()) {
+            decoded = StoredTexture{.width = custom.width,
+                                    .height = custom.height,
+                                    .revision = rev,
+                                    .repeat = custom.repeat,
+                                    .pixel_art = custom.pixel_art,
+                                    .rgba = std::move(custom.rgba)};
+        } else {
+            decoded = TrySynthesizeChromeFallback(source, rev);
         }
     }
-    if (auto fallback = TrySynthesizeChromeFallback(source, rev); fallback.has_value()) {
-        NeutralizeChrome(source, *fallback);
-        texture_dimensions = Rml::Vector2i{fallback->width, fallback->height};
-        const core::u64 id = m_next_texture_id++;
-        m_textures.emplace(id, std::move(*fallback));
-        return static_cast<Rml::TextureHandle>(id);
-    }
-
-    texture_dimensions = Rml::Vector2i{1, 1};
-    StoredTexture tex{
-        .width = 1,
-        .height = 1,
-        .revision = rev,
-        // Missing optional decorators leave the underlying palette visible.
-        .rgba = {0u, 0u, 0u, 0u},
-    };
-    const core::u64 id = m_next_texture_id++;
-    m_textures.emplace(id, std::move(tex));
+    if (decoded)
+        NeutralizeChrome(source, *decoded);
+    else
+        decoded = StoredTexture{.width = 1, .height = 1, .revision = rev, .rgba = {0u, 0u, 0u, 0u}};
+    return std::move(*decoded);
+}
+Rml::TextureHandle RmlRenderBackend::StoreTexture(StoredTexture texture) {
+    const auto id = m_next_texture_id++;
+    m_textures.emplace(id, std::move(texture));
     return static_cast<Rml::TextureHandle>(id);
 }
 
@@ -458,9 +427,7 @@ Rml::TextureHandle RmlRenderBackend::GenerateTexture(Rml::Span<const Rml::byte> 
     tex.height = std::max(0, source_dimensions.y);
     tex.revision = m_next_texture_revision++;
     tex.rgba.assign(source.begin(), source.end());
-    const core::u64 id = m_next_texture_id++;
-    m_textures.emplace(id, std::move(tex));
-    return static_cast<Rml::TextureHandle>(id);
+    return StoreTexture(std::move(tex));
 }
 
 void RmlRenderBackend::ReleaseTexture(Rml::TextureHandle texture) {

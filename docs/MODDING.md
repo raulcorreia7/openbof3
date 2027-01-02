@@ -1,5 +1,37 @@
 # OpenBOF modding and pack reference
 
+## Compose UI mods
+
+Use one `mod.toml` at the root of each `.zip`. A directory works during development.
+The loader also reads legacy `.pk4` archives and prefers `.zip` for the same stem.
+A bundle can contain just a manifest. This example requires an installed font, orders
+an optional icon set before the bundle and rejects a conflicting theme.
+
+```toml
+[mod]
+id = "reader"
+version = "1.0.0"
+dependencies = ["typeface", "? icons", "! old_theme"]
+```
+
+All ordered mods run `scripts/data.luau` before any run `scripts/data-updates.luau`,
+then `scripts/data-final-fixes.luau`. Control scripts run last.
+
+| Asset                  | Path                                                                                |
+| ---------------------- | ----------------------------------------------------------------------------------- |
+| Regular and bold faces | `fonts/ui.ttf`, `fonts/ui_bold.ttf` or TTF, OTF and TTC files under `assets/fonts/` |
+| Font and UI sheet      | `ui/font_page.png`                                                                  |
+| Pointer                | `ui/cursor_hand.png`                                                                |
+| Individual icons       | `ui/icons/8x8/0.png`, `ui/icons/16x16/0.png` with zero-based decimal indices        |
+| Named sheets           | `ui/chrome/<name>.png` or `assets/sprites/ui/<name>.png`                            |
+
+Images accept PNG, WebP or uncompressed KTX2 at 1x, 2x or 4x the
+[logical dimensions](../games/bof3/packs/base/ui/atlas.toml).
+Mount priority wins across formats. Within a mount an individual icon replaces its sheet cell
+and a named sheet replaces its region of the page. A vector face supplies mapped text cells
+at equal or higher priority. The `--font` option supplies the highest priority regular face.
+Use `--vanilla` to bypass overrides.
+
 ## Built-in packs
 
 The base pack supplies the campaign rules. The [catalog](../games/bof3/packs/catalog.toml) lists

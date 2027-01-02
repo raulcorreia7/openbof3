@@ -73,6 +73,20 @@ public:
     void FlushToEngine(const sdk::HostServiceTable& services, VramTextureCache& vram, const EmitFrameContext& ctx);
 
 private:
+    struct UiSheet {
+        ::core::u64 texture;
+        ::core::u32 x, y, width, height, top, bottom, cell_width, cell_height;
+        std::vector<::core::u16> sources, palettes;
+        std::vector<bool> occupied;
+        std::vector<sdk::Float3> ink;
+        [[nodiscard]] sdk::Float3 Tint(::core::u16 palette) const;
+        [[nodiscard]] bool Matches(const RecordedPrim& prim, const RecordedVertex& a, const RecordedVertex& b) const;
+        [[nodiscard]] sdk::Float2 Map(const RecordedVertex& vertex) const;
+    };
+    void LoadUi(const sdk::HostServiceTable& services);
+    [[nodiscard]] const UiSheet* FindUi(const DisplayPageBuffer& page, const RecordedPrim& prim) const;
+    std::vector<UiSheet> m_ui;
+    bool m_ui_loaded = false;
     struct PageBatch;
     struct MeshBatchSlice {
         ::core::usize vertex_offset = 0u;

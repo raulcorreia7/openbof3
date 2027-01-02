@@ -752,7 +752,8 @@ void Client::OpenOverlay() {
     MountModuleDocuments(m_sim.host, m_core.vfs, options);
     m_present.overlay_host = CreateOverlayHost();
     if (!m_present.overlay_host) return;
-    m_present.overlay_host->SetFileLoader(OverlayFileLoader{.ctx = &m_core.vfs, .read = &ReadVfsTextForOverlay});
+    m_present.overlay_host->SetFileLoader(
+        OverlayFileLoader{.ctx = &m_core.vfs, .read = &ReadVfsTextForOverlay, .fonts = &m_present.interface_fonts});
     if (!m_present.overlay_host->Initialize(static_cast<i32>(m_session.window_size.x),
                                             static_cast<i32>(m_session.window_size.y), "client_hud")) {
         m_present.overlay_host.reset();
@@ -876,7 +877,7 @@ void Client::Screenshot() const try {
             throw std::runtime_error("native PNG write failed");
     } else {
         Renderer capture;
-        if (!capture.Open(nullptr, options.font.empty() ? nullptr : options.font.c_str(), options.filter))
+        if (!capture.Open(nullptr, &m_present.interface_fonts, options.filter))
             throw std::runtime_error("scene PNG write failed");
         capture.SetDisplayConfig(options.display);
         if (!capture.Draw(frame, m_session.window_size.x, m_session.window_size.y, path.c_str(), &bridge))

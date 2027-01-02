@@ -527,6 +527,34 @@ void Client::CloseTelemetry() {
     m_session.telemetry.reset();
 }
 
+void Client::OpenPresentation() {
+    const auto& options = m_sim.options;
+    if (!options.vanilla) {
+        RunClientStartupAssetCook(m_core.vfs, m_session.cooker, options, m_session.last_cook_summary);
+        m_session.cooker_initialized = true;
+    }
+    auto assets = ResolveUiAssets(m_core.vfs.Snapshot(), options.font, options.vanilla);
+    if (assets.images) (void)m_core.vfs.AddMount(std::move(assets.images));
+    m_present.interface_fonts = std::move(assets.fonts);
+    if (!m_present.window.Initialize(
+            {DEFAULT_WINDOW_TITLE, m_session.window_size.x, m_session.window_size.y, false, options.fullscreen}))
+        throw std::runtime_error("window creation failed");
+    m_present.window.SetVSyncMode(ParseVSyncMode(options.vsync));
+    LoadInputBindings();
+    rhi::Device::ConfigureDevicePreferences(options.renderer, options.gpu_debug);
+    const Str shader_cache_dir = PathToUtf8(PathFromUtf8(options.profile) / "shader_cache");
+    if (!m_present.renderer.Open(
+            options.offscreen ? nullptr : m_present.window.NativeWindow(), &m_present.interface_fonts, options.filter,
+            options.shader_dir.empty() ? nullptr : options.shader_dir.c_str(), &m_core.jobs, shader_cache_dir.c_str()))
+        throw std::runtime_error("graphics initialization failed");
+    if (!options.vanilla) {
+        if (const auto ext_res = m_present.renderer.ReloadSpriteExtensions(m_core.vfs.Snapshot()); !ext_res) {
+            ENGINE_LOG_CH_WARN(core::LogChannel::Engine, "sprite extensions load skipped: " + ext_res.error());
+        }
+    }
+    m_present.renderer.SetDisplayConfig(options.display);
+}
+
 void Client::Open() {
     const auto& options = m_sim.options;
     auto& bridge = m_sim.bridge;
@@ -540,28 +568,7 @@ void Client::Open() {
     const auto cards = hosts::ProfileCards::Bind(m_sim.host, options.profile, options.mcr_file, options.load_save);
     OpenRuntimeModule();
     sim::ApplyRuntimeCliOverrides(m_sim.host, options, options.preset);
-    if (!options.vanilla) {
-        RunClientStartupAssetCook(m_core.vfs, m_session.cooker, options, m_session.last_cook_summary);
-        m_session.cooker_initialized = true;
-    }
-    if (!m_present.window.Initialize(
-            {DEFAULT_WINDOW_TITLE, m_session.window_size.x, m_session.window_size.y, false, options.fullscreen}))
-        throw std::runtime_error("window creation failed");
-    m_present.window.SetVSyncMode(ParseVSyncMode(options.vsync));
-    LoadInputBindings();
-    rhi::Device::ConfigureDevicePreferences(options.renderer, options.gpu_debug);
-    const Str shader_cache_dir = PathToUtf8(PathFromUtf8(options.profile) / "shader_cache");
-    if (!m_present.renderer.Open(options.offscreen ? nullptr : m_present.window.NativeWindow(),
-                                 options.font.empty() ? nullptr : options.font.c_str(), options.filter,
-                                 options.shader_dir.empty() ? nullptr : options.shader_dir.c_str(), &m_core.jobs,
-                                 shader_cache_dir.c_str()))
-        throw std::runtime_error("graphics initialization failed");
-    if (!options.vanilla) {
-        if (const auto ext_res = m_present.renderer.ReloadSpriteExtensions(m_core.vfs.Snapshot()); !ext_res) {
-            ENGINE_LOG_CH_WARN(core::LogChannel::Engine, "sprite extensions load skipped: " + ext_res.error());
-        }
-    }
-    m_present.renderer.SetDisplayConfig(options.display);
+    OpenPresentation();
     bridge.track_retired_meshes = true;
     SyncViewportForFrame();
     const rhi::DeviceCapabilities gpu_caps = m_present.renderer.Caps();

@@ -159,9 +159,12 @@ struct OverlayFrameOutput {
     }
 };
 
+struct UiFonts;
+
 struct OverlayFileLoader {
     void* ctx = nullptr;
     bool (*read)(void* ctx, core::StrView path, core::Str& out_bytes) = nullptr;
+    const UiFonts* fonts = nullptr;
 };
 
 struct OverlayTextureFallback {

@@ -99,39 +99,61 @@ Str DecodeBof3Name(const u8* bytes, usize max_len) {
     return out;
 }
 
-// Use the same override order as the host. A missing or malformed
-// image must not make the game drop its native layer.
 struct UiImageSize {
     u32 width{}, height{};
     bool operator==(const UiImageSize&) const = default;
 };
 
-[[nodiscard]] static UiImageSize ReadUiImageSize(const UiFiles& vfs, const char* direct, const char* cooked, u32 width,
-                                                 u32 height) {
-    constexpr usize kMaxImageBytes = 256u * 1024u;
-    for (const char* path : {direct, cooked}) {
-        sdk::FileStat info{};
-        if (!vfs.StatFile(path, &info) || !info.exists) continue;
-        if (info.is_directory || !info.size || info.size > kMaxImageBytes) return {};
-        std::vector<u8> bytes(static_cast<::core::usize>(info.size));
-        ::core::usize read = 0;
-        if (!vfs.ReadFile(path, bytes.data(), bytes.size(), &read) || read != bytes.size()) return {};
-        const auto image = ::core::DecodeImage(
-            std::as_bytes(std::span{bytes}), {.max_dimension = std::max(width, height), .max_pixels = width * height});
-        if (!image) return {};
-        return {image->width, image->height};
+struct UiImage {
+    Str path;
+    u32 scale;
+    usize size;
+    [[nodiscard]] UiImageSize LogicalSize(const UiFiles& files, u32 width, u32 height) const;
+};
+
+static UiImage FindImage(const UiFiles& files, StrView direct, const char* cooked) {
+    const auto slash = direct.rfind('/');
+    const auto name = slash == StrView::npos ? direct : direct.substr(slash + 1);
+    const auto stem = "ui/resolved/" + Str{name.substr(0, name.rfind('.'))};
+    u8 scale{};
+    usize read{};
+    sdk::FileStat info{};
+    if (files.StatFile((stem + ".scale").c_str(), &info) && info.exists && info.size == 1 &&
+        files.ReadFile((stem + ".scale").c_str(), &scale, 1, &read) && read == 1 && scale &&
+        files.StatFile((stem + ".image").c_str(), &info) && info.exists && !info.is_directory && info.size)
+        return {stem + ".image", scale, static_cast<usize>(info.size)};
+    for (const Str& path : {Str{direct}, Str{cooked}}) {
+        if (!files.StatFile(path.c_str(), &info) || !info.exists) continue;
+        if (info.is_directory || !info.size) return {};
+        return {path, 1, static_cast<usize>(info.size)};
     }
     return {};
 }
 
+bool HasAtlas(const UiFiles& files, const char* direct, const char* cooked) {
+    return FindImage(files, direct, cooked).size != 0;
+}
+
+UiImageSize UiImage::LogicalSize(const UiFiles& files, u32 width, u32 height) const {
+    if (!size) return {};
+    std::vector<u8> bytes(size);
+    usize read{};
+    if (!files.ReadFile(path.c_str(), bytes.data(), size, &read) || read != size) return {};
+    const auto image =
+        ::core::DecodeImage(std::as_bytes(std::span{bytes}), {.max_dimension = std::max(width, height) * scale,
+                                                              .max_pixels = width * height * scale * scale});
+    if (!image || image->width % scale || image->height % scale) return {};
+    return {image->width / scale, image->height / scale};
+}
+
 bool HasUiImage(const UiFiles& vfs, const char* direct, const char* cooked, u32 width, u32 height) {
-    return ReadUiImageSize(vfs, direct, cooked, width, height) == UiImageSize{width, height};
+    return FindImage(vfs, direct, cooked).LogicalSize(vfs, width, height) == UiImageSize{width, height};
 }
 
 LatinSheet ReadLatinSheet(const UiFiles& files) {
     constexpr UiImageSize kPage{kTextureExtent, 2u * kLatinStrip};
-    const auto size =
-        ReadUiImageSize(files, "ui/chrome/latin.png", "legacy-cooked/ui/chrome/latin.png", kPage.width, kPage.height);
+    const auto size = FindImage(files, "ui/chrome/latin.png", "legacy-cooked/ui/chrome/latin.png")
+                          .LogicalSize(files, kPage.width, kPage.height);
     if (size == kPage) return LatinSheet::Page;
     if (size == UiImageSize{kLatinWidth, kPackedLatinHeight}) return LatinSheet::Packed;
     return LatinSheet::Missing;

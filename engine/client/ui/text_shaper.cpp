@@ -121,7 +121,7 @@ struct TextShaper::Impl {
     struct FontEntry {
         FT_Face ft_face = nullptr;
         hb_font_t* hb_font = nullptr;
-        std::vector<core::byte> owned_bytes{};
+        FontBytes owned_bytes{};
     };
 
     FT_Library ft_lib = nullptr;
@@ -151,13 +151,13 @@ struct TextShaper::Impl {
                 FT_Done_Face(entry.ft_face);
                 entry.ft_face = nullptr;
             }
-            entry.owned_bytes.clear();
+            entry.owned_bytes.reset();
         }
         fonts.clear();
         RefreshMetrics();
     }
 
-    [[nodiscard]] bool FinishFace(FT_Face face, std::vector<core::byte> owned_bytes) {
+    [[nodiscard]] bool FinishFace(FT_Face face, FontBytes owned_bytes) {
         if (FT_Set_Pixel_Sizes(face, 0, pixel_size) != 0) {
             FT_Done_Face(face);
             return false;
@@ -172,25 +172,12 @@ struct TextShaper::Impl {
         return true;
     }
 
-    [[nodiscard]] bool AppendFont(StrView ttf_path) {
-        if (ft_lib == nullptr || ttf_path.empty()) return false;
-        const Str path_str(ttf_path);
+    [[nodiscard]] bool AppendFont(FontBytes bytes) {
+        if (!ft_lib || !bytes || bytes->empty()) return false;
         FT_Face face = nullptr;
-        if (FT_New_Face(ft_lib, path_str.c_str(), 0, &face) != 0) {
-            return false;
-        }
-        return FinishFace(face, {});
-    }
-
-    [[nodiscard]] bool AppendFontMemory(core::ByteSpan font_bytes) {
-        if (ft_lib == nullptr || font_bytes.empty()) return false;
-        std::vector<core::byte> copy(font_bytes.begin(), font_bytes.end());
-        FT_Face face = nullptr;
-        const auto* raw = reinterpret_cast<const FT_Byte*>(copy.data());
-        if (FT_New_Memory_Face(ft_lib, raw, static_cast<FT_Long>(copy.size()), 0, &face) != 0) {
-            return false;
-        }
-        return FinishFace(face, std::move(copy));
+        const auto* raw = reinterpret_cast<const FT_Byte*>(bytes->data());
+        if (FT_New_Memory_Face(ft_lib, raw, static_cast<FT_Long>(bytes->size()), 0, &face) != 0) return false;
+        return FinishFace(face, std::move(bytes));
     }
 
     [[nodiscard]] bool FontSupports(u32 font_index, u32 cp) const noexcept {
@@ -222,26 +209,29 @@ TextShaper::TextShaper() : m_impl(std::make_unique<Impl>()) {}
 
 TextShaper::~TextShaper() = default;
 
-bool TextShaper::LoadFontFile(StrView ttf_path, u32 pixel_size) {
-    if (m_impl->ft_lib == nullptr || ttf_path.empty()) return false;
+TextShaper::TextShaper(TextShaper&&) noexcept = default;
+TextShaper& TextShaper::operator=(TextShaper&&) noexcept = default;
+
+bool TextShaper::LoadFace(FontBytes bytes, u32 pixel_size) {
+    if (!bytes || bytes->empty()) return false;
     m_impl->pixel_size = pixel_size;
     m_impl->ClearFonts();
-    return m_impl->AppendFont(ttf_path);
+    return m_impl->AppendFont(std::move(bytes));
 }
 
-bool TextShaper::LoadFontMemory(core::ByteSpan font_bytes, u32 pixel_size) {
-    if (m_impl->ft_lib == nullptr || font_bytes.empty()) return false;
-    m_impl->pixel_size = pixel_size;
-    m_impl->ClearFonts();
-    return m_impl->AppendFontMemory(font_bytes);
+bool TextShaper::AddFallbackFace(FontBytes bytes) {
+    return m_impl->AppendFont(std::move(bytes));
 }
 
-bool TextShaper::AddFallbackFont(StrView ttf_path) {
-    return m_impl->AppendFont(ttf_path);
+bool TextShaper::LoadFontMemory(core::ByteSpan bytes, u32 pixel_size) {
+    return LoadFace(std::make_shared<const std::vector<core::byte>>(bytes.begin(), bytes.end()), pixel_size);
 }
 
-bool TextShaper::AddFallbackFontMemory(core::ByteSpan font_bytes) {
-    return m_impl->AppendFontMemory(font_bytes);
+bool TextShaper::SetFonts(const UiFonts& fonts, u32 pixel_size) {
+    if (!LoadFace(fonts.regular, pixel_size)) return false;
+    for (const auto& bytes : fonts.fallbacks)
+        if (bytes != fonts.regular) (void)AddFallbackFace(bytes);
+    return true;
 }
 
 FontMetrics TextShaper::Metrics() const noexcept {

@@ -28,6 +28,7 @@ struct RenderFrameOutput;
 } // namespace sim
 
 namespace client {
+struct UiFonts;
 
 class VisualFxSystem;
 class WeatherParticlePool;
@@ -42,7 +43,7 @@ public:
     [[nodiscard]] static usize QuadCapacity() noexcept;
 
     // A null window selects offscreen rendering and enables readback.
-    [[nodiscard]] bool Open(void* window, cstr font_path = nullptr,
+    [[nodiscard]] bool Open(void* window, const UiFonts* fonts = nullptr,
                             PresentationFilter filter = PresentationFilter::Nearest, cstr shader_override_dir = nullptr,
                             core::JobSystem* jobs = nullptr, cstr shader_cache_dir = nullptr);
     [[nodiscard]] bool Draw(const sim::RenderFrameOutput& frame, u32 width, u32 height, cstr png_path = nullptr,

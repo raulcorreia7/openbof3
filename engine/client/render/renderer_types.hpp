@@ -363,7 +363,6 @@ struct Glyph {
 
 class GlyphAtlas {
 public:
-    bool Load(cstr path);
     Opt<Glyph> Find(u32 id, u32 font_index = 0);
     bool Upload(Device& device);
     [[nodiscard]] bool IsR8Mask() const noexcept { return m_use_r8_format; }

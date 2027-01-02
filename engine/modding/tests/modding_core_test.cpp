@@ -1,6 +1,7 @@
 #include <engine/core/jobs/jobs.hpp>
 #include <engine/core/sha256.hpp>
 #include <engine/core/vfs/async_vfs.hpp>
+#include <engine/core/vfs/text.hpp>
 #include <engine/core/vfs/vfs.hpp>
 #include <engine/modding/data_loader.hpp>
 #include <engine/modding/modding.hpp>
@@ -205,7 +206,33 @@ TEST_CASE("MountProvider ABI v1: short-table prefix compatibility and optional s
     CHECK((listed && listed->size() == 2u && g_ctx->lists == 1u && g_ctx->frees == 1u));
 }
 
-TEST_CASE("Unified MountStack, SemanticVfs, TotalConversion, AssetsOnly, and MessageTable") {
+TEST_CASE("Manifest-only mods order dependencies without masking their assets") {
+    const auto layer = [](const Str& id, const Str& deps, Str value) {
+        const Str manifest = "[mod]\nid='" + id + "'\nversion='1.0.0'\ndependencies=[" + deps + "]\n";
+        auto mount = value.empty() ? MakeMount({{"mod.toml", manifest}})
+                                   : MakeMount({{"mod.toml", manifest}, {"ui/cursor_hand.png", value}});
+        return MountStageInput{MountLayerKind::DeclaredPack, id + ".zip", mount};
+    };
+    const auto bundle = layer("bundle", "'art', '? contrast', '! other'", "");
+    const auto art = layer("art", "", "low");
+    const auto contrast = layer("contrast", "'art'", "high");
+    const auto other = layer("other", "", "");
+    const auto plan = [](const auto&... mods) {
+        return PackPlanner::StageMountStack(std::array{mods...}, {1, 0, 0}, true);
+    };
+    CHECK_FALSE(plan(bundle));
+    CHECK_FALSE(plan(bundle, art, other));
+    REQUIRE(plan(bundle, art));
+    const auto staged = plan(bundle, contrast, art);
+    REQUIRE(staged);
+    REQUIRE(staged->entries.size() == 3u);
+    CHECK(staged->entries.back().id == "bundle");
+    io::Vfs files;
+    for (const auto& entry : staged->entries) files.Add(entry.mount, entry.priority);
+    CHECK(io::ReadText(files, "ui/cursor_hand.png", 16).value() == "high");
+}
+
+TEST_CASE("Unified MountStack, SemanticVfs, TotalConversion, loose overrides, and MessageTable") {
     auto provider = MakeMount({{"assets/tex.bin", "PROV"}});
     const auto disc = MakePrefixedMount("disc", provider);
     const auto root = disc->Stat("disc");
@@ -222,11 +249,11 @@ TEST_CASE("Unified MountStack, SemanticVfs, TotalConversion, AssetsOnly, and Mes
         {"assets/tex.bin", "BASE"},
         {"scripts/mod.luau", "local x = 1"},
     });
-    auto assets_only = MakeMount({{"assets/tex.bin", "HD"}, {"scripts/control.luau", "error('no')"}});
+    auto loose_override = MakeMount({{"assets/tex.bin", "HD"}, {"scripts/control.luau", "error('no')"}});
 
     const std::array<MountStageInput, 3> stack_in{{{MountLayerKind::Provider, "provider:disc", provider},
                                                    {MountLayerKind::DeclaredPack, "packs/base", base_pack},
-                                                   {MountLayerKind::AssetsOnly, "packs/hd.zip", assets_only}}};
+                                                   {MountLayerKind::LooseDirectory, "overrides/hd", loose_override}}};
     const auto staged = PackPlanner::StageMountStack(stack_in, {1, 0, 0}, true);
     REQUIRE((staged && staged->entries.size() == 3u && staged->entries[1].AllowsScripts() &&
              !staged->entries[2].AllowsScripts() && !PackPlanner::FindPackScript(staged->entries[2], "control")));
@@ -235,14 +262,14 @@ TEST_CASE("Unified MountStack, SemanticVfs, TotalConversion, AssetsOnly, and Mes
     io::AsyncVFS vfs(jobs);
     std::vector<io::Vfs::mount_id> active_ids;
     REQUIRE(PackPlanner::PublishMountStack(vfs, *staged, &active_ids).size() == 3u);
-    CHECK(vfs.ResolveProvenance("assets/tex.bin") == Opt<Str>{"packs/hd.zip"});
+    CHECK(vfs.ResolveProvenance("assets/tex.bin") == Opt<Str>{"overrides/hd"});
     PackManifest pm_base{};
     pm_base.id = "core.base";
     pm_base.version = {1, 0, 0};
     const std::array<PackMountInput, 1u> resolved_in{{{pm_base, base_pack}}};
     CHECK(PackPlanner::MountResolved(vfs, resolved_in, {1, 0, 0}).has_value());
 
-    // Malformed DeclaredPack fails and never downgrades to AssetsOnly.
+    // Malformed DeclaredPack fails and never becomes a loose override.
     const std::array<MountStageInput, 1> bad_decl{
         {{MountLayerKind::DeclaredPack, "mods/bad.zip", MakeMount({{"pack.toml", "[pack\nid="}})}}};
     CHECK(PackPlanner::StageMountStack(bad_decl, {1, 0, 0}, true).error().kind == PackProblemKind::InvalidManifest);

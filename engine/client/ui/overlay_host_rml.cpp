@@ -3,8 +3,10 @@
 #include <engine/client/ui/ui_screen_registry.hpp>
 #include <engine/client/ui/ui_viewmodel.hpp>
 #include <engine/core/memory/string_map.hpp>
+#include <engine/core/vfs/overlay.hpp>
 #include <engine/platform/system_fonts.hpp>
 
+#include "overlay_rml_font.hpp"
 #include "overlay_rml_internal.hpp"
 
 #include <algorithm>
@@ -666,25 +668,13 @@ bool OverlayHost::LoadFontFace(core::StrView font_path, bool fallback_face) {
 
 bool OverlayHost::LoadDefaultSystemFonts(core::StrView primary_override) {
     if (!IsInitialized()) return false;
-    const platform::SystemFontPaths font_paths = platform::DefaultSystemFontPaths();
-    core::Str loaded_primary{};
-    if (!primary_override.empty() && LoadFontFace(primary_override, false)) {
-        loaded_primary = core::Str{primary_override};
-    } else {
-        for (const core::Str& candidate : font_paths.primary) {
-            if (LoadFontFace(candidate, false)) {
-                loaded_primary = candidate;
-                break;
-            }
-        }
-    }
-    if (loaded_primary.empty()) return false;
-    std::error_code ec;
-    for (const core::Str& fb : font_paths.fallbacks) {
-        if (fb == loaded_primary) continue;
-        if (!std::filesystem::exists(fb, ec) || ec) continue;
-        (void)LoadFontFace(fb, true);
-    }
+    auto& runtime = GlobalRmlRuntime();
+    std::scoped_lock lock{runtime.mutex};
+    const auto* supplied = m_impl->file_loader.fonts;
+    const auto defaults = supplied ? UiAssets{} : ResolveUiAssets({}, primary_override);
+    const auto& fonts = supplied ? *supplied : defaults.fonts;
+    if (!runtime.font.InstallFonts(fonts)) return false;
+    ++m_impl->content_generation;
     return true;
 }
 

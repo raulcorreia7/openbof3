@@ -5,6 +5,7 @@
 #include <engine/client/render/renderer.hpp>
 #include <engine/client/render/visual_fx.hpp>
 #include <engine/client/ui/mod_gui_renderer.hpp>
+#include <engine/client/ui/ui_assets.hpp>
 #include <engine/client/ui/ui_component_registry.hpp>
 #include <engine/client/ui/ui_router.hpp>
 #include <engine/client/ui/ui_screen_registry.hpp>
@@ -205,6 +206,7 @@ private:
     void OpenTelemetry();
     void RecordFrameTime(std::chrono::steady_clock::time_point start) const;
     void CloseTelemetry();
+    void OpenPresentation();
     void OpenOverlay();
     void LoadSettingsTranslations();
     void SaveMenuChanges();
@@ -278,6 +280,7 @@ private:
     struct PresentationState {
         Media media{};
         ClientWindow window{};
+        UiFonts interface_fonts{};
         Renderer renderer{};
         std::unique_ptr<IOverlayHost> overlay_host{};
         OverlayFrameOutput overlay_frame{};
