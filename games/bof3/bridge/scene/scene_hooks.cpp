@@ -1100,7 +1100,6 @@ PaintedShadow AreaSpriteShadow(const Actor& actor) noexcept {
     if (g_SceneActorDefs == nullptr) return {};
     constexpr usize kMaxSceneRecords = 255u;
     const usize count = std::min<usize>(static_cast<usize>(g_AreaSceneRecordCount), kMaxSceneRecords);
-    const AreaActorDef* found = nullptr;
     for (usize i = 0u; i < count; ++i) {
         const AreaActorDef& def = g_SceneActorDefs[i];
         if (def.texture_page != actor.sheet_page || def.texture_v != actor.sheet_row ||
@@ -1108,9 +1107,8 @@ PaintedShadow AreaSpriteShadow(const Actor& actor) noexcept {
             continue;
         }
         if (static_cast<u8>(def.clut_select) == actor.clut_select) return PaintedShadowFor(def.id);
-        if (found == nullptr) found = &def;
     }
-    return found != nullptr ? PaintedShadowFor(found->id) : PaintedShadow{};
+    return {};
 }
 
 PaintedShadow ActorShadow(const Actor& actor) noexcept {

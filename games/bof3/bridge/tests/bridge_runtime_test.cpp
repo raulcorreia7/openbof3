@@ -1261,6 +1261,122 @@ TEST_CASE_FIXTURE(CellCapture, "Field party feet follow quarter-cell slopes thro
     }
 }
 
+TEST_CASE_FIXTURE(CellCapture, "Walking extraction and emission reuse frame storage") {
+    DecompGameHost host;
+    REQUIRE(host.Init(nullptr));
+    render.submit_shadow_casters = [](void*, const EngineShadowCaster*, u32) { return true; };
+    REQUIRE(sdk::SupportsShadowCasters(&services));
+    const auto restore =
+        ::core::raii::ScopeExit{[tick = g_FrameCount, mode = g_GameMode, cursor = g_GfxPrimCursor, previous = g_Game,
+                                 width = g_AreaMapBundle.width, height = g_AreaMapBundle.height] {
+            g_FrameCount = tick;
+            g_GameMode = mode;
+            g_Game = previous;
+            g_GfxPrimCursor = cursor;
+            g_AreaMapBundle.width = width;
+            g_AreaMapBundle.height = height;
+            ResetFieldSceneCaches();
+        }};
+    g_GameMode = GAME_MODE_FIELD;
+    g_AreaMapBundle.width = g_AreaMapBundle.height = 2;
+    std::array<u32, 16> palette{};
+    palette[0] = 0x7fff0000u;
+    palette.back() = 0x08420000u;
+    video.LoadImage({.x = 0, .y = 0, .w = 32, .h = 1}, palette.data());
+    std::array<u32, 256> pixels{};
+    pixels.fill(0x01010101u);
+    std::fill_n(pixels.end() - 16, 16, 0x1f1f1f1fu);
+    video.LoadImage({.x = 0, .y = 16, .w = 16, .h = 32}, pixels.data());
+    std::array<std::array<POLY_FT4, 2>, 3> actors{};
+    for (usize i = 0; i < actors.size(); ++i) {
+        auto& member = g_Game.members[i];
+        member = {};
+        member.header.mode = 1;
+        member.header.step = 2;
+        member.active_flags = 1;
+        member.screen_x.signed_value = static_cast<i16>(80 + 64 * i);
+        member.screen_y.signed_value = 120;
+        member.pos.x.fixed = TO_COORD(1) / 4;
+        member.pos.z.fixed = TO_COORD(280);
+        for (usize j = 0; j < actors[i].size(); ++j) {
+            auto& cell = actors[i][j];
+            SetPolyFT4(&cell);
+            cell.tpage = 128;
+            setXYWH(&cell, member.screen_x.signed_value - 16, 90 + static_cast<i16>(16 * j), 32, 16);
+            setUVWH(&cell, 0, 16 + static_cast<u8>(16 * j), 32, 16);
+        }
+    }
+    InstallFieldSceneHooks();
+    const auto frame = [&] {
+        ++g_FrameCount;
+        video.BeginFrame();
+        video.SetSceneLayer(psx::SceneLayer::World, FieldEnvironment{.region = SceneMine});
+        video.SetDrawBucket(psx::DrawBucket::FieldScene);
+        for (usize i = 0; i < actors.size(); ++i) {
+            g_GfxPrimCursor = reinterpret_cast<u8*>(actors[i].data());
+            FieldSceneBeginSprite(&g_Game.members[i]);
+            g_GfxPrimCursor += sizeof(actors[i]);
+            FieldSceneEndDraw();
+            for (const auto& cell : actors[i]) (void)video.PushPrim(reinterpret_cast<const u32*>(&cell.r0), 9);
+        }
+        video.EndFrame();
+        video.FlushToEngine(&services, 1280u, 720u, false);
+    };
+    for (int i = 0; i < 8; ++i) frame();
+    REQUIRE(video.PresentPage().prims.size() == 6u);
+    REQUIRE(uv.total_draws > 0u);
+    REQUIRE(video.PresentPage().prims.back().painted_shadow.Contains(31u));
+    const fixtures::AllocationCounter counter;
+    for (int i = 0; i < 32; ++i) frame();
+    const auto allocations = counter.Finish();
+    CHECK(allocations == 0u);
+}
+TEST_CASE_FIXTURE(CellCapture, "Only the floor blob of a world sprite can hide a palette slot") {
+    const std::array<u32, 2> palette{0x08420000u, 0x7fff0000u};
+    const std::array<u32, 1> pixels{0x1111u};
+    video.LoadImage({.x = 0, .y = 0, .w = 4, .h = 1}, palette.data());
+    video.LoadImage({.x = 0, .y = 5, .w = 2, .h = 1}, pixels.data());
+    video.BeginFrame();
+    video.SetSceneLayer(psx::SceneLayer::World, FieldEnvironment{.region = SceneMine});
+    video.SetDrawBucket(psx::DrawBucket::FieldScene);
+    psx::SetPrimitiveOwner(
+        [](const void*, const ::core::i16** anchor) -> u64 {
+            static constexpr ::core::i16 kFoot[]{40, 26};
+            *anchor = kFoot;
+            return 17u;
+        },
+        {.sprite_placement = [](const void*, psx::PrimitiveOwner* owner) { owner->painted_shadow = {1u, 1u}; }});
+    const auto restore = ::core::raii::ScopeExit{[] { psx::SetPrimitiveOwner(nullptr); }};
+    const auto push = [&](u32 dy, u32 dx = 0u) {
+        auto quad = kMirroredWrap;
+        for (usize i : {1u, 3u, 5u, 7u}) quad[i] = quad[i] + dx - (dy << 16u);
+        REQUIRE(video.PushPrim(quad.data(), static_cast<i32>(quad.size())) == 9);
+    };
+    push(0);
+    push(20);
+    push(0, 40);
+    // The same ink between opaque boot pixels is part of the character.
+    constexpr std::array<u32, 2> kBoot{0x31313333u, 0x33333333u};
+    video.LoadImage({.x = 0, .y = 4, .w = 1, .h = 4}, kBoot.data());
+    push(0);
+    video.LoadImage({.x = 0, .y = 5, .w = 2, .h = 1}, pixels.data());
+    video.SetDrawBucket(psx::DrawBucket::Effect);
+    push(0);
+    psx::SetPrimitiveOwner([](const void*, const ::core::i16**) -> u64 { return 7ULL << 32u; },
+                           {.raised = [](u64) { return true; }});
+    video.SetDrawBucket(psx::DrawBucket::FieldScene);
+    push(0);
+    video.EndFrame();
+    const auto& cells = video.PresentPage().prims;
+    REQUIRE(cells.size() == 6u);
+    CHECK(cells[0].painted_shadow.Contains(1u));
+    CHECK(cells[1].painted_shadow.Empty());
+    CHECK(cells[2].painted_shadow.Empty());
+    CHECK(cells[3].painted_shadow.Empty());
+    CHECK(cells[4].painted_shadow.Empty());
+    CHECK(cells[5].painted_shadow.Empty());
+}
+
 TEST_CASE_FIXTURE(CellCapture, "VideoBridge restores the airborne support of mirrored cells") {
     // The final opaque row is 25. Two transparent rows follow it, and the actor floats three pixels up.
     const std::array<u32, 2> palette{0x7fff0000u, 0u};

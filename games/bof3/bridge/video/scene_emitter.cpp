@@ -350,6 +350,23 @@ void AccumulateClippedEffectPrim(const DisplayPageBuffer& page, const RecordedPr
     return prim.owner_raised ? prim.owner_name & kModelOwnerMask : prim.owner_name;
 }
 
+bool VisibleSupportRow(const VramTextureCache& vram, const RecordedPrim& p, const RecordedVertex* v,
+                       const std::optional<VramTextureCache::IndexedCell>& indexed, i32 width, f32 tex_y) {
+    if (indexed && tex_y >= 0.f && tex_y < kPageDim) {
+        const auto start = static_cast<i32>(std::min(v[0].u, v[1].u));
+        for (i32 x = start; x < start + width; ++x) {
+            const auto index = indexed->Index(x, static_cast<i32>(tex_y));
+            if (!p.painted_shadow.Contains(index) && indexed->Color(index) != 0u) return true;
+        }
+        return false;
+    }
+    for (i32 x = 0; x < width; ++x) {
+        const f32 tex_x = std::lerp(v[0].u, v[1].u, (static_cast<f32>(x) + 0.5f) / static_cast<f32>(width));
+        if (vram.SampleTexelRgb555(p.tpage, p.clut, p.twin, tex_x, tex_y, p.painted_shadow) != 0u) return true;
+    }
+    return false;
+}
+
 void ExtendSupport(const VramTextureCache& vram, const DisplayPageBuffer& page, const RecordedPrim& p, f32& row) {
     const auto* v = page.vertices.data() + p.first_vertex;
     // An animation pivot can lie inside the torso or below the boots. Follow the
@@ -365,17 +382,16 @@ void ExtendSupport(const VramTextureCache& vram, const DisplayPageBuffer& page, 
     const auto w = static_cast<i32>(width);
     const auto h = static_cast<i32>(height);
     const f32 step = (v[2].y - v[0].y) / static_cast<f32>(h);
+    const auto left = std::min(v[0].u, v[1].u);
+    const auto indexed = vram.Indexed(p.tpage, p.clut, p.twin, left, std::max(v[0].u, v[1].u));
     for (i32 iy = h - 1; iy >= 0; --iy) {
         const f32 bottom = v[0].y + static_cast<f32>(iy + 1) * step;
         if (bottom <= row) break;
         const f32 t = (static_cast<f32>(iy) + 0.5f) / static_cast<f32>(h);
         const f32 tex_y = std::lerp(v[0].v, v[2].v, t);
-        for (i32 ix = 0; ix < w; ++ix) {
-            const f32 tex_x = std::lerp(v[0].u, v[1].u, (static_cast<f32>(ix) + 0.5f) / static_cast<f32>(w));
-            if (vram.SampleTexelRgb555(p.tpage, p.clut, p.twin, tex_x, tex_y, p.painted_shadow) != 0u) {
-                row = bottom;
-                return;
-            }
+        if (VisibleSupportRow(vram, p, v, indexed, w, tex_y)) {
+            row = bottom;
+            return;
         }
     }
 }
@@ -1406,8 +1422,8 @@ struct SceneEmitter::PageBatch {
         const f32 x = ((a.x + b.x + c.x) / 3.0f + view.wide_margin) / view.vis_w;
         const f32 y = (a.y + b.y + c.y) / (3.0f * view.base_hf);
         if (!VisibleFixturePoint(view, draw.scissor, x, y)) return;
-        const u16 texel = vram.SampleTexelRgb555(p.tpage, p.clut, p.twin, (a.u + b.u + c.u) / 3.0f,
-                                                 (a.v + b.v + c.v) / 3.0f, p.painted_shadow);
+        const u16 texel =
+            vram.SampleTexelRgb555(p.tpage, p.clut, p.twin, (a.u + b.u + c.u) / 3.0f, (a.v + b.v + c.v) / 3.0f);
         if (!VisibleTexel(texel, p, pass)) return;
         // A wick moves inside a fixed mount. On glass, only the amethyst facets contribute.
         const bool lit = LitFixtureTexel(cell.lamp, texel);
@@ -1425,7 +1441,7 @@ struct SceneEmitter::PageBatch {
         for (i32 row = -kHalfWidth; row <= kHalfWidth; ++row) {
             for (i32 col = -kHalfWidth; col <= kHalfWidth; ++col) {
                 const auto texel = vram.SampleTexelRgb555(p.tpage, p.clut, p.twin, center_u + static_cast<f32>(col),
-                                                          center_v + static_cast<f32>(row), p.painted_shadow);
+                                                          center_v + static_cast<f32>(row));
                 if (VisibleTexel(texel, p, pass) && LitFixtureTexel(Lamp::Flame, texel, mount)) return true;
             }
         }
@@ -1574,7 +1590,7 @@ struct SceneEmitter::PageBatch {
         }
         slice.vertex_count += prim.vertex_count;
     }
-    bool ResolveParts(const PrimDraw& draw, psx::HiddenSlots hidden) {
+    bool ResolveParts(const PrimDraw& draw) {
         const auto& prim = draw.prim;
         if (!composition || !draw.is_actor || !prim.textured || draw.ui_bucket || prim.vertex_count != kQuadVertices ||
             prim.sprite_meta_idx >= page.sprite_metas.size())
@@ -1612,7 +1628,6 @@ struct SceneEmitter::PageBatch {
                 .battle_role = prim.battle_role,
                 .flipped_x = (v1.u < v0.u),
                 .flipped_y = (v2.v < v0.v),
-                .painted_shadow = hidden,
             }};
         composition->Resolve(comp_ctx, emitter.m_resolved_comp);
 
@@ -1662,7 +1677,7 @@ struct SceneEmitter::PageBatch {
         for (const auto& part : emitter.m_resolved_comp.parts) {
             if (part.layer != layer || !part.w || !part.h) continue;
             const auto slot = vram.ResolveTexture(services, part.tpage, part.clut, prim.twin, StpMaskMode::AllOpaque,
-                                                  part.painted_shadow, frame_counter);
+                                                  {}, frame_counter);
             if (slot) AppendPart(draw, part, slot->tex_id);
         }
     }
@@ -1759,8 +1774,10 @@ struct SceneEmitter::PageBatch {
                 continue;
             if (suppress_native_ui && IsNativeUI(prim)) continue;
             const auto draw = Prepare(prim, index);
-            const auto hidden = replace_shadows ? prim.painted_shadow : psx::HiddenSlots{};
-            if (!ResolveParts(draw, hidden)) {
+            const auto hidden = replace_shadows && draw.meta.render_class == static_cast<u8>(sdk::RenderClass::Actor)
+                                    ? prim.painted_shadow
+                                    : psx::HiddenSlots{};
+            if (!ResolveParts(draw)) {
                 AppendParent(draw, hidden);
                 continue;
             }

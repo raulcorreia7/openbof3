@@ -672,7 +672,6 @@ void SpriteCompositionRegistry::Resolve(const SpriteComposeContext& ctx, Resolve
                 .support_y = ctx.entity.support_y,
                 .owner_name = ctx.owner_name,
                 .battle_role = ctx.entity.battle_role,
-                .painted_shadow = ctx.entity.painted_shadow,
                 .frame_index = frame_idx,
             });
         }
