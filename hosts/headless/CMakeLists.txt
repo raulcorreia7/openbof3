@@ -1,4 +1,5 @@
 add_executable(${ENGINE_HEADLESS_TARGET}
+	allocations.cpp
 	main.cpp
 	options.cpp
 )

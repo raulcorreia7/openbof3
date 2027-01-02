@@ -241,7 +241,7 @@ void DevBridge::RegisterSpellCommands() {
 sim::DevCommandResult DevBridge::CmdWarpOrScene(const sim::DevCommandContext& ctx) {
     const StrView verb = ctx.verb;
     StrView rest = ctx.args;
-    if (!m_transitions.CanAcceptFieldWarp()) {
+    if (!SceneTransitionController::CanAcceptFieldWarp()) {
         return sim::DevCommandResult::Err("scene/warp requires active field gameplay");
     }
     const auto area_opt = dev_parse::ParseU32(dev_parse::NextToken(rest));
@@ -260,7 +260,7 @@ sim::DevCommandResult DevBridge::CmdWarpOrScene(const sim::DevCommandContext& ct
 
 sim::DevCommandResult DevBridge::CmdEnterBattle(const sim::DevCommandContext& ctx) {
     StrView rest = ctx.args;
-    if (!m_transitions.CanAcceptFieldWarp()) {
+    if (!SceneTransitionController::CanAcceptFieldWarp()) {
         return sim::DevCommandResult::Err("enter_battle requires active field gameplay");
     }
     const auto enc_opt = dev_parse::ParseU32(dev_parse::NextToken(rest));
@@ -276,7 +276,7 @@ sim::DevCommandResult DevBridge::CmdBoss(const sim::DevCommandContext& ctx) {
     StrView rest = ctx.args;
     const auto boss_opt = dev_parse::ParseU32(dev_parse::NextToken(rest));
     if (!boss_opt || *boss_opt >= kAuthenticBossCount) return sim::DevCommandResult::Err("usage boss <0..34>");
-    if (!m_transitions.CanAcceptSandboxTransition()) {
+    if (!SceneTransitionController::CanAcceptSandboxTransition()) {
         return sim::DevCommandResult::Err("boss requires active field or battle gameplay");
     }
     u32 enc = 0u;
@@ -292,7 +292,7 @@ sim::DevCommandResult DevBridge::CmdBoss(const sim::DevCommandContext& ctx) {
 }
 
 sim::DevCommandResult DevBridge::CmdSpellSandbox(const sim::DevCommandContext& ctx) {
-    if (!m_transitions.CanAcceptSandboxTransition()) {
+    if (!SceneTransitionController::CanAcceptSandboxTransition()) {
         return sim::DevCommandResult::Err("spell_sandbox requires active field or battle gameplay");
     }
     const SpellSandboxArgs args = ParseSpellSandboxArgs(ctx.args);
@@ -667,7 +667,7 @@ sim::DevCommandResult DevBridge::CmdSpellPreview(StrView rest) {
     if (action == "cast") {
         const auto& e = m_spell_catalog.Selected();
         if (e.spell_id == 0u) return sim::DevCommandResult::Err("cannot cast spell_id 0 (none)");
-        if (!m_transitions.CanAcceptSandboxTransition()) {
+        if (!SceneTransitionController::CanAcceptSandboxTransition()) {
             return sim::DevCommandResult::Err("spell_preview cast requires active field or battle gameplay");
         }
         u32 area = e.area_id;

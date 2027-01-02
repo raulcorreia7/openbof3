@@ -122,7 +122,7 @@ PrototypeCatalog BuildSyntheticCatalog() {
         ip.id = std::format("item_{}", i);
         ip.retail_index = i;
         ip.name = (i == 1u) ? "Healing Herb" : std::format("Item {}", i);
-        ip.price = static_cast<i64>(i * 20u);
+        ip.price = static_cast<i64>(i) * 20;
         REQUIRE(cat.Extend(std::move(ip)).has_value());
     }
 
@@ -131,8 +131,8 @@ PrototypeCatalog BuildSyntheticCatalog() {
         wp.id = std::format("weapon_{}", i);
         wp.retail_index = i;
         wp.name = std::format("Blade {}", i);
-        wp.price = static_cast<i64>(i * 120u);
-        wp.power = static_cast<i64>(i * 8u);
+        wp.price = static_cast<i64>(i) * 120;
+        wp.power = static_cast<i64>(i) * 8;
         wp.eligible_mask = 0xFFu;
         REQUIRE(cat.Extend(std::move(wp)).has_value());
     }
@@ -141,11 +141,12 @@ PrototypeCatalog BuildSyntheticCatalog() {
         CharacterPrototype cp{};
         cp.id = std::format("char_{}", i - 1u);
         cp.retail_index = i - 1u;
-        cp.name = (i == 1u) ? "Ryu" : ((i == 2u) ? "Nina" : ((i == 3u) ? "Garr" : std::format("Hero{}", i)));
+        constexpr std::array kNames{"Ryu", "Nina", "Garr"};
+        cp.name = i <= kNames.size() ? kNames[i - 1u] : std::format("Hero{}", i);
         cp.starting_level = 10;
         cp.starting_exp = 1200;
         cp.hp = 140 + static_cast<i64>(i * 12u);
-        cp.ap = 60 + static_cast<i64>(i * 8u);
+        cp.ap = 60 + static_cast<i64>(i) * 8;
         cp.power = 38 + static_cast<i64>(i * 4u);
         cp.defense = 26 + static_cast<i64>(i * 3u);
         cp.agility = 22 + static_cast<i64>(i * 2u);
@@ -471,8 +472,8 @@ TEST_CASE("view/modern_session: pinned packs seed the roster once and reload rul
     fixtures::PutLe32(xy, 88u, 2u);
     fixtures::PutLe32(xy, 96u, 2u);
     xy.insert(xy.end(), {byte{204}, byte{128}});
-    constexpr std::array mask{byte{92}, byte{30}, byte{0}, byte{255}};
-    const auto png = ::core::EncodePNG(1, 1, mask);
+    constexpr std::array kMask{byte{92}, byte{30}, byte{0}, byte{255}};
+    const auto png = ::core::EncodePNG(1, 1, kMask);
     REQUIRE(png.has_value());
     auto valid = mount({
         {"mods/.pack_order", ToBytes("mods/base\nmods/tuning\n")},
@@ -512,7 +513,7 @@ TEST_CASE("view/modern_session: pinned packs seed the roster once and reload rul
         return tex->Pixels();
     };
     CHECK(std::ranges::equal(pixels(ground.normal_tex_id), std::array{byte{204}, byte{128}, byte{229}, byte{255}}));
-    CHECK(std::ranges::equal(pixels(ground.orm_tex_id), mask));
+    CHECK(std::ranges::equal(pixels(ground.orm_tex_id), kMask));
     const auto original = project(kVanillaPolicy);
     CHECK(scene.textures.size() == original.textures.size() + 2u);
     CHECK(original.draw_metas.front().normal_tex_id == 0u);
@@ -1513,10 +1514,12 @@ void CheckTerrainNormals() {
     map.animations.push_back({.slot = 2u, .period = 1u, .frames = {{0u, 1u}}});
     map.atlas_height = bof3::assets::import::field_bake::kTileSize;
     // Both triangle encodings repeat one corner of the same upright wall.
-    constexpr Vec3 left{0, 0, 0}, right{1, 0, 0}, top{1, 0.5f, 0};
-    map.geometry.push_back({{left, top, left, right}, 1u});
-    map.geometry.push_back({{top, right, left, left}, 1u});
-    map.geometry.push_back({{left, top, left, right}, 2u});
+    constexpr Vec3 kLeft{0, 0, 0};
+    constexpr Vec3 kRight{1, 0, 0};
+    constexpr Vec3 kTop{1, 0.5f, 0};
+    map.geometry.push_back({{kLeft, kTop, kLeft, kRight}, 1u});
+    map.geometry.push_back({{kTop, kRight, kLeft, kLeft}, 1u});
+    map.geometry.push_back({{kLeft, kTop, kLeft, kRight}, 2u});
     CachedEmiAreaAsset area;
     area.textures.emplace_back().height = map.atlas_height;
     area.BakeTerrain(std::move(map), {});
@@ -1542,7 +1545,8 @@ void CheckTerrainNormals() {
     }
 
     // A policy switch alone changes both static and animated geometry, even at a paused tick.
-    ProjectedSceneFrame vanilla, resumed;
+    ProjectedSceneFrame vanilla;
+    ProjectedSceneFrame resumed;
     area.EmitTerrain({}, kVanillaPolicy, vanilla);
     area.EmitTerrain({}, kEnhancedPolicy, resumed);
     REQUIRE(vanilla.area_meshes.size() == 3u);
@@ -2512,7 +2516,11 @@ void VerifyPreviewCells(psx::IDiscSource& disc, ::core::ByteSpan executable) {
 
 void VerifyFieldWater(psx::IDiscSource& disc, ::core::ByteSpan executable) {
     // Bridge sea, river, fountain, wake, then the station's animated cyan equipment.
-    constexpr u32 kSea = 60u, kRiver = 67u, kPool = 37u, kBoat = 131u, kStation = 174u;
+    constexpr u32 kSea = 60u;
+    constexpr u32 kRiver = 67u;
+    constexpr u32 kPool = 37u;
+    constexpr u32 kBoat = 131u;
+    constexpr u32 kStation = 174u;
     SceneProjector fields;
     for (const auto area : {kSea, kRiver, kPool, kBoat, kStation}) {
         CAPTURE(area);
@@ -2527,7 +2535,9 @@ void VerifyFieldWater(psx::IDiscSource& disc, ::core::ByteSpan executable) {
         for (f64 time : {0.0, 0.53}) {
             input.anim_time_sec = time;
             const auto frame = fields.Project(input, kEnhancedPolicy);
-            bool sea = false, current = false, wake = false;
+            bool sea = false;
+            bool current = false;
+            bool wake = false;
             for (usize i = 0; i < frame.area_meshes.size(); ++i) {
                 if (!surface(frame.area_meshes[i])) continue;
                 const auto& draw = frame.meshes[i];

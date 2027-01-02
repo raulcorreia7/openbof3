@@ -580,11 +580,11 @@ struct PanelBatch {
 };
 
 StrView FixtureName(FixtureMount type) {
-    static constexpr auto names = std::to_array<StrView>(
+    static constexpr auto kNames = std::to_array<StrView>(
         {{}, "Hearth", "Campfire", "Candle", "Sconce", "Chrysm crystal", "Chrysm crystal", "Chrysm crystal"});
-    static_assert(names.size() == std::to_underlying(FixtureMount::CrystalFacet) + 1u);
+    static_assert(kNames.size() == std::to_underlying(FixtureMount::CrystalFacet) + 1u);
     const auto index = std::to_underlying(type);
-    return index < names.size() ? names[index] : StrView{};
+    return index < kNames.size() ? kNames[index] : StrView{};
 }
 
 constexpr std::array<usize, kQuadCornerCount> kModelOrder{2u, 3u, 1u, 0u};

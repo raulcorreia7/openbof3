@@ -1982,8 +1982,8 @@ TEST_CASE("shadows_v130: overhead smoothness, secondary ramp, temporal smoother,
         auto& lamp = l.local_lights[0];
         lamp.screen_pos = {0.44f, 0.48f, 0.9f};
         lamp.world_pos_rad = {-1.0f, 1.0f, 1.0f, 4.0f};
-        constexpr f32 ground_depth = (1.0f - 1.0f / 10.0f) / (1.0f - 1.0f / 100.0f);
-        const auto cast = [&] { return SolveCharacterShadow({160.0f, 120.0f}, 12.0f, 28.0f, l, ground_depth); };
+        constexpr f32 kGroundDepth = (1.0f - 1.0f / 10.0f) / (1.0f - 1.0f / 100.0f);
+        const auto cast = [&] { return SolveCharacterShadow({160.0f, 120.0f}, 12.0f, 28.0f, l, kGroundDepth); };
         const auto near_cast = cast();
         CHECK(near_cast.cast_dir_2d.x > 0.0f);
         CHECK(near_cast.cast_dir_2d.y < 0.0f);
@@ -2926,21 +2926,21 @@ TEST_CASE("lighting: particle lights follow the visible quad across a wide viewp
                        .emissive = 1.0f,
                        .world_anchored = true}) == 1u);
     pool.ApplyCameraParallax(0.125f, -0.125f);
-    constexpr UVec2 viewport{1280u, 720u};
+    constexpr UVec2 kViewport{1280u, 720u};
     std::array<WeatherParticleVertex, kVerticesPerWeatherParticle> quad{};
-    REQUIRE(pool.FillParticleVertices(quad, viewport.x, viewport.y) == quad.size());
+    REQUIRE(pool.FillParticleVertices(quad, kViewport.x, kViewport.y) == quad.size());
     const Vec2 center{0.5f * (quad[0].x + quad[2].x), 0.5f * (quad[0].y + quad[2].y)};
     CHECK((center.x == 800.0f && center.y == 270.0f));
     SceneEnvironment env{};
     env.hd_lighting = true;
     const auto post = MakeHd2dPostPreset(Hd2dPresetId::Hd2dBalanced);
     VisualFxSystem fx{};
-    const auto lighting = BuildWorldLightingState(env, post, fx, pool, viewport, 0.0f);
+    const auto lighting = BuildWorldLightingState(env, post, fx, pool, kViewport, 0.0f);
     REQUIRE(lighting.local_light_count == 1u);
-    CHECK(lighting.local_lights[0].screen_pos.x * viewport.x == doctest::Approx(center.x));
-    CHECK(lighting.local_lights[0].screen_pos.y * viewport.y == doctest::Approx(center.y));
+    CHECK(lighting.local_lights[0].screen_pos.x * kViewport.x == doctest::Approx(center.x));
+    CHECK(lighting.local_lights[0].screen_pos.y * kViewport.y == doctest::Approx(center.y));
     Scene scene{};
-    scene.AppendFxGeometry(fx, pool, viewport, &lighting, 0.0f);
+    scene.AppendFxGeometry(fx, pool, kViewport, &lighting, 0.0f);
     REQUIRE(scene.local_lights.count == 1u);
     CHECK(scene.local_lights.pos_radius[0].x == doctest::Approx(center.x));
     CHECK(scene.local_lights.pos_radius[0].y == doctest::Approx(center.y));
@@ -3032,12 +3032,12 @@ TEST_CASE("renderer: world particles follow a fixed point during orbit, dolly an
     auto frame = MakeWorldSplash(r, {0.62f, 0.42f}, 1.0f);
     auto& pool = r.WeatherParticles();
     const fixtures::TemporaryDirectory tmp;
-    constexpr Vec3 point{2.0f, 1.0f, 0.0f};
+    constexpr Vec3 kPoint{2.0f, 1.0f, 0.0f};
     const auto check_frame = [&](StrView name) {
         const auto image = CaptureFrame(r, tmp, name, frame);
         const Vec2 center = ParticleCentroid(image);
         const auto cam = BuildWorldCameraBasis(frame.camera, {kCaptureWidth, kCaptureHeight});
-        const Vec3 delta = point - cam.eye;
+        const Vec3 delta = kPoint - cam.eye;
         const f32 z = core::math::Dot(delta, cam.forward);
         const f32 x = (0.5f + core::math::Dot(delta, cam.right) * cam.half_focal_x / z) * kCaptureWidth;
         const f32 y = (0.5f - core::math::Dot(delta, cam.up) * cam.half_focal_y / z) * kCaptureHeight;
@@ -3073,10 +3073,10 @@ TEST_CASE("lighting: world cues retain depth through clipping while screen cues 
     REQUIRE(pool.EmitCue(burst, 4.0f) == 1u);
     burst.world_anchored = false;
     REQUIRE(pool.EmitCue(burst, 7.0f) == 1u);
-    constexpr UVec2 viewport{320u, 240u};
-    const auto start = BuildWorldCameraBasis(MakeCam(10.0f), viewport);
-    const auto closer = BuildWorldCameraBasis(MakeCam(8.0f), viewport);
-    const auto past = BuildWorldCameraBasis(MakeCam(5.0f), viewport);
+    constexpr UVec2 kViewport{320u, 240u};
+    const auto start = BuildWorldCameraBasis(MakeCam(10.0f), kViewport);
+    const auto closer = BuildWorldCameraBasis(MakeCam(8.0f), kViewport);
+    const auto past = BuildWorldCameraBasis(MakeCam(5.0f), kViewport);
     std::array<ParticleLight, 2u> lights{};
     pool.UpdateCamera(nullptr, &start, false);
     REQUIRE(pool.FillParticleLights(lights, Vec2{320.0f, 240.0f}) == 2u);
@@ -3118,10 +3118,10 @@ TEST_CASE("renderer: spawned weather follows quaternion pitch with simulation pa
     decltype(before) after{};
     const usize count = pool.FillParticleVertices(before, 320.0f, 240.0f);
     REQUIRE(count >= kVerticesPerWeatherParticle);
-    const auto dust = std::find_if(before.begin(), before.begin() + static_cast<isize>(count),
-                                   [](const auto& v) { return v.kind == static_cast<f32>(ParticleKind::DesertSand); });
+    const auto* dust = std::find_if(before.begin(), before.begin() + static_cast<isize>(count),
+                                    [](const auto& v) { return v.kind == static_cast<f32>(ParticleKind::DesertSand); });
     REQUIRE(dust != before.begin() + static_cast<isize>(count));
-    const usize first = static_cast<usize>(dust - before.begin());
+    const auto first = static_cast<usize>(dust - before.begin());
     pitch(0.58f);
     REQUIRE(pool.FillParticleVertices(after, 320.0f, 240.0f) == count);
     CHECK(std::abs(after[first].y - before[first].y) > 1.0f);

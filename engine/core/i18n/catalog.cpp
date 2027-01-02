@@ -253,10 +253,7 @@ Opt<StrView> StringTable::TryFind(StrView id) const noexcept {
 }
 
 bool StringTable::ContainsPrefix(StrView prefix) const noexcept {
-    for (const auto& key : std::views::keys(m_entries)) {
-        if (key.starts_with(prefix)) return true;
-    }
-    return false;
+    return std::ranges::any_of(std::views::keys(m_entries), [prefix](StrView key) { return key.starts_with(prefix); });
 }
 
 bool StringTable::operator==(const StringTable& other) const noexcept {

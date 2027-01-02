@@ -70,7 +70,8 @@ TEST_CASE("menu_registry: ordering, PageBuilder, cycle-safe ancestors, search, a
     CHECK(reg.ContributionCount() >= 1u);
 
     // PageBuilder deferred group flush, LinkPage, Expander, FlushAdvanced.
-    bool exp_open = false, ran = false;
+    bool exp_open = false;
+    bool ran = false;
     ctx.expander_open = [&](core::StrView, bool def) { return exp_open || def; };
     ctx.expander_toggle = [&](core::StrView, bool) { exp_open = !exp_open; };
     ctx.build_setting_row = [](core::StrView id, bool) -> core::Opt<MenuRow> {
@@ -219,7 +220,8 @@ TEST_CASE("settings_test: owned specs preserve unknown TOML keys across round tr
                                    7u, 1u));
     constexpr StrView kUnk = "schema_version = 1\n[video]\nfuture_flag = true\n[mod_alpha]\npreset = \"turbo\"\n"
                              "[unloaded_mod]\ndifficulty = 3\n";
-    ClientSettings parsed{}, rt{};
+    ClientSettings parsed{};
+    ClientSettings rt{};
     REQUIRE_MESSAGE(ParseSettingsToml(kUnk, breg, parsed, &err), err);
     CHECK((ReadSettingInt(*breg.Find("mod_alpha.preset"), parsed) == 1 && parsed.preserved_unknown_toml.size() == 2u));
     REQUIRE_MESSAGE(ParseSettingsToml(SerializeSettingsToml(parsed, breg), breg, rt, &err), err);

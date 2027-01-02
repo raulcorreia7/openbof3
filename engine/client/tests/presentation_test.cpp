@@ -129,7 +129,8 @@ TEST_CASE("interpolation_test: HFR monotonic, vsync jitter, nonfinite, yaw/orbit
     CHECK((ui.PushQuad({{0, 0, 10, 10}, {1, 1, 1, 1}, 1u, 0u}) && ui.Count() == 1u));
 
     // 3. Non-finite alpha, antipodal quats, SE(3) orbit, cut_epoch, and discrete sprite cel.
-    const TransformPose tp{{2, 3, 4}, {1, 0, 0, 0}, {1, 1, 1}}, tc{{10, 11, 12}, {0, 1, 0, 0}, {2, 2, 2}};
+    const TransformPose tp{{2, 3, 4}, {1, 0, 0, 0}, {1, 1, 1}};
+    const TransformPose tc{{10, 11, 12}, {0, 1, 0, 0}, {2, 2, 2}};
     CHECK(InterpolateTransform(tp, tc, false, std::numeric_limits<f32>::quiet_NaN()).position.x ==
           doctest::Approx(2.0f));
     const Quat q = math::Normalize(Quat{0.8f, 0.2f, 0.4f, -0.1f});
@@ -155,7 +156,8 @@ TEST_CASE("interpolation_test: HFR monotonic, vsync jitter, nonfinite, yaw/orbit
     oc.cut_epoch = 2u;
     CHECK(InterpolateCamera(op, oc, false, 0.25f).position.z == doctest::Approx(pivot.z + 10.0f));
 
-    const SpriteCelState sp{{0, 0, 0}, {1, 1}, 3u, false, false, 7u}, sc{{10, 0, 0}, {2, 2}, 4u, true, false, 7u};
+    const SpriteCelState sp{{0, 0, 0}, {1, 1}, 3u, false, false, 7u};
+    const SpriteCelState sc{{10, 0, 0}, {2, 2}, 4u, true, false, 7u};
     const auto sm = InterpolateSpriteCel(sp, sc, false, 0.5f);
     CHECK((sm.position.x == doctest::Approx(5.0f) && sm.cel_index == 3u && !sm.flip_x));
 

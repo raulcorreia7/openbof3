@@ -249,8 +249,8 @@ TEST_CASE("launcher: [mod_store] TOML round-trip, CLI mod flags, and end-to-end 
                                             "schema = 1\nid = \"pack-a\"\nname = \"Pack A\"\nversion = \"1.0.0\"\n");
     const auto [sha_a2, sz_a2] = write_pack(store_dir / "pack-a-v2.pk4", "mod.toml",
                                             "schema = 1\nid = \"pack-a\"\nname = \"Pack A\"\nversion = \"2.0.0\"\n");
-    const auto [sha_b1, sz_b1] = write_pack(store_dir / "pack-b.zip", "pack.toml",
-                                            "[pack]\nid = \"pack-b\"\ntitle = \"Pack B\"\nversion = \"1.0.0\"\n");
+    const auto pack_b = write_pack(store_dir / "pack-b.zip", "pack.toml",
+                                   "[pack]\nid = \"pack-b\"\ntitle = \"Pack B\"\nversion = \"1.0.0\"\n");
 
     const auto write_catalog = [&](core::StrView a_url, core::StrView a_ver, core::StrView a_sha, core::usize a_sz) {
         std::ofstream cat(store_dir / "catalog.toml", std::ios::binary | std::ios::trunc);
@@ -260,7 +260,7 @@ TEST_CASE("launcher: [mod_store] TOML round-trip, CLI mod flags, and end-to-end 
                            "url = \"{}\"\nsha256 = \"{}\"\nbytes = {}\n\n"
                            "[[packs]]\nid = \"pack-b\"\nname = \"Pack B\"\nversion = \"1.0.0\"\ncategory = \"ui\"\n"
                            "url = \"pack-b.zip\"\nsha256 = \"{}\"\nbytes = {}\ndependencies = [\"pack-a\"]\n",
-                           a_ver, a_url, a_sha, a_sz, sha_b1, sz_b1);
+                           a_ver, a_url, a_sha, a_sz, pack_b.first, pack_b.second);
         REQUIRE(cat.good());
     };
     write_catalog("pack-a.pk4", "1.0.0", sha_a1, sz_a1);

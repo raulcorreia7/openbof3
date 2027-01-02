@@ -110,7 +110,7 @@ template <class ValT, class IntT> void ReadIntList(const ValT* val, std::vector<
         out.layer = ParseLayerName(layer_s, out.layer);
     } else if (const JsonVal* lv = obj.find("layer"); lv != nullptr && lv->AsI64().has_value()) {
         const i64 n = *lv->AsI64();
-        if (n >= 0 && n <= 3) out.layer = static_cast<psx::SpriteLayer>(n);
+        if (n >= 0 && n <= static_cast<i64>(psx::SpriteLayer::Overlay)) out.layer = static_cast<psx::SpriteLayer>(n);
     }
     out.z_bias = static_cast<i16>(ReadJsonI64(obj, "z_bias", 0));
     if (const StrView side_s = ReadJsonStr(obj, "side"); !side_s.empty()) {
@@ -149,14 +149,15 @@ template <class ValT, class IntT> void ReadIntList(const ValT* val, std::vector<
     out.inherit_tpage = ReadJsonBool(obj, "inherit_tpage", out.tpage == 0u);
     out.inherit_clut = ReadJsonBool(obj, "inherit_clut", out.clut == 0u);
     out.alpha = std::clamp(ReadJsonF32(obj, "alpha", 1.0f), 0.0f, 1.0f);
-    out.ticks_per_frame = static_cast<u32>(std::max<i64>(1, ReadJsonI64(obj, "ticks_per_frame", 4)));
+    out.ticks_per_frame =
+        static_cast<u32>(std::max<i64>(1, ReadJsonI64(obj, "ticks_per_frame", SpritePartSpec::kDefaultTicksPerFrame)));
     out.phase_offset = static_cast<u32>(std::max<i64>(0, ReadJsonI64(obj, "phase_offset", 0)));
     out.loop = ReadJsonBool(obj, "loop", true);
     out.luau_callback.assign(ReadJsonStr(obj, "luau_callback"));
 
     if (const JsonVal* inh = obj.find("inherit"); inh != nullptr) {
         if (const auto bits = inh->AsI64(); bits.has_value()) {
-            out.inherit_flags = static_cast<u16>(*bits & 0xFFFF);
+            out.inherit_flags = static_cast<u16>(*bits);
         } else if (const auto* arr = inh->AsArray(); arr != nullptr) {
             u16 mask = 0u;
             for (const JsonVal& elem : *arr) {
@@ -214,8 +215,8 @@ template <class ValT, class IntT> void ReadIntList(const ValT* val, std::vector<
     if (const StrView ss = ReadJsonStr(obj, "suppress_sides"); !ss.empty()) {
         out.suppress_sides = ParseSideMask(ss);
     } else {
-        out.suppress_sides =
-            static_cast<u8>(ReadJsonI64(obj, "covered_sides", ReadJsonI64(obj, "suppress_sides", 0)) & 0x3);
+        out.suppress_sides = static_cast<u8>(ReadJsonI64(obj, "covered_sides", ReadJsonI64(obj, "suppress_sides", 0)) &
+                                             static_cast<i64>(SpriteSideMask::Both));
     }
     if (out.op == SpriteComposeOp::Suppress) {
         out.suppress_parent = true;
@@ -225,7 +226,7 @@ template <class ValT, class IntT> void ReadIntList(const ValT* val, std::vector<
     const JsonVal* match_obj = obj.find("match");
     const JsonVal& pred = (match_obj != nullptr && match_obj->IsObject()) ? *match_obj : obj;
     if (const JsonVal* v = pred.find("owner_name"); v != nullptr && v->AsU64().has_value()) {
-        out.match.owner_name = *v->AsU64();
+        out.match.owner_name = v->AsU64();
     }
     if (const JsonVal* v = pred.find("tpage"); v != nullptr && v->AsI64().has_value() && *v->AsI64() >= 0) {
         out.match.tpage = static_cast<u16>(*v->AsI64());
@@ -265,7 +266,8 @@ template <class ValT, class IntT> void ReadIntList(const ValT* val, std::vector<
     }
     if (const auto layer_s = tbl.GetString("layer"); layer_s.has_value()) {
         out.layer = ParseLayerName(*layer_s, out.layer);
-    } else if (const auto layer_n = tbl.GetI64("layer"); layer_n.has_value() && *layer_n >= 0 && *layer_n <= 3) {
+    } else if (const auto layer_n = tbl.GetI64("layer");
+               layer_n.has_value() && *layer_n >= 0 && *layer_n <= static_cast<i64>(psx::SpriteLayer::Overlay)) {
         out.layer = static_cast<psx::SpriteLayer>(*layer_n);
     }
     out.z_bias = static_cast<i16>(tbl.GetI64("z_bias").value_or(0));
@@ -304,14 +306,15 @@ template <class ValT, class IntT> void ReadIntList(const ValT* val, std::vector<
     out.inherit_tpage = tbl.GetBool("inherit_tpage").value_or(out.tpage == 0u);
     out.inherit_clut = tbl.GetBool("inherit_clut").value_or(out.clut == 0u);
     out.alpha = std::clamp(static_cast<f32>(tbl.GetF64("alpha").value_or(1.0)), 0.0f, 1.0f);
-    out.ticks_per_frame = static_cast<u32>(std::max<i64>(1, tbl.GetI64("ticks_per_frame").value_or(4)));
+    out.ticks_per_frame = static_cast<u32>(
+        std::max<i64>(1, tbl.GetI64("ticks_per_frame").value_or(SpritePartSpec::kDefaultTicksPerFrame)));
     out.phase_offset = static_cast<u32>(std::max<i64>(0, tbl.GetI64("phase_offset").value_or(0)));
     out.loop = tbl.GetBool("loop").value_or(true);
     out.luau_callback.assign(tbl.GetString("luau_callback").value_or(""));
 
     if (const TomlVal* inh = tbl.find("inherit"); inh != nullptr) {
         if (const auto bits = inh->AsI64(); bits.has_value()) {
-            out.inherit_flags = static_cast<u16>(*bits & 0xFFFF);
+            out.inherit_flags = static_cast<u16>(*bits);
         } else if (const auto* arr = inh->AsArray(); arr != nullptr) {
             u16 mask = 0u;
             for (const TomlVal& elem : *arr) {
@@ -365,7 +368,8 @@ template <class ValT, class IntT> void ReadIntList(const ValT* val, std::vector<
         out.suppress_sides = ParseSideMask(*ss);
     } else {
         out.suppress_sides =
-            static_cast<u8>(tbl.GetI64("covered_sides").value_or(tbl.GetI64("suppress_sides").value_or(0)) & 0x3);
+            static_cast<u8>(tbl.GetI64("covered_sides").value_or(tbl.GetI64("suppress_sides").value_or(0)) &
+                            static_cast<i64>(SpriteSideMask::Both));
     }
     if (out.op == SpriteComposeOp::Suppress) out.suppress_parent = true;
     out.luau_callback.assign(tbl.GetString("luau_callback").value_or(""));

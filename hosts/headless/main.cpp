@@ -28,43 +28,19 @@
 #include "options.hpp"
 
 #include <algorithm>
-#include <atomic>
 #include <charconv>
-#include <cstdlib>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
-#include <new>
+#include <optional>
 #include <stdexcept>
 #include <utility>
 #include <vector>
 
 #if !defined(ENGINE_SANITIZER_ALLOCATOR)
-namespace {
-thread_local bool g_count_steady_allocs = false;
-std::atomic<core::u64> g_steady_alloc_count{0};
-} // namespace
-
-  #if defined(__GNUC__) || defined(__clang__)
-    #define HEADLESS_NOINLINE __attribute__((noinline))
-  #else
-    #define HEADLESS_NOINLINE
-  #endif
-
-HEADLESS_NOINLINE void* operator new(core::usize size) {
-    if (g_count_steady_allocs) {
-        g_steady_alloc_count.fetch_add(1, std::memory_order_relaxed);
-    }
-    void* p = std::malloc(size == 0 ? 1 : size);
-    if (!p) throw std::bad_alloc();
-    return p;
-}
-HEADLESS_NOINLINE void operator delete(void* ptr) noexcept {
-    std::free(ptr);
-}
-HEADLESS_NOINLINE void operator delete(void* ptr, core::usize) noexcept {
-    std::free(ptr);
+namespace headless {
+extern thread_local std::optional<core::u64> steady_allocations;
 }
 #endif
 
@@ -372,8 +348,7 @@ u64 RunTickLoop(sim::SimRuntime& world, sim::GameHost& game_host, rhi::Device& r
     for (u32 tick = 0; tick < tick_limit; ++tick) {
 #if !defined(ENGINE_SANITIZER_ALLOCATOR)
         if (opts.verify_zero_alloc && tick == kWarmupTicks) {
-            g_steady_alloc_count.store(0, std::memory_order_relaxed);
-            g_count_steady_allocs = true;
+            headless::steady_allocations = 0u;
         }
 #endif
         sim::CanonicalInputFrame canonical{};
@@ -450,8 +425,7 @@ u64 RunTickLoop(sim::SimRuntime& world, sim::GameHost& game_host, rhi::Device& r
     }
 
 #if !defined(ENGINE_SANITIZER_ALLOCATOR)
-    g_count_steady_allocs = false;
-    return g_steady_alloc_count.load(std::memory_order_relaxed);
+    return std::exchange(headless::steady_allocations, std::nullopt).value_or(0u);
 #else
     return 0;
 #endif

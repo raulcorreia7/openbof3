@@ -38,6 +38,7 @@ namespace {
 client::Options ParseArgs(std::initializer_list<const char*> args) {
     std::vector<std::string> storage(args.begin(), args.end());
     std::vector<char*> argv;
+    argv.reserve(storage.size());
     for (auto& s : storage) argv.push_back(s.data());
     return client::ParseOptions(static_cast<int>(argv.size()), argv.data());
 }
@@ -275,6 +276,7 @@ TEST_CASE("hosts/client Options CLI, strict --vanilla policy, and RewindBuffer")
         a2.emplace_back("--vanilla");
         auto run = [](std::vector<std::string>& v) {
             std::vector<char*> av;
+            av.reserve(v.size());
             for (auto& s : v) av.push_back(s.data());
             return client::ParseOptions(static_cast<int>(av.size()), av.data());
         };
@@ -312,8 +314,11 @@ TEST_CASE("hosts/client InputActionMap, ChordCapture, CancelOpposingDirections, 
 
     client::ChordCaptureState cap;
     cap.Begin();
-    const std::array<core::u32, 1u> enter{40u}, mod{224u}, pad{0u};
-    const std::array<core::u32, 2u> chord{224u, 22u}, esc{224u, client::ChordCaptureState::kEscapeScancode};
+    const std::array<core::u32, 1u> enter{40u};
+    const std::array<core::u32, 1u> mod{224u};
+    const std::array<core::u32, 1u> pad{0u};
+    const std::array<core::u32, 2u> chord{224u, 22u};
+    const std::array<core::u32, 2u> esc{224u, client::ChordCaptureState::kEscapeScancode};
     CHECK((cap.Update(enter, {}) == client::ChordCapturePhase::WaitingForNeutral &&
            cap.Update({}, {}) == client::ChordCapturePhase::Capturing &&
            cap.Update(chord, pad) == client::ChordCapturePhase::Capturing &&
@@ -396,8 +401,10 @@ TEST_CASE("hosts/client FramePacer bounds VRR drift and wake-up jitter") {
 
 TEST_CASE("hosts/client LiveHotReloadWatcher debounces edits and excludes sibling files") {
     fixtures::TemporaryDirectory tmp;
-    const auto shader_dir = tmp.Path() / "shaders", bin_dir = tmp.Path() / "bin";
-    const auto game_so = bin_dir / "game.so", unrelated = bin_dir / "notes.txt";
+    const auto shader_dir = tmp.Path() / "shaders";
+    const auto bin_dir = tmp.Path() / "bin";
+    const auto game_so = bin_dir / "game.so";
+    const auto unrelated = bin_dir / "notes.txt";
     fixtures::WriteTextFile(shader_dir / "s.slang", "// v1");
     fixtures::WriteTextFile(game_so, "so-v1");
     fixtures::WriteTextFile(unrelated, "u1");
@@ -440,7 +447,8 @@ TEST_CASE("hosts/client DevScriptRunner parses line/JSON, runs verbs, capture_al
     REQUIRE((arr && arr->size() == 2u && (*arr)[0].raw_line == "wait_frames 3"));
 
     sim::DevCommandRegistry game_reg;
-    core::u32 tick_counter = 0u, cast_calls = 0u;
+    core::u32 tick_counter = 0u;
+    core::u32 cast_calls = 0u;
     (void)game_reg.RegisterCommand({.name = "status", .category = "inspect", .usage = "status"},
                                    [&](const sim::DevCommandContext&) {
                                        core::json::Writer w{};
@@ -463,7 +471,7 @@ TEST_CASE("hosts/client DevScriptRunner parses line/JSON, runs verbs, capture_al
                                    });
 
     client::DevScriptCallbacks cb{};
-    cb.step_client = [&](client::Command c) { tick_counter += c.frames; };
+    cb.step_client = [&](const client::Command& c) { tick_counter += c.frames; };
     cb.exec_game_dev = [&](core::StrView cmd, core::Str& out) {
         out = game_reg.Execute(cmd);
         return true;

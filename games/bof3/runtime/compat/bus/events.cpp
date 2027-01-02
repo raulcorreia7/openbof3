@@ -1,5 +1,6 @@
 #include "compat/bus/console.h"
 #include "compat/psyq/_backend.h"
+#include "compat/psyq/kernel.h"
 
 #include <cstdint>
 
@@ -57,7 +58,7 @@ i32 WaitEvent(i32 event) {
     return psx::ActiveConsole()->events.WaitEvent(event);
 }
 
-void psyz_WaitEvent(i32 event) {
+void PsyzWaitEvent(i32 event) {
     (void)WaitEvent(event);
 }
 

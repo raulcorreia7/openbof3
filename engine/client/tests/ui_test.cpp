@@ -1016,8 +1016,8 @@ body{display:block;width:400px;height:200px;margin:0;}
 }
 
 TEST_CASE("overlay_host: cooked chrome preserves color and alpha across redraws") {
-    constexpr std::array<u8, 12> pixels{21, 33, 95, 255, 51, 125, 255, 128, 240, 40, 2, 0};
-    const auto png = core::EncodePNG(3, 1, std::as_bytes(std::span{pixels}));
+    constexpr std::array<u8, 12> kPixels{21, 33, 95, 255, 51, 125, 255, 128, 240, 40, 2, 0};
+    const auto png = core::EncodePNG(3, 1, std::as_bytes(std::span{kPixels}));
     REQUIRE(png.has_value());
     struct Tile {
         Str bytes;
@@ -1092,13 +1092,13 @@ TEST_CASE("overlay_host: cooked chrome preserves color and alpha across redraws"
         </body></rml>)"));
     host.UpdateAndRender(frame);
     REQUIRE((frame.textures.size() == 1u && frame.vertices.size() == 4u));
-    CHECK(std::ranges::equal(frame.textures.front().rgba, pixels));
+    CHECK(std::ranges::equal(frame.textures.front().rgba, kPixels));
     sim::RenderFrameOutput scene;
     EmitOverlayFrameQuads(frame, 640, 400, 900u, scene);
     REQUIRE((scene.images.size() == 1u && scene.triangles.size() == 2u));
     CHECK((scene.images.front().pixel_art && scene.images.front().repeat));
     CHECK((scene.images.front().view.empty() &&
-           std::ranges::equal(scene.images.front().rgba, std::as_bytes(std::span{pixels}))));
+           std::ranges::equal(scene.images.front().rgba, std::as_bytes(std::span{kPixels}))));
     const auto& tri = scene.triangles.front();
     CHECK((tri.blend == sim::BlendMode::Alpha && tri.rgba.w == 0.5f && tri.rgba.x == 1.0f));
     CHECK(std::max({tri.uv_a.x, tri.uv_b.x, tri.uv_c.x}) == doctest::Approx(200.0f));
@@ -1114,7 +1114,7 @@ TEST_CASE("overlay_host: cooked chrome preserves color and alpha across redraws"
         ScopedOverlayDraw draw{output};
         draw.Emit(host, frame, size, true, 900u);
         REQUIRE((output.images.size() == 1u && output.triangles.size() == 2u));
-        CHECK(std::ranges::equal(output.images.front().view, std::as_bytes(std::span{pixels})));
+        CHECK(std::ranges::equal(output.images.front().view, std::as_bytes(std::span{kPixels})));
         const auto& flash = output.triangles.front();
         CHECK((flash.blend == sim::BlendMode::Additive && flash.rgba.x == 1.0f));
         CHECK(flash.rgba.w == doctest::Approx(0.5f).epsilon(0.01));

@@ -325,8 +325,8 @@ void CheckGuardianWings(const DiscCueReader& disc, StrView path) {
         i32 left, top;
         u32 width, height;
     };
-    constexpr Pose poses[] = {{0u, 8u, 116, 119, 223u, 176u}, {2u, 17u, 132, 136, 253u, 185u}};
-    for (const auto& pose : poses) {
+    constexpr Pose kPoses[] = {{0u, 8u, 116, 119, 223u, 176u}, {2u, 17u, 132, 136, 253u, 185u}};
+    for (const auto& pose : kPoses) {
         CAPTURE(pose.slot);
         const auto* retail = actors.FieldClip(path, 464u, pose.slot);
         REQUIRE(retail);

@@ -55,8 +55,8 @@ struct WingJoint {
     u8 u, v, size;
 };
 struct WingContour {
-    WingJoint parent;
     Span<const RasterRegion> cells;
+    WingJoint parent;
     Opt<WingJoint> unless_present;
 };
 
@@ -155,18 +155,18 @@ constexpr std::span<const WingContour> GuardianWings() noexcept {
     static constexpr WingJoint kBackJoint{168, 64, 11};
     static constexpr WingJoint kRaisedBack{0, 80, 3};
     static constexpr WingContour kWings[] = {
-        {kSpar, kSpur, {}},
-        {kSpar, kFringe, {}},
-        {kOpenJoint, kCrest, {}},
-        {kOpenJoint, kRim, {}},
-        {kOpenJoint, kVeins, {}},
-        {kRaisedJoint, kRaised, {}},
-        {kFoldJoint, kBent, kWingBase},
-        {kWebJoint, kWeb, {}},
-        {kBackJoint, kSpine, kRaisedBack},
-        {kBackJoint, kShoulder, kRaisedBack},
-        {kRaisedBack, kRaisedSpine, {}},
-        {kRaisedBack, kRaisedShoulder, {}},
+        {kSpur, kSpar, {}},
+        {kFringe, kSpar, {}},
+        {kCrest, kOpenJoint, {}},
+        {kRim, kOpenJoint, {}},
+        {kVeins, kOpenJoint, {}},
+        {kRaised, kRaisedJoint, {}},
+        {kBent, kFoldJoint, kWingBase},
+        {kWeb, kWebJoint, {}},
+        {kSpine, kBackJoint, kRaisedBack},
+        {kShoulder, kBackJoint, kRaisedBack},
+        {kRaisedSpine, kRaisedBack, {}},
+        {kRaisedShoulder, kRaisedBack, {}},
     };
     return kWings;
 }

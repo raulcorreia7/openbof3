@@ -223,8 +223,10 @@ struct SceneActorStateSnapshot {
     u64 cut_epoch = 0u;
     u32 area_id = 0u;
     sdk::Float3 camera_target{0.0f, 0.0f, 0.0f};
-    sdk::Float3 camera_angles{-0.52f, 0.0f, 0.785398f};
-    f32 camera_distance = 12.0f;
+    static constexpr sdk::Float3 kDefaultAngles{-0.52f, 0.0f, 0.785398f};
+    static constexpr f32 kDefaultDistance = 12.0f;
+    sdk::Float3 camera_angles = kDefaultAngles;
+    f32 camera_distance = kDefaultDistance;
     static constexpr f32 kDefaultFocalPixels = 256.0f;
     f32 camera_focal_pixels = kDefaultFocalPixels;
     std::vector<ActorVisualSnapshot> actors{};

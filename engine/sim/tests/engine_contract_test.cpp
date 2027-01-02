@@ -170,8 +170,10 @@ TEST_CASE("engine_contract: abi validation, static lifecycle, event bus, prefix 
     CHECK_FALSE(engine_supports_play(&no_cap));
 
     // Isolated per-host play storage.
-    SimRuntime wa, wb;
-    GameHost ha{wa}, hb{wb};
+    SimRuntime wa;
+    SimRuntime wb;
+    GameHost ha{wa};
+    GameHost hb{wb};
     REQUIRE((ha.LoadStatic(&GetPlayModule) && hb.LoadStatic(&GetPlayModule)));
     ha.Tick(1.0 / 60.0);
     ha.Tick(1.0 / 60.0);

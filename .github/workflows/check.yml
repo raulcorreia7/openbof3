@@ -171,9 +171,11 @@ jobs:
                       print(f"Outside the Linux target: {path}", file=sys.stderr)
                       continue
                   sys.exit(f"Missing Linux compile command for {path}")
-              sys.stdout.buffer.write(raw + b"\0")
+              # Match the production and test profiles selected by cmake/Lint.cmake.
+              config = "tests/.clang-tidy" if "tests" in pathlib.Path(path).parts else ".clang-tidy"
+              sys.stdout.buffer.write(os.fsencode(f"--config-file={config}") + b"\0" + raw + b"\0")
           PY
-          xargs -0 -r -n1 -P "$JOBS" clang-tidy -p build/linux-dev/.clang-tidy-db --quiet < "$RUNNER_TEMP/changed-tus"
+          xargs -0 -r -n2 -P "$JOBS" clang-tidy -p build/linux-dev/.clang-tidy-db --quiet < "$RUNNER_TEMP/changed-tus"
           ripwire . --quality-delta=HEAD^1..HEAD
       - name: Show ccache statistics
         if: always()
@@ -209,7 +211,7 @@ jobs:
             zlib1g-dev libzstd-dev libopus-dev libdav1d-dev \
             libsdl3-dev libshaderc-dev libharfbuzz-dev libfreetype-dev fonts-dejavu-core \
             mesa-vulkan-drivers libvulkan1
-      - name: Configure Linux development targets with ${{ matrix.sanitizer }}
+      - name: Configure, build and test with ${{ matrix.sanitizer }}
         env:
           TMPDIR: ${{ runner.temp }}
         run: |

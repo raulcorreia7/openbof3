@@ -11,6 +11,7 @@
 #include <fixtures/test_helpers.hpp>
 #include <limits>
 #include <numeric>
+#include <stdexcept>
 #include <vector>
 
 namespace {
@@ -75,7 +76,8 @@ std::vector<byte> MakePng(u32 w, u32 h, bool with_idat, u8 r = 0x12u) {
             const auto* ptr = reinterpret_cast<const byte*>(raw.data() + off);
             z.insert(z.end(), ptr, ptr + chunk);
         }
-        u32 s1 = 1u, s2 = 0u;
+        u32 s1 = 1u;
+        u32 s2 = 0u;
         for (u8 v : raw) {
             s1 = (s1 + v) % 65521u;
             s2 = (s2 + s1) % 65521u;
@@ -101,7 +103,7 @@ std::vector<byte> Ktx2MipChain::Encode(u32 vk_fmt, u32 supercomp, fixtures::Ktx2
     auto out = fixtures::Ktx2Header(vk_fmt, extent, supercomp, metadata);
     // The index starts at level zero, but payloads start at the smallest mip.
     const usize texel_size = mips.front().size() / (static_cast<usize>(w) * h);
-    REQUIRE(texel_size > 0u);
+    if (!texel_size) throw std::invalid_argument("empty KTX2 texel");
     const usize alignment = supercomp == 0u ? std::lcm(texel_size, usize{4}) : 1u;
     for (u32 remaining = n; remaining > 0u; --remaining) {
         const u32 i = remaining - 1u;

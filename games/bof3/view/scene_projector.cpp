@@ -1223,8 +1223,8 @@ void CaptureFieldActors(const sim_field::FieldEngine& field, const sim_party::Pa
 
 struct ProjectionCamera {
     Vec3 target{};
-    Vec3 angles{-0.52f, 0.0f, 0.785398f};
-    f32 distance = 12.0f;
+    Vec3 angles = ToVec3(SceneActorStateSnapshot::kDefaultAngles);
+    f32 distance = SceneActorStateSnapshot::kDefaultDistance;
     f32 focal = SceneActorStateSnapshot::kDefaultFocalPixels;
 };
 

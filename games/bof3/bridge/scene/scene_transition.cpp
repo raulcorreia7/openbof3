@@ -1047,7 +1047,7 @@ void FrameSandboxBattleCamera(u32 encounter_id, u8 scroll_dir, const EncounterOr
 
     i32 target_x{};
     i32 target_y{};
-    const auto framing = std::ranges::find(kSandboxFramingTargets, encounter_id, &SandboxFramingTarget::encounter_id);
+    const auto* framing = std::ranges::find(kSandboxFramingTargets, encounter_id, &SandboxFramingTarget::encounter_id);
     if (reframe && framing != kSandboxFramingTargets.end()) {
         target_x = framing->camera_x_fixed;
         target_y = framing->camera_y_fixed;

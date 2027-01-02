@@ -488,7 +488,8 @@ void FairyVillageSim::RunPopulationUpkeep(u32 active_count, u32 battle_count, si
         if (battle_count - loss > kLossInterval) loss = battle_count - kLossInterval;
         if (row >= max_pop) return;
         const i64 slots = surplus / kFoodPerResident + 1;
-        const auto count = std::min<i64>({slots, (battle_count - join) / kJoinInterval, max_pop - row});
+        const i64 eligible = (battle_count - join) / kJoinInterval;
+        const auto count = std::min({slots, eligible, static_cast<i64>(max_pop - row)});
         for (i64 i = 0; i < count; ++i) JoinOneFairy(battle_count, rng);
         if (count) join = battle_count;
         return;

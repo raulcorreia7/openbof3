@@ -27,6 +27,13 @@
 
 extern "C" {
 #include "area/map.h"
+#include "audio/audio.h"
+#include "engine/area/encounter/encounter.h"
+#include "engine/party/character/character.h"
+#include "engine/party/item/item.h"
+#include "engine/party/party/party.h"
+#include "engine/sys/flags/flags.h"
+#include "engine/worldmap/worldmap.h"
 #include "game/ability.h"
 #include "game/character.h"
 #include "game/game.h"
@@ -34,6 +41,7 @@ extern "C" {
 #include "game/state.h"
 #include "menu/save.h"
 #include "menu/save_data.h"
+#include "overlays/menu/shop/00/shop_00.h"
 #include "slus/data.h"
 
 #undef g_Items
@@ -45,29 +53,6 @@ extern "C" {
 #undef g_LevelGrowth
 #undef g_WorldMapRegions
 #undef g_GameShopStock
-
-// Real compiled bof3-decomp functions in bof3_code.
-void Char_RebuildStats(Character* record);
-void Char_PreviewEquip(u8 character_id, u8 slot, u8 item_id, u8* flags, u16* values);
-s32 Char_AbilityAdd(s32 ability_id, s32 character_index, s32 to_stock, s32 mode);
-bool Item_Add(s32 category, u8 item_id, s32 amount, s32 unused);
-u8 Item_Remove(s32 category, u8 item_id, s32 count, s32 unused);
-bool Item_CanEquip(s32 bit, s32 role, ItemCategory category, s32 item_id);
-bool Item_VitalHas(s32 item_id);
-s32 Item_VitalAdd(u8 item_id);
-s32 Item_VitalRemove(s32 item_id);
-s32 Party_MemberJoin(s32 char_id);
-s32 Party_MemberAdd(u8 character_id);
-void Party_MemberRemove(s32 character_id);
-u8 Party_CountOrder(u8 order);
-void Shop_RestoreParty(s32 reset_slots);
-void SAVE_BuildSlotImage(void);
-u8 WorldMap_FindRegion(void);
-void Area_EncounterRollThreshold(u32 keep_armed);
-void SYS_SetFlag(void* bits, u32 bit_index);
-void SYS_ClearFlag(void* bits, u32 bit_index);
-s32 SYS_TestFlag(void* bits, s32 bit_index);
-void SYS_ToggleFlag(void* bits, u8 bit_index);
 
 typedef struct {
     u16 world_area_id;
@@ -86,12 +71,9 @@ typedef struct {
 } OracleWorldMapBattlefields;
 
 // Compiled bof3-decomp tables/globals in bof3_code.
-extern u8 g_CharStatBonuses[CHAR_INDEX_COUNT * 5];
-extern u8 s_EncounterStepThresholds[16];
 extern OracleWorldMapDest g_WorldMapDestinations[10];
 extern OracleWorldMapBattlefields g_WorldMapBattlefields;
-extern EncounterZone* const g_EncounterZones[AREA_COUNT];
-extern ShopStock g_GameShopStock[SHOP_COUNT];
+extern EncounterZone* const kEncounterZones[AREA_COUNT] PSYQ_SYMBOL("g_EncounterZones");
 }
 
 namespace {
@@ -106,7 +88,6 @@ using ::core::byte;
 using ::core::i16;
 using ::core::i32;
 using ::core::i64;
-using ::core::i8;
 using ::core::Span;
 using ::core::Str;
 using ::core::StrView;
@@ -205,7 +186,7 @@ PrototypeCatalog BuildCatalogFromCompiledDecompTables() {
         REQUIRE(catalog.Extend(std::move(p)).has_value());
     }
     // Master growth modifiers & milestones matching SISYOU.EMI (master.c).
-    constexpr std::array<std::array<i8, 6u>, 17u> kMasterMods{{
+    constexpr std::array<std::array<i64, 6u>, 17u> kMasterMods{{
         {{2, -2, 2, 1, 0, -3}},   // 0 Bunyan
         {{0, 1, -1, -1, 0, 2}},   // 1 Mygas
         {{-1, 1, -2, 1, 0, 2}},   // 2 Yggdrasil
@@ -259,7 +240,7 @@ void SyncCharacterToDecomp(const CharacterRecord& rec, Character& dst) {
     dst.equip.shield = static_cast<u8>(rec.equip.shield);
     dst.equip.helmet = static_cast<u8>(rec.equip.helmet);
     dst.equip.armor = static_cast<u8>(rec.equip.armor);
-    dst.equip.accessories[0] = rec.equip.accessories.size() > 0u ? static_cast<u8>(rec.equip.accessories[0u]) : 0u;
+    dst.equip.accessories[0] = !rec.equip.accessories.empty() ? static_cast<u8>(rec.equip.accessories[0u]) : 0u;
     dst.equip.accessories[1] = rec.equip.accessories.size() > 1u ? static_cast<u8>(rec.equip.accessories[1u]) : 0u;
     dst.hp = static_cast<u16>(rec.hp);
     dst.ap = static_cast<u16>(rec.ap);
@@ -480,9 +461,8 @@ TEST_CASE("Inventory, Equipment, Stat Rebuild & Preview Oracle vs bof3-decomp (0
 
         const Str ctx = std::format("inv#{}", i);
         if (do_add) {
-            const bool exp_ok = (cat == SimCategory::Vital)
-                                    ? (Item_VitalHas(item_id) ? true : (Item_VitalAdd(item_id) != 0))
-                                    : Item_Add(static_cast<s32>(cat_raw), item_id, qty, 0);
+            const bool exp_ok = (cat == SimCategory::Vital) ? (Item_VitalHas(item_id) || Item_VitalAdd(item_id) != 0)
+                                                            : Item_Add(static_cast<s32>(cat_raw), item_id, qty, 0);
             GameAction act(inv_ctx, AddItemPayload{.category = cat, .item_id = item_id, .count = qty});
             const ActionDelta delta = act.Execute();
             diff.ExpectEqualBool(ctx, "add_ok", exp_ok, delta.executed);
@@ -579,9 +559,9 @@ TEST_CASE("Inventory, Equipment, Stat Rebuild & Preview Oracle vs bof3-decomp (0
 
         // Verify Char_PreviewEquip 1:1 on a candidate weapon or armor.
         const u8 prev_slot = static_cast<u8>(prng.Range(0u, 5u));
-        const u8 cand_id = (prev_slot == 0u)   ? static_cast<u8>(prng.Range(1u, WEAPON_COUNT - 1u))
-                           : (prev_slot <= 3u) ? static_cast<u8>(prng.Range(1u, ARMOR_COUNT - 1u))
-                                               : static_cast<u8>(prng.Range(1u, ACCESSORY_COUNT - 1u));
+        const u32 equipment_count = prev_slot <= 3u ? ARMOR_COUNT : ACCESSORY_COUNT;
+        const u32 count = prev_slot == 0u ? WEAPON_COUNT : equipment_count;
+        const auto cand_id = static_cast<u8>(prng.Range(1u, count - 1u));
         u8 exp_flags[4]{};
         u16 exp_vals[4]{};
         Char_PreviewEquip(static_cast<u8>(slot), prev_slot, cand_id, exp_flags, exp_vals);
@@ -1051,7 +1031,7 @@ TEST_CASE("World Map, Boat, Encounter Counter, Flags, Phase Stack & i18n Dialogu
     }
 
     // 3. Randomized Area_EncounterRollThreshold vs compiled bof3-decomp (3,000 trials).
-    EncounterZone* const world_zone = &g_EncounterZones[AREA_ID_YRAAL_WORLD_MAP][0];
+    EncounterZone* const world_zone = &kEncounterZones[AREA_ID_YRAAL_WORLD_MAP][0];
     const u8 saved_zone_rate = world_zone->rate;
     const s32 zone_x = static_cast<s32>(world_zone->min.x) << 16;
     const s32 zone_y = static_cast<s32>(world_zone->min.y) << 16;

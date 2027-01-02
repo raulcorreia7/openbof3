@@ -4,12 +4,6 @@
 #include "games/bof3/bridge/ext/ui_rml_bridge.hpp"
 #include "games/bof3/bridge/scene/scene_hooks.hpp"
 
-// Generated overlay symbols include the original overlay path. Use the platform
-// C prefix so the public declarations can retain ordinary source identifiers.
-#define BOF3_UI_STRINGIFY_IMPL(name) #name
-#define BOF3_UI_STRINGIFY(name) BOF3_UI_STRINGIFY_IMPL(name)
-#define BOF3_UI_SYMBOL(name) __asm__(BOF3_UI_STRINGIFY(__USER_LABEL_PREFIX__) name)
-
 namespace bof3::bridge::bindings {
 
 // Native scissor maxima are inclusive. Document image edges are exclusive.

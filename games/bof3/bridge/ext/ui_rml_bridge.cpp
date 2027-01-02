@@ -37,12 +37,12 @@ extern "C" {
 #include "sys/sched.h"
 
 // Overlay-local tables retain their own storage even when they share the same retail address.
-extern u8 g_SaveSlotFirstStart BOF3_UI_SYMBOL("g_SaveSlotFirst__emi_etc_start_08");
-extern u8 g_SaveSlotCountStart BOF3_UI_SYMBOL("g_SaveSlotCount__emi_etc_start_08");
-extern SaveSlotRow g_SaveSlotsStart[SAVE_SLOT_ROW_COUNT] BOF3_UI_SYMBOL("g_SaveSlots__emi_etc_start_08");
-extern u8 g_SaveSlotFirstShop BOF3_UI_SYMBOL("g_SaveSlotFirst__emi_etc_shop_00");
-extern u8 g_SaveSlotCountShop BOF3_UI_SYMBOL("g_SaveSlotCount__emi_etc_shop_00");
-extern SaveSlotRow g_SaveSlotsShop[SAVE_SLOT_ROW_COUNT] BOF3_UI_SYMBOL("g_SaveSlots__emi_etc_shop_00");
+extern u8 g_SaveSlotFirstStart PSYQ_SYMBOL("g_SaveSlotFirst__emi_etc_start_08");
+extern u8 g_SaveSlotCountStart PSYQ_SYMBOL("g_SaveSlotCount__emi_etc_start_08");
+extern SaveSlotRow g_SaveSlotsStart[SAVE_SLOT_ROW_COUNT] PSYQ_SYMBOL("g_SaveSlots__emi_etc_start_08");
+extern u8 g_SaveSlotFirstShop PSYQ_SYMBOL("g_SaveSlotFirst__emi_etc_shop_00");
+extern u8 g_SaveSlotCountShop PSYQ_SYMBOL("g_SaveSlotCount__emi_etc_shop_00");
+extern SaveSlotRow g_SaveSlotsShop[SAVE_SLOT_ROW_COUNT] PSYQ_SYMBOL("g_SaveSlots__emi_etc_shop_00");
 }
 
 namespace bof3::bridge {
@@ -129,10 +129,10 @@ bool HasUiImage(const UiFiles& vfs, const char* direct, const char* cooked, u32 
 }
 
 LatinSheet ReadLatinSheet(const UiFiles& files) {
-    constexpr UiImageSize page{kTextureExtent, 2u * kLatinStrip};
+    constexpr UiImageSize kPage{kTextureExtent, 2u * kLatinStrip};
     const auto size =
-        ReadUiImageSize(files, "ui/chrome/latin.png", "legacy-cooked/ui/chrome/latin.png", page.width, page.height);
-    if (size == page) return LatinSheet::Page;
+        ReadUiImageSize(files, "ui/chrome/latin.png", "legacy-cooked/ui/chrome/latin.png", kPage.width, kPage.height);
+    if (size == kPage) return LatinSheet::Page;
     if (size == UiImageSize{kLatinWidth, kPackedLatinHeight}) return LatinSheet::Packed;
     return LatinSheet::Missing;
 }

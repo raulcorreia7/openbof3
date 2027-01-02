@@ -491,11 +491,12 @@ bool UiSettingsController::AdjustValue(const MenuRow& row, core::StrView action,
     if (!row.IsEditableValue()) return false;
     const auto step = std::max(1, row.step);
     const auto current = row.get();
-    const auto next = action == "settings-row-dec" ? std::max(row.min_value, current - step)
-                      : action == "settings-row-activate" && current + step > row.max_value
-                          ? row.min_value
-                          : std::min(row.max_value, current + step);
-    row.set(next);
+    if (action == "settings-row-dec")
+        row.set(std::max(row.min_value, current - step));
+    else if (action == "settings-row-activate" && current + step > row.max_value)
+        row.set(row.min_value);
+    else
+        row.set(std::min(row.max_value, current + step));
     if (m_previewing_size && m_settings) {
         preview.ApplyPresetInstant(*m_settings);
         preview.SetCompareHeld(false);

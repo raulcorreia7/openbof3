@@ -250,7 +250,8 @@ void AppendEocd(std::vector<byte>& out, const std::vector<byte>& cd, u16 count, 
     AppendLe16(out, 0u);
 }
 void MakeZip(const fs::path& path, const std::vector<ZipSpec>& files) {
-    std::vector<byte> out, cd;
+    std::vector<byte> out;
+    std::vector<byte> cd;
     for (const auto& f : files) {
         const auto off = static_cast<u32>(out.size());
         const auto crc = static_cast<u32>(
@@ -295,7 +296,8 @@ public:
         total_bytes_read += n;
         std::memset(out.data(), m_fill, n);
         auto copy = [&](u64 ro, const std::vector<byte>& src) {
-            const u64 lo = std::max(off, ro), hi = std::min(off + n, ro + src.size());
+            const u64 lo = std::max(off, ro);
+            const u64 hi = std::min(off + n, ro + src.size());
             if (lo < hi)
                 std::memcpy(out.data() + static_cast<usize>(lo - off), src.data() + static_cast<usize>(lo - ro),
                             static_cast<usize>(hi - lo));
@@ -614,7 +616,8 @@ TEST_CASE("foundation_host_zip_mount: security, zip-slip, bombs, symlinks, zstd,
     // 2. Unix symlink entries skipped.
     MakeZip(root / "links.zip", {{"link", "msg"}, {"msg", "text"}});
     auto lb = DiskText(root / "links.zip");
-    const auto p1 = lb.find("PK\1\2"), p2 = lb.find("PK\1\2", p1 + 1u);
+    const auto p1 = lb.find("PK\1\2");
+    const auto p2 = lb.find("PK\1\2", p1 + 1u);
     REQUIRE((p1 != std::string::npos && p2 != std::string::npos));
     lb[p1 + 5u] = 3;
     lb[p2 + 5u] = 3;
@@ -634,7 +637,8 @@ TEST_CASE("foundation_host_zip_mount: security, zip-slip, bombs, symlinks, zstd,
     const auto crc = static_cast<u32>(
         ::crc32(0u, reinterpret_cast<const Bytef*>(payload.data()), static_cast<uInt>(payload.size())));
     auto write_zstd = [&](const fs::path& p, ByteSpan body) {
-        std::vector<byte> zout, zcd;
+        std::vector<byte> zout;
+        std::vector<byte> zcd;
         AppendZipLocalAndCd(zout, zcd, "data/story.bin", body, static_cast<u32>(payload.size()), crc, 63u, 93u, 0u);
         AppendEocd(zout, zcd, 1u, static_cast<u32>(zout.size()));
         WriteBinaryFile(p, zout);

@@ -96,10 +96,10 @@ extern "C" {
 
 #include <hooks/mods/ids.h>
 
-extern POLY_FT4 (*Area_GetExtendedPrims(void))[GFX_BUFFER_COUNT];
-extern u8 g_SaveSlotFirst__emi_etc_start_08;
-extern u8 g_SaveSlotCount__emi_etc_start_08;
-extern SaveSlotRow g_SaveSlots__emi_etc_start_08[SAVE_SLOT_ROW_COUNT];
+extern POLY_FT4 (*AreaGetExtendedPrims(void))[GFX_BUFFER_COUNT] PSYQ_SYMBOL("Area_GetExtendedPrims");
+extern u8 g_SaveSlotFirstStart PSYQ_SYMBOL("g_SaveSlotFirst__emi_etc_start_08");
+extern u8 g_SaveSlotCountStart PSYQ_SYMBOL("g_SaveSlotCount__emi_etc_start_08");
+extern SaveSlotRow g_SaveSlotsStart[SAVE_SLOT_ROW_COUNT] PSYQ_SYMBOL("g_SaveSlots__emi_etc_start_08");
 }
 
 namespace {
@@ -461,9 +461,9 @@ TEST_CASE("ModHookBridge maps rule pipelines, resolves ranges, and binds live Lu
     CHECK(DispatchModCap("hp", 999) == 99999);
     CHECK(DispatchModCap("party", 3) == 5);
     CHECK(ActiveExtendedState().Limits().max_party == 5);
-    constexpr auto max_change = std::numeric_limits<::core::i16>::max();
-    CHECK(Port_HookValue(HOOK_HIT_HP, 1, 0) == max_change);
-    CHECK(Port_HookValue(HOOK_HIT_AP, 1, 0) == -max_change);
+    constexpr auto kMaxChange = std::numeric_limits<::core::i16>::max();
+    CHECK(Port_HookValue(HOOK_HIT_HP, 1, 0) == kMaxChange);
+    CHECK(Port_HookValue(HOOK_HIT_AP, 1, 0) == -kMaxChange);
     CHECK(damage() == 11902);
     REQUIRE(luau.EvalModChunk("bridge_test_mod", "update", R"(
         assert(bof3_game.get_limit("damage") == 11902)
@@ -953,21 +953,22 @@ TEST_CASE_FIXTURE(CellCapture, "Retained GTE terrain and wall depths preserve GP
     REQUIRE(host.Init(nullptr));
     InstallFieldSceneHooks();
     auto& top = g_AreaCellPrims[1][1];
-    auto& extended = Area_GetExtendedPrims()[1][1];
-    auto& side = Area_GetExtendedPrims()[2][1];
+    auto& extended = AreaGetExtendedPrims()[1][1];
+    auto& side = AreaGetExtendedPrims()[2][1];
     auto& east = g_AreaCellPrims[2][1];
     auto& south = g_AreaCellPrims[3][1];
     MATRIX saved{};
     ReadRotMatrix(&saved);
-    i32 cx = 0, cy = 0;
+    i32 cx = 0;
+    i32 cy = 0;
     ReadGeomOffset(&cx, &cy);
-    const auto restore = ::core::raii::ScopeExit{
-        [&, t = top, e = east, s = south, wide = extended, edge = side, focal = ReadGeomScreen()] {
-            top = t;
-            extended = wide;
-            side = edge;
-            east = e;
-            south = s;
+    const auto restore =
+        ::core::raii::ScopeExit{[&saved, cx, cy, top, east, south, extended, side, focal = ReadGeomScreen()] {
+            g_AreaCellPrims[1][1] = top;
+            g_AreaCellPrims[2][1] = east;
+            g_AreaCellPrims[3][1] = south;
+            AreaGetExtendedPrims()[1][1] = extended;
+            AreaGetExtendedPrims()[2][1] = side;
             SetRotMatrix(&saved);
             SetTransMatrix(&saved);
             SetGeomOffset(cx, cy);
@@ -984,7 +985,10 @@ TEST_CASE_FIXTURE(CellCapture, "Retained GTE terrain and wall depths preserve GP
     loose.code = top.code;
     top.pad1 = 2u;
     top.pad2 = 3u;
-    const SVECTOR a{-100, -100, 0, 0}, b{100, -100, 100, 0}, c{-100, 100, 200, 0}, d{100, 100, 300, 0};
+    const SVECTOR a{-100, -100, 0, 0};
+    const SVECTOR b{100, -100, 100, 0};
+    const SVECTOR c{-100, 100, 200, 0};
+    const SVECTOR d{100, 100, 300, 0};
     gte_ldv0(&a);
     gte_rtps();
     gte_stsxy(&top.x0);
@@ -1020,7 +1024,7 @@ TEST_CASE_FIXTURE(CellCapture, "Retained GTE terrain and wall depths preserve GP
         CHECK((vertices[0].x == quad.x0 && vertices[0].y == quad.y0));
         return std::array{vertices[0].view_z, vertices[1].view_z, vertices[2].view_z, vertices[3].view_z};
     };
-    constexpr std::array<f32, 4> no_depth{};
+    constexpr std::array<f32, 4> kNoDepth{};
     CHECK((decode(loose) == std::array{1024.f, 1224.f, 1124.f, 1324.f}));
     const auto flush_x = [&](bool precise, bool vanilla = false) {
         uv = {};
@@ -1045,7 +1049,7 @@ TEST_CASE_FIXTURE(CellCapture, "Retained GTE terrain and wall depths preserve GP
     CHECK(flush_x(true) == flush_x(false));
     psx::InvalidateTransientProjections();
     psx::InvalidateTransientProjections();
-    CHECK(decode(loose) == no_depth);
+    CHECK(decode(loose) == kNoDepth);
     CHECK(psx::FindPrimitiveOwner(&extended.r0).name == surface);
     CHECK((decode(top) == std::array{1024.f, 1124.f, 1224.f, 1324.f}));
     CHECK((decode(east) == std::array{1324.f, 1124.f, 1124.f, 1024.f}));
@@ -1054,13 +1058,13 @@ TEST_CASE_FIXTURE(CellCapture, "Retained GTE terrain and wall depths preserve GP
     CHECK(decode(side) == decode(east));
     CHECK(psx::FindProjection(&g_AreaCellPrims[1][0].r0) == nullptr);
     ++east.x3;
-    CHECK(decode(east) == no_depth);
+    CHECK(decode(east) == kNoDepth);
     CHECK(flush_x(true) == flush_x(false));
     host.SetVanillaMode(true);
-    CHECK(decode(top) == no_depth);
+    CHECK(decode(top) == kNoDepth);
     CHECK(psx::FindPrimitiveOwner(&extended.r0).name == 0u);
     host.SetVanillaMode(false);
-    CHECK(decode(top) == no_depth);
+    CHECK(decode(top) == kNoDepth);
     CHECK(psx::FindPrimitiveOwner(&extended.r0).name == 0u);
 }
 
@@ -1096,8 +1100,8 @@ TEST_CASE_FIXTURE(CellCapture, "Scaled FT4 cells meet at their shared edge witho
     auto& actor = g_Actors[0];
     const auto& bank = psx::kArenaTable[static_cast<usize>(psx::ArenaID::PartySprites)];
     auto* pose = MEM_PTR(s8, bank.ps1_base);
-    constexpr std::array<s8, 11> cells{2, 0, 1, 1, 0, 0, 0, 9, 1, 8, 0};
-    std::array<s8, cells.size()> saved{};
+    constexpr std::array<s8, 11> kCells{2, 0, 1, 1, 0, 0, 0, 9, 1, 8, 0};
+    std::array<s8, kCells.size()> saved{};
     std::memcpy(saved.data(), pose, saved.size());
     const auto restore = ::core::raii::ScopeExit{[&, previous = actor, cursor = g_GfxPrimCursor] {
         g_GfxPrimCursor = cursor;
@@ -1105,7 +1109,7 @@ TEST_CASE_FIXTURE(CellCapture, "Scaled FT4 cells meet at their shared edge witho
         std::memcpy(pose, saved.data(), saved.size());
         ResetFieldSceneCaches();
     }};
-    std::memcpy(pose, cells.data(), cells.size());
+    std::memcpy(pose, kCells.data(), kCells.size());
     actor = {};
     actor.range_54.table = pose;
     actor.scale_flag = 1u;
@@ -1328,9 +1332,9 @@ TEST_CASE_FIXTURE(CellCapture, "A crossed campfire stays on its mount across eig
 }
 
 void PushOpaqueTriangle(VideoBridge& video, psx::DrawBucket bucket) {
-    constexpr std::array<u32, 4> opaque_tri{0x20804020u, 0x00100010u, 0x00100050u, 0x00500010u};
+    constexpr std::array<u32, 4> kOpaqueTri{0x20804020u, 0x00100010u, 0x00100050u, 0x00500010u};
     video.SetDrawBucket(bucket);
-    REQUIRE(video.PushPrim(opaque_tri.data(), static_cast<i32>(opaque_tri.size())) == 4);
+    REQUIRE(video.PushPrim(kOpaqueTri.data(), static_cast<i32>(kOpaqueTri.size())) == 4);
 }
 
 void CheckSpellTargetDepths(CellCapture& cell, FieldEnvironment& field) {
@@ -2022,7 +2026,7 @@ TEST_CASE("SceneTransitionController Query() validates preconditions with zero s
     const WorldState before = ReadWorldState();
 
     const auto check_rejected = [&](const SceneTransitionRequest& req, TransitionRejectReason expected) {
-        const TransitionQueryResult q = ctrl.Query(req);
+        const TransitionQueryResult q = SceneTransitionController::Query(req);
         CHECK_FALSE(q.allowed);
         CHECK(q.reason == expected);
         CHECK_FALSE(TransitionRejectReasonName(q.reason).empty());
@@ -2381,10 +2385,10 @@ void CheckSaveSlots(UiSpy& spy) {
     g_GameEntrySubstate = MENU_CAMP_STEP_UPDATE_LOAD_GAME;
     g_MenuCampStep = kLoadSlot;
     g_SaveCardPort = 1;
-    g_SaveSlotCount__emi_etc_start_08 = SAVE_SLOT_ROW_COUNT;
-    g_SaveSlotFirst__emi_etc_start_08 = 1u;
-    for (auto& slot : g_SaveSlots__emi_etc_start_08) slot.bytes.card_index = GAME_NONE;
-    auto& row = g_SaveSlots__emi_etc_start_08[1].bytes;
+    g_SaveSlotCountStart = SAVE_SLOT_ROW_COUNT;
+    g_SaveSlotFirstStart = 1u;
+    for (auto& slot : g_SaveSlotsStart) slot.bytes.card_index = GAME_NONE;
+    auto& row = g_SaveSlotsStart[1].bytes;
     row = {};
     row.name[0] = 'A';
     row.name[1] = 'b';
@@ -2405,7 +2409,7 @@ void CheckSaveSlots(UiSpy& spy) {
     CHECK((HookSystem::ReadyReplacementScreensMask() & spy.mask) == 0u);
 
     CheckCardProjection(spy);
-    g_SaveSlotFirst__emi_etc_start_08 = SAVE_SLOT_ROW_COUNT;
+    g_SaveSlotFirstStart = SAVE_SLOT_ROW_COUNT;
     spy.Push(WorldState{}, 7.0);
     CHECK_FALSE(spy.flags.at("save.ready"));
     CHECK(spy.numbers.at("save_slots.size") == 0);
@@ -2487,17 +2491,17 @@ void CheckSystemMenuProjection(UiSpy& spy) {
 void CheckTitleAndLoad(UiSpy& spy) {
     const auto restore = ::core::raii::ScopeExit{
         [thread = g_SysThreads[0], step = g_MenuCampStep, flags = g_UIMessageState.flags, has_save = g_TitleHasSaveFile,
-         cursor = g_TitleChoiceCursor, port = g_SaveCardPort, first = g_SaveSlotFirst__emi_etc_start_08,
-         count = g_SaveSlotCount__emi_etc_start_08, slots = std::to_array(g_SaveSlots__emi_etc_start_08)] {
+         cursor = g_TitleChoiceCursor, port = g_SaveCardPort, first = g_SaveSlotFirstStart,
+         count = g_SaveSlotCountStart, slots = std::to_array(g_SaveSlotsStart)] {
             g_SysThreads[0] = thread;
             g_MenuCampStep = step;
             g_UIMessageState.flags = flags;
             g_TitleHasSaveFile = has_save;
             g_TitleChoiceCursor = cursor;
             g_SaveCardPort = port;
-            g_SaveSlotFirst__emi_etc_start_08 = first;
-            g_SaveSlotCount__emi_etc_start_08 = count;
-            std::ranges::copy(slots, g_SaveSlots__emi_etc_start_08);
+            g_SaveSlotFirstStart = first;
+            g_SaveSlotCountStart = count;
+            std::ranges::copy(slots, g_SaveSlotsStart);
         }};
     constexpr u8 kTitlePick = 5u;
     g_SysThreads[0].entry = Game_UpdateCampMenu;
@@ -3221,10 +3225,10 @@ TEST_CASE("VramTextureCache tracks palette changes, bounds resident slots and re
     services.render = &render;
 
     // A blank index page samples only palette entry zero. The other entry must not affect STP coverage.
-    constexpr psx::VideoRect palette_rect{0, 256, 2, 2};
+    constexpr psx::VideoRect kPaletteRect{0, 256, 2, 2};
     std::array<u32, 2> rows{std::bit_cast<u32>(std::array<u16, 2>{0x001Fu, 0x8000u}), 0u};
     const auto resolve_palette = [&](u64 frame) {
-        REQUIRE(default_cache.LoadRect(palette_rect, rows.data()));
+        REQUIRE(default_cache.LoadRect(kPaletteRect, rows.data()));
         return default_cache.ResolveTexture(services, 0u, 256u << 6u, psx::GPURegisters::kDefaultWindow,
                                             StpMaskMode::Stp0Only, {}, frame);
     };
@@ -3303,7 +3307,7 @@ TEST_CASE("Live dialogue follows native rows, commits the chosen row before conf
     g_GameMode = GAME_MODE_MESSAGE;
     g_UIMessageState = {};
 
-    constexpr u32 dialogue = 1u << static_cast<u32>(UiScreenId::Dialogue);
+    constexpr u32 kDialogue = 1u << static_cast<u32>(UiScreenId::Dialogue);
     struct Prompt {
         Str body, second, rect, panel_rect, atlas;
         i64 panels = 0, hand_x = 0, hand_y = 0;
@@ -3324,7 +3328,7 @@ TEST_CASE("Live dialogue follows native rows, commits the chosen row before conf
     sdk::UIServiceTable ui{};
     ui.abi_version = sdk::kContractABIVersion;
     ui.struct_size = sizeof(ui);
-    ui.get_replaced_ui_screens_mask = [](void*) -> u32 { return dialogue; };
+    ui.get_replaced_ui_screens_mask = [](void*) -> u32 { return kDialogue; };
     ui.set_value = [](void* host, const char* key, const sdk::UIValue* value) {
         auto& view = *static_cast<Prompt*>(host);
         const StrView path{key};
@@ -3362,7 +3366,7 @@ TEST_CASE("Live dialogue follows native rows, commits the chosen row before conf
     bridge.Attach(nullptr);
     auto tick = [&] { bridge.PushFrameBindings(&services, {}, 0.0, "Unrelated banner"); };
     tick();
-    CHECK_FALSE(HookSystem::ShouldSuppressNativeUiLayer(dialogue));
+    CHECK_FALSE(HookSystem::ShouldSuppressNativeUiLayer(kDialogue));
 
     auto next_frame = [&] {
         g_GfxBufferIndex ^= 1;
@@ -3399,7 +3403,7 @@ TEST_CASE("Live dialogue follows native rows, commits the chosen row before conf
     g_UIMessageState.state = MESSAGE_STATE_BOX_END;
     next_frame();
     CHECK((!prompt.ready && prompt.body == "T\n\" A" && prompt.glyphs == 3));
-    CHECK_FALSE(HookSystem::ShouldSuppressNativeUiLayer(dialogue));
+    CHECK_FALSE(HookSystem::ShouldSuppressNativeUiLayer(kDialogue));
     g_UIMessageState.state = MESSAGE_STATE_END;
     next_frame();
     CHECK_FALSE(prompt.ready); // Missing art keeps both timed and manual prompts native.
@@ -3442,7 +3446,7 @@ TEST_CASE("Live dialogue follows native rows, commits the chosen row before conf
     prompt.panel = ::core::EncodePNG(16, 16, std::vector<::core::byte>(16 * 16 * 4)).value();
     tick();
     CHECK((prompt.ready && prompt.pixel_panel && prompt.can_advance && prompt.panel_rect == "0 0 200 54"));
-    CHECK(HookSystem::ShouldSuppressNativeUiLayer(dialogue));
+    CHECK(HookSystem::ShouldSuppressNativeUiLayer(kDialogue));
 
     // Repeated bindings use the currently displayed sprite, including the blink-off interval.
     g_UIMessageState.state = MESSAGE_STATE_PAGE;
@@ -3464,13 +3468,14 @@ TEST_CASE("Live dialogue follows native rows, commits the chosen row before conf
     for (usize i = 0; i < 4; ++i) {
         const int tile = end[i] - TEXT_FONT_FIRST_CHAR;
         const float x = 114.0f + static_cast<float>(i * 8);
-        const float u = static_cast<float>(tile % TEXT_FONT_COLS * 8);
-        const float v = static_cast<float>(72 + tile / TEXT_FONT_COLS * 12);
+        const auto u = static_cast<float>(tile % TEXT_FONT_COLS * 8);
+        const auto row = tile / TEXT_FONT_COLS;
+        const auto v = static_cast<float>(72 + row * 12);
         quad(47, 0x7800, {.x = x, .y = 177, .u = u, .v = v}, {.x = x + 8, .y = 189, .u = u + 8, .v = v + 12});
     }
     const auto present = [&] { bridge.PushFrameBindings(&services, {}, 0.0, {}, nullptr, &page); };
     present();
-    CHECK_FALSE(HookSystem::ShouldSuppressNativeUiLayer(dialogue)); // Missing marker art.
+    CHECK_FALSE(HookSystem::ShouldSuppressNativeUiLayer(kDialogue)); // Missing marker art.
     prompt.wait = ::core::EncodePNG(8, 8, std::vector<::core::byte>(8 * 8 * 4)).value();
     present();
     CHECK((prompt.ready && prompt.can_advance && !prompt.marker));
@@ -3479,13 +3484,13 @@ TEST_CASE("Live dialogue follows native rows, commits the chosen row before conf
     CHECK((prompt.ready && prompt.marker && prompt.marker_x == 200 && prompt.marker_y == 188));
     page.prims.back().clip_x1 = 203;
     present();
-    CHECK((!prompt.ready && !HookSystem::ShouldSuppressNativeUiLayer(dialogue)));
+    CHECK((!prompt.ready && !HookSystem::ShouldSuppressNativeUiLayer(kDialogue)));
     page.prims.back().clip_x1 = 207;
     present();
     CHECK((prompt.ready && prompt.marker));
     page.prims.back().clut = 0x7801;
     present();
-    CHECK((!prompt.ready && !HookSystem::ShouldSuppressNativeUiLayer(dialogue)));
+    CHECK((!prompt.ready && !HookSystem::ShouldSuppressNativeUiLayer(kDialogue)));
     page.prims.pop_back();
     present();
     CHECK((prompt.ready && !prompt.marker));
@@ -3507,7 +3512,7 @@ TEST_CASE("Live dialogue follows native rows, commits the chosen row before conf
     CHECK(prompt.rect == "176 188 8 12");
     accent.clut = 0x7803;
     present();
-    CHECK_FALSE(HookSystem::ShouldSuppressNativeUiLayer(dialogue));
+    CHECK_FALSE(HookSystem::ShouldSuppressNativeUiLayer(kDialogue));
     accent.clut = 0x7800;
     g_UIMessageState.entry = end.data();
     next_frame();
@@ -3522,19 +3527,19 @@ TEST_CASE("Live dialogue follows native rows, commits the chosen row before conf
     tick();
     CHECK_FALSE(prompt.ready);
     present();
-    CHECK((prompt.ready && prompt.pixel_panel && HookSystem::ShouldSuppressNativeUiLayer(dialogue)));
+    CHECK((prompt.ready && prompt.pixel_panel && HookSystem::ShouldSuppressNativeUiLayer(kDialogue)));
     auto policy = kEnhancedPolicy;
     policy.widescreen = false;
     HookSystem::SetEnhancementPolicy(policy);
     present();
-    CHECK((!prompt.ready && !HookSystem::ShouldSuppressNativeUiLayer(dialogue)));
+    CHECK((!prompt.ready && !HookSystem::ShouldSuppressNativeUiLayer(kDialogue)));
     HookSystem::SetEnhancementPolicy(kEnhancedPolicy);
     bridge.SetViewportSize(1280, 800);
     present();
-    CHECK((prompt.ready && prompt.pixel_panel && HookSystem::ShouldSuppressNativeUiLayer(dialogue)));
+    CHECK((prompt.ready && prompt.pixel_panel && HookSystem::ShouldSuppressNativeUiLayer(kDialogue)));
     bridge.SetViewportSize(960, 800);
     present();
-    CHECK((!prompt.ready && !HookSystem::ShouldSuppressNativeUiLayer(dialogue)));
+    CHECK((!prompt.ready && !HookSystem::ShouldSuppressNativeUiLayer(kDialogue)));
     bridge.SetViewportSize(960, 720);
     g_SaveData.window_style = 1;
     tick();
@@ -3586,7 +3591,7 @@ TEST_CASE("Live dialogue follows native rows, commits the chosen row before conf
     UiActionRouter router;
     auto select = [&](i64 row) {
         router.HandleAction({.action_type = 0u,
-                             .screen_id = dialogue,
+                             .screen_id = kDialogue,
                              .element_hash = ::core::Fnv1a64Str("dialogue.choice_select"),
                              .value_i64 = row});
     };
@@ -3596,7 +3601,7 @@ TEST_CASE("Live dialogue follows native rows, commits the chosen row before conf
         g_UIMessageChoice = 1;
         tick();
         CHECK((prompt.ready && prompt.count == 3 && prompt.second == "B\n2" && prompt.selected == 1));
-        CHECK(HookSystem::ShouldSuppressNativeUiLayer(dialogue));
+        CHECK(HookSystem::ShouldSuppressNativeUiLayer(kDialogue));
         select(3);
         CHECK((g_UIMessageChoice == 1 && router.ConsumeSyntheticInputMask() == 0u));
         select(2);
@@ -3607,19 +3612,19 @@ TEST_CASE("Live dialogue follows native rows, commits the chosen row before conf
     g_UIPanelTasks[1].active = 1;
     tick();
     CHECK((!prompt.ready && !prompt.pixel_panel && prompt.count == 0));
-    CHECK_FALSE(HookSystem::ShouldSuppressNativeUiLayer(dialogue));
+    CHECK_FALSE(HookSystem::ShouldSuppressNativeUiLayer(kDialogue));
     select(0);
     CHECK((g_UIMessageChoice == 2 && router.ConsumeSyntheticInputMask() == 0u));
     g_UIPanelTasks[1].active = 0;
     prompt.reject_row = true;
     tick();
     CHECK_FALSE(prompt.ready);
-    CHECK_FALSE(HookSystem::ShouldSuppressNativeUiLayer(dialogue));
+    CHECK_FALSE(HookSystem::ShouldSuppressNativeUiLayer(kDialogue));
     prompt.reject_row = false;
     rows[2] = STRING_VAR;
     tick();
     CHECK((!prompt.ready && prompt.count == 0));
-    CHECK_FALSE(HookSystem::ShouldSuppressNativeUiLayer(dialogue));
+    CHECK_FALSE(HookSystem::ShouldSuppressNativeUiLayer(kDialogue));
     select(0);
     CHECK((g_UIMessageChoice == 2 && router.ConsumeSyntheticInputMask() == 0u));
     // The question stays visible behind a two-row preset. The native panel
@@ -3653,7 +3658,7 @@ TEST_CASE("Live dialogue follows native rows, commits the chosen row before conf
     g_UIMessageState.step = 2;
     tick();
     CHECK_FALSE(prompt.ready);
-    CHECK_FALSE(HookSystem::ShouldSuppressNativeUiLayer(dialogue));
+    CHECK_FALSE(HookSystem::ShouldSuppressNativeUiLayer(kDialogue));
     prompt.hand = ::core::EncodePNG(24, 12, std::vector<::core::byte>(24 * 12 * 4)).value();
     tick();
     CHECK((prompt.ready && prompt.pixel_panel && prompt.panels == 2 && prompt.body == "Test"));
@@ -3670,10 +3675,10 @@ TEST_CASE("Live dialogue follows native rows, commits the chosen row before conf
     CHECK((g_UIMessageChoice == 0 && (router.ConsumeSyntheticInputMask() & sdk::kInputConfirm) != 0u));
     g_UIMessageState.step = 3;
     next_frame();
-    CHECK((!prompt.ready && prompt.panels == 0 && !HookSystem::ShouldSuppressNativeUiLayer(dialogue)));
+    CHECK((!prompt.ready && prompt.panels == 0 && !HookSystem::ShouldSuppressNativeUiLayer(kDialogue)));
     bridge.SetVanillaMode(true);
     tick();
-    CHECK_FALSE(HookSystem::ShouldSuppressNativeUiLayer(dialogue));
+    CHECK_FALSE(HookSystem::ShouldSuppressNativeUiLayer(kDialogue));
     g_UIMessageState = saved_message;
     g_UIPanelTasks[0] = saved_panel;
     g_UIPanelTasks[1] = saved_choice_panel;
@@ -3915,10 +3920,10 @@ void CheckNativeBattleCommands(UiSpy& spy, WorldState& with_add) {
     spy.Push(opening, 14.7, {}, nullptr, &page);
     CHECK(page.projected_ui == std::vector<usize>{1});
     vfs.read_range = [](void*, const char*, u64 offset, u8* out, usize capacity, usize* read) {
-        constexpr std::array<u8, 8> dimensions{0, 0, 1, 0, 0, 0, 2, 200};
-        if (offset != 16 || capacity != dimensions.size()) return false;
-        std::ranges::copy(dimensions, out);
-        *read = dimensions.size();
+        constexpr std::array<u8, 8> kDimensions{0, 0, 1, 0, 0, 0, 2, 200};
+        if (offset != 16 || capacity != kDimensions.size()) return false;
+        std::ranges::copy(kDimensions, out);
+        *read = kDimensions.size();
         return true;
     };
     spy.Push(opening, 14.8, {}, nullptr, &page);

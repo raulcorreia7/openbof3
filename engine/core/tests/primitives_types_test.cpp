@@ -113,8 +113,10 @@ TEST_CASE("core: AchievementRegistry, ray/triangle, RAII, and HeapBox") {
     try {
         auto f = raii::MakeScopeFail([&] { ++fail_runs; });
         auto s = raii::MakeScopeSuccess([&] { ++ok_runs; });
-        throw std::runtime_error("x");
-    } catch (const std::runtime_error&) {
+        CHECK((f.Active() && s.Active()));
+        throw std::runtime_error("scope failure");
+    } catch (const std::runtime_error& error) {
+        CHECK(StrView{error.what()} == "scope failure");
     }
     CHECK((fail_runs == 1 && ok_runs == 0));
     {
@@ -193,10 +195,12 @@ TEST_CASE("types_strings: SmallStr, ASCII, and multithreaded StringInterner with
     constexpr usize kThreads = 4u;
     constexpr usize kPer = 100u;
     std::vector<std::string> shared;
+    shared.reserve(kPer);
     for (usize i = 0u; i < kPer; ++i) shared.push_back("shared_asset_" + std::to_string(i));
     std::atomic<bool> failed{false};
     {
         std::vector<std::jthread> ths;
+        ths.reserve(kThreads);
         for (usize t = 0u; t < kThreads; ++t) {
             ths.emplace_back([&, t] {
                 for (usize i = 0u; i < kPer; ++i) {

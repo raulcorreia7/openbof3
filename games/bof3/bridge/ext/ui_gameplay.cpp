@@ -41,7 +41,7 @@ extern "C" {
 
 // Overlay-local tables retain their own storage even when they share the same
 // retail address.
-extern u8 g_MenuPortraitAtlasStart[MENU_PORTRAIT_ATLAS_BYTES] BOF3_UI_SYMBOL("g_MenuPortraitAtlas__emi_etc_start_08");
+extern u8 g_MenuPortraitAtlasStart[MENU_PORTRAIT_ATLAS_BYTES] PSYQ_SYMBOL("g_MenuPortraitAtlas__emi_etc_start_08");
 }
 
 namespace bof3::bridge {

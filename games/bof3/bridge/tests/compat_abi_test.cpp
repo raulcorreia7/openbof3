@@ -17,11 +17,9 @@
 #include <fixtures/allocation_counter.hpp>
 #include <type_traits>
 
-extern "C" void psyz_WaitEvent(i32 event);
-
 static_assert(std::is_same_v<decltype(&VectorNormal), i32 (*)(VECTOR*, VECTOR*)>);
 static_assert(std::is_same_v<decltype(&WaitEvent), i32 (*)(i32)>);
-static_assert(std::is_same_v<decltype(&psyz_WaitEvent), void (*)(i32)>);
+static_assert(std::is_same_v<decltype(&PsyzWaitEvent), void (*)(i32)>);
 static_assert(std::is_same_v<decltype(&ReadRotMatrix), MATRIX* (*)(MATRIX*)>);
 static_assert(std::is_same_v<decltype(&ReadLightMatrix), MATRIX* (*)(MATRIX*)>);
 static_assert(std::is_same_v<decltype(&ReadColorMatrix), MATRIX* (*)(MATRIX*)>);
@@ -118,7 +116,7 @@ TEST_CASE("compat psyq WaitEvent and psyz_WaitEvent share event kernel state") {
     CHECK(WaitEvent(ev) == 0);
 
     DeliverEvent(HwSPU, EvSpINT);
-    psyz_WaitEvent(ev);
+    PsyzWaitEvent(ev);
     CHECK(TestEvent(ev) == 0);
 
     CHECK(CloseEvent(ev) == 1);

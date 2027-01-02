@@ -129,6 +129,9 @@ int32_t CloseEvent(int32_t event);
 int32_t EnableEvent(int32_t event);
 int32_t DisableEvent(int32_t event);
 int32_t WaitEvent(int32_t event);
+#ifdef __cplusplus
+void PsyzWaitEvent(int32_t event) PSYQ_SYMBOL("psyz_WaitEvent");
+#endif
 int32_t TestEvent(int32_t event);
 void DeliverEvent(uint32_t ev1, int32_t ev2);
 
