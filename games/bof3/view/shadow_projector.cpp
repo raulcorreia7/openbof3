@@ -180,9 +180,28 @@ bool ShadowProjector::ShouldSuppressPaintedOval(u32 area_id, u64 sprite_key_hash
     });
 }
 
-ProjectedShadowFrame ShadowProjector::Project(const ProjectedSceneFrame& scene, sim_world::GamePhase phase,
-                                              const EnhancementPolicy& policy) const {
-    ProjectedShadowFrame out{};
+void ProjectedShadowFrame::ClearForReuse() noexcept {
+    auto keep_cascades = std::move(cascades);
+    auto keep_billboards = std::move(billboard_casters);
+    auto keep_occluders = std::move(area_occluders);
+    auto keep_capsules = std::move(capsule_casters);
+    auto keep_ovals = std::move(suppressed_oval_entity_ids);
+    keep_cascades.clear();
+    keep_billboards.clear();
+    keep_occluders.clear();
+    keep_capsules.clear();
+    keep_ovals.clear();
+    *this = ProjectedShadowFrame{};
+    cascades = std::move(keep_cascades);
+    billboard_casters = std::move(keep_billboards);
+    area_occluders = std::move(keep_occluders);
+    capsule_casters = std::move(keep_capsules);
+    suppressed_oval_entity_ids = std::move(keep_ovals);
+}
+
+void ShadowProjector::ProjectInto(const ProjectedSceneFrame& scene, sim_world::GamePhase phase,
+                                  const EnhancementPolicy& policy, ProjectedShadowFrame& out) const {
+    out.ClearForReuse();
     out.area_id = scene.area_id;
     out.vanilla_bypass = policy.IsVanilla();
     const Vec3 light_dir = SafeNormalize3(
@@ -192,7 +211,7 @@ ProjectedShadowFrame ShadowProjector::Project(const ProjectedSceneFrame& scene, 
 
     if (policy.IsVanilla()) {
         out.suppress_painted_ovals = false;
-        return out;
+        return;
     }
 
     const bool fishing_fallback = (phase == sim_world::GamePhase::Fishing) || policy.low_gpu_fishing_fallback;
@@ -214,6 +233,12 @@ ProjectedShadowFrame ShadowProjector::Project(const ProjectedSceneFrame& scene, 
             }
         }
     }
+}
+
+ProjectedShadowFrame ShadowProjector::Project(const ProjectedSceneFrame& scene, sim_world::GamePhase phase,
+                                              const EnhancementPolicy& policy) const {
+    ProjectedShadowFrame out{};
+    ProjectInto(scene, phase, policy, out);
     return out;
 }
 

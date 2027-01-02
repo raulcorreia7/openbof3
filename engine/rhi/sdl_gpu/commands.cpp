@@ -73,8 +73,8 @@ bool BuildColorTargets(internal::ResourcePool<TextureRecord>& textures, const Re
     if (desc.color_targets.size() > out.size()) return false;
     const LoadOp load_op = desc.clear_color ? LoadOp::Clear : LoadOp::Load;
     for (const TextureHandle th : desc.color_targets) {
-        const ColorAttachmentDesc legacy{th, load_op, StoreOp::Store, desc.clear_value, false};
-        if (!FillColorAttachmentInfo(textures, legacy, out[out_count], out_formats[out_count])) return false;
+        const ColorAttachmentDesc attachment{th, load_op, StoreOp::Store, desc.clear_value, false};
+        if (!FillColorAttachmentInfo(textures, attachment, out[out_count], out_formats[out_count])) return false;
         ++out_count;
     }
     return true;

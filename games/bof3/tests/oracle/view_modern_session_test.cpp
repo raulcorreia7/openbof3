@@ -1,3 +1,4 @@
+#include <bof3/adapter/legacy_coord_adapter.hpp>
 #include <bof3/assets/formats/addresses.hpp>
 #include <bof3/assets/formats/emi.hpp>
 #include <bof3/assets/formats/memcard.hpp>
@@ -3297,6 +3298,126 @@ TEST_CASE("playthrough/real_disc: start-to-credits 17 chapters, 55 encounters, m
 
     INFO(diff.FormatSummary());
     REQUIRE_FALSE(diff.HasDivergence());
+}
+
+TEST_CASE("view/modern_session: steady-state RenderVisualsInto and Scene+Shadow ProjectInto are zero-allocation") {
+    REQUIRE(fixtures::AllocationCounter::VerifyHooked());
+
+    ModernGameSession session(kEnhancedPolicy, 0xB0F3'9001u);
+    FieldMapGrid grid(12u, 12u);
+    REQUIRE(session.TransitionPhase({PhaseTransitionOp::Replace, GamePhase::Field, 24u, 0u}));
+    (void)session.ExecutePartyAction(JoinPartyPayload{.character_id = 0u});
+    (void)session.ExecutePartyAction(JoinPartyPayload{.character_id = 1u});
+    (void)session.ExecutePartyAction(JoinPartyPayload{.character_id = 2u});
+    (void)session.Field().LoadArea(24u, std::move(grid), 4 << 16, 4 << 16, static_cast<u8>(FieldFacing::Down));
+    FieldActorRecord npc{};
+    npc.slot_index = 1u;
+    npc.scene_record_id = 42u;
+    npc.x_fixed = 5 << 16;
+    npc.y_fixed = 5 << 16;
+    REQUIRE(session.Field().Actors().Spawn(npc));
+    session.SetChrysmProps({
+        ChrysmCrystalProp{.entity_id = 0xC001u, .position = {2.5f, 0.0f, 5.0f}, .broken_shard = false},
+        ChrysmCrystalProp{.entity_id = 0xC002u, .position = {3.5f, 0.0f, 5.2f}, .broken_shard = true},
+    });
+    session.SetDragonGeneProps({
+        DragonGeneProp{.entity_id = 0xD001u, .gene_id = 1u, .position = {5.0f, 0.0f, 2.0f}, .reactivity = 0.8f},
+        DragonGeneProp{.entity_id = 0xD002u, .gene_id = 2u, .position = {6.0f, 0.0f, 2.0f}, .reactivity = 0.5f},
+    });
+    session.Step();
+
+    ModernRenderFrame persistent{};
+    for (int w = 0; w < 4; ++w) session.RenderVisualsInto(0.5, 1280u, 720u, persistent);
+
+    fixtures::AllocationCounter render_counter;
+    usize total_draws = 0u;
+    for (int f = 0; f < 60; ++f) {
+        session.RenderVisualsInto(0.5, 1280u, 720u, persistent);
+        total_draws +=
+            persistent.scene.sprites.size() + persistent.shadows.cascades.size() + persistent.ui.bindings.size();
+    }
+    const u64 render_allocs = render_counter.Finish();
+    CHECK(total_draws > 0u);
+    REQUIRE_MESSAGE(render_allocs == 0u, "steady-state ModernGameSession::RenderVisualsInto allocated on heap!");
+
+    SceneProjectionInput sin{};
+    sin.phase = GamePhase::Field;
+    sin.catalog = &session.Catalog();
+    sin.field = &session.Field();
+    sin.battle = &session.Battle().State();
+    sin.fishing = &session.Fishing().State();
+    sin.sprite_extensions = &session.SpriteExtensions();
+    sin.alpha = 0.5;
+    sin.viewport_width = 1280u;
+    sin.viewport_height = 720u;
+    sin.party = &session.Party();
+    sin.world_nav = &session.World().State();
+    sin.fairy_village = &session.FairyVillage().State();
+
+    ProjectedSceneFrame scene_frame{};
+    ProjectedShadowFrame shadow_frame{};
+    for (int w = 0; w < 4; ++w) {
+        session.SceneView().ProjectInto(sin, session.Policy(), scene_frame);
+        session.ShadowView().ProjectInto(scene_frame, sin.phase, session.Policy(), shadow_frame);
+    }
+
+    fixtures::AllocationCounter proj_counter;
+    usize proj_total = 0u;
+    for (int f = 0; f < 60; ++f) {
+        session.SceneView().ProjectInto(sin, session.Policy(), scene_frame);
+        session.ShadowView().ProjectInto(scene_frame, sin.phase, session.Policy(), shadow_frame);
+        proj_total += scene_frame.sprites.size() + shadow_frame.cascades.size();
+    }
+    const u64 proj_allocs = proj_counter.Finish();
+    CHECK(proj_total > 0u);
+    REQUIRE_MESSAGE(proj_allocs == 0u, "steady-state SceneProjector + ShadowProjector allocated on heap!");
+}
+
+TEST_CASE("adapter/legacy_coord_adapter: fixed-point, GTE angles, FOV, widescreen, and canonical WorldCamera") {
+    using namespace bof3::adapter;
+
+    const sdk::Float3 world = FieldFixedToMeters(4 << 16, 256, 7 << 16);
+    CHECK(world.x == doctest::Approx(4.0f));
+    CHECK(world.y == doctest::Approx(256.0f * kHeightUnitsToMeters));
+    CHECK(world.z == doctest::Approx(7.0f));
+
+    const sdk::Float3 rads = GteAnglesToRadians(1024, 2048, -1024);
+    CHECK(rads.x == doctest::Approx(0.5f * std::numbers::pi_v<f32>));
+    CHECK(rads.y == doctest::Approx(std::numbers::pi_v<f32>));
+    CHECK(rads.z == doctest::Approx(-0.5f * std::numbers::pi_v<f32>));
+
+    const f32 focal = 2.5f;
+    const f32 vfov = FocalLengthToVerticalFovRad(focal);
+    CHECK(VerticalFovRadToFocalLength(vfov) == doctest::Approx(focal));
+    CHECK(ComputeClassicWidescreenExtraColumns(1280u, 720u) == 53u);
+    CHECK(ComputeClassicWidescreenExtraColumns(640u, 480u) == 0u);
+
+    sdk::CameraView legacy{};
+    legacy.target = {4.0f, 1.0f, 6.0f};
+    legacy.angles = {-0.55f, 0.0f, 0.35f};
+    legacy.distance = 10.0f;
+    legacy.focal_length = 2.0f;
+    legacy.near_plane = 0.5f;
+    legacy.far_plane = 120.0f;
+    legacy.cut_epoch = 3u;
+    legacy.allow_widescreen = true;
+
+    const sdk::WorldCamera wcam = BuildWorldCamera(legacy);
+    CHECK(wcam.abi_version == sdk::kContractABIVersion);
+    CHECK(wcam.struct_size == static_cast<u32>(sizeof(sdk::WorldCamera)));
+    CHECK(wcam.projection_kind == ENGINE_PROJECTION_PERSPECTIVE_INFINITE_REVERSE_Z);
+    CHECK(BuildWorldCamera(legacy, false).projection_kind == ENGINE_PROJECTION_PERSPECTIVE_FINITE_REVERSE_Z);
+    CHECK(wcam.cut_epoch == 3u);
+    CHECK(wcam.near_m == doctest::Approx(0.5f));
+    CHECK(wcam.far_m == doctest::Approx(120.0f));
+    CHECK(wcam.vfov_rad == doctest::Approx(FocalLengthToVerticalFovRad(2.0f)));
+    const f32 qlen = std::sqrt(wcam.orientation.x * wcam.orientation.x + wcam.orientation.y * wcam.orientation.y +
+                               wcam.orientation.z * wcam.orientation.z + wcam.orientation.w * wcam.orientation.w);
+    CHECK(qlen == doctest::Approx(1.0f));
+    const f32 horiz = std::cos(legacy.angles.x) * legacy.distance;
+    CHECK(wcam.position.x == doctest::Approx(legacy.target.x + std::sin(legacy.angles.z) * horiz));
+    CHECK(wcam.position.y == doctest::Approx(legacy.target.y - std::sin(legacy.angles.x) * legacy.distance));
+    CHECK(wcam.position.z == doctest::Approx(legacy.target.z + std::cos(legacy.angles.z) * horiz));
 }
 
 } // namespace

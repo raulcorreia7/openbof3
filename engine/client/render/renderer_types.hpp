@@ -363,17 +363,21 @@ struct Glyph {
 
 class GlyphAtlas {
 public:
+    void ConfigureMaxTextureDim(u32 max_dim) noexcept;
     Opt<Glyph> Find(u32 id, u32 font_index = 0);
     bool Upload(Device& device);
     [[nodiscard]] bool IsR8Mask() const noexcept { return m_use_r8_format; }
+    [[nodiscard]] u32 Width() const noexcept { return m_width; }
 
     TextShaper shaper;
     Texture texture;
 
 private:
-    static constexpr u32 kWidth = 1024;
-    static constexpr u32 kInitialHeight = 128;
+    static constexpr u32 kDefaultWidth = 1024u;
+    static constexpr u32 kMaxWidth = 4096u;
+    static constexpr u32 kInitialHeight = 128u;
     static constexpr u8 kWhiteChannel = 255u;
+    u32 m_width = kDefaultWidth;
     u32 m_height = kInitialHeight;
     u32 m_x = 2;
     u32 m_y = 1;
@@ -384,7 +388,7 @@ private:
     bool m_full_upload = true;
     bool m_use_r8_format = true;
     ankerl::unordered_dense::map<u64, Glyph> m_glyphs;
-    std::vector<u8> m_pixels = std::vector<u8>(static_cast<usize>(kWidth) * m_height, 0u);
+    std::vector<u8> m_pixels = std::vector<u8>(static_cast<usize>(kDefaultWidth) * m_height, 0u);
 };
 
 Opt<CompiledSceneShaders> CompileSceneShaders(PresentationFilter filter, rhi::ShaderCache& cache,

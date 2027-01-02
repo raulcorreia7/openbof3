@@ -723,4 +723,102 @@ bool SceneProjector::HasAttachedAreaEmi(u32 area_id) const noexcept {
     return AttachedArea(area_id) != nullptr;
 }
 
+namespace {
+template <typename T, typename ResetFn>
+T& AcquireRecycled(std::vector<T>& active, std::vector<T>& pool, ResetFn&& reset) {
+    if (pool.empty()) return active.emplace_back();
+    auto& dst = active.emplace_back(std::move(pool.back()));
+    pool.pop_back();
+    reset(dst);
+    return dst;
+}
+} // namespace
+
+ProjectedAreaMesh& ProjectedSceneFrame::EmplaceAreaMesh() {
+    return AcquireRecycled(area_meshes, m_recycled_area_meshes, [](ProjectedAreaMesh& dst) {
+        auto path = std::move(dst.source_emi_path);
+        path.clear();
+        dst = {};
+        dst.source_emi_path = std::move(path);
+    });
+}
+
+ProjectedBillboardActor& ProjectedSceneFrame::EmplaceBillboardActor() {
+    return AcquireRecycled(billboard_actors, m_recycled_billboards, [](ProjectedBillboardActor& dst) {
+        auto src = std::move(dst.sprite_source_id);
+        src.clear();
+        dst = {};
+        dst.sprite_source_id = std::move(src);
+    });
+}
+
+ProjectedTextureAtlas& ProjectedSceneFrame::EmplaceTexture() {
+    return AcquireRecycled(textures, m_recycled_textures, [](ProjectedTextureAtlas& dst) {
+        auto path = std::move(dst.source_emi_path);
+        auto px = std::move(dst.pixels);
+        path.clear();
+        px.clear();
+        dst = {};
+        dst.source_emi_path = std::move(path);
+        dst.pixels = std::move(px);
+    });
+}
+
+ProjectedClutAtlas& ProjectedSceneFrame::EmplaceClut() {
+    return AcquireRecycled(clut_palettes, m_recycled_cluts, [](ProjectedClutAtlas& dst) {
+        auto path = std::move(dst.source_emi_path);
+        auto entries = std::move(dst.rgba8888);
+        path.clear();
+        entries.clear();
+        dst = {};
+        dst.source_emi_path = std::move(path);
+        dst.rgba8888 = std::move(entries);
+    });
+}
+
+void ProjectedSceneFrame::ClearForReuse() noexcept {
+    vertices.clear();
+    tangents.clear();
+    indices.clear();
+    model_faces.clear();
+    tick = 0u;
+    cut_epoch = 0u;
+    area_id = 0u;
+    viewport_width = sim_field::kCameraClassicWidth;
+    viewport_height = sim_field::kCameraVirtualHeight;
+    target_refresh_hz = kSimulationHz;
+    interpolation_alpha = 1.0;
+    subtick_interpolated = false;
+    widescreen_active = false;
+    vanilla_bypass = false;
+    camera = {};
+    arena.reset();
+    environment = {};
+    {
+        auto path = std::move(emi_summary.emi_path);
+        path.clear();
+        emi_summary = {};
+        emi_summary.emi_path = std::move(path);
+    }
+    meshes.clear();
+    for (auto& m : area_meshes) {
+        m.fixed_geometry.reset();
+        m_recycled_area_meshes.push_back(std::move(m));
+    }
+    area_meshes.clear();
+    sprites.clear();
+    draw_metas.clear();
+    local_lights.clear();
+    vfx_cues.clear();
+    for (auto& b : billboard_actors) m_recycled_billboards.push_back(std::move(b));
+    billboard_actors.clear();
+    for (auto& t : textures) {
+        t.shared_pixels.reset();
+        m_recycled_textures.push_back(std::move(t));
+    }
+    textures.clear();
+    for (auto& c : clut_palettes) m_recycled_cluts.push_back(std::move(c));
+    clut_palettes.clear();
+}
+
 } // namespace bof3::view

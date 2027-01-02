@@ -3,6 +3,7 @@
 #include <engine/platform/vm.hpp>
 
 #include <algorithm>
+#include <atomic>
 #include <cstdarg>
 #include <cstdio>
 #include <utility>
@@ -281,8 +282,17 @@ void PurgeHeapMemory() noexcept {
 
 namespace core {
 
+namespace {
+std::atomic<u64> g_heap_alloc_count{0u};
+} // namespace
+
+u64 HeapAllocCount() noexcept {
+    return g_heap_alloc_count.load(std::memory_order_relaxed);
+}
+
 void* HeapAlloc(usize size, usize align) noexcept {
     if (!IsPowerOfTwo(align)) return nullptr;
+    g_heap_alloc_count.fetch_add(1u, std::memory_order_relaxed);
     const usize eff_align = std::max(align, alignof(void*));
     const usize req_size = size == 0u ? eff_align : size;
 #if defined(ENGINE_ALLOCATOR_MIMALLOC)

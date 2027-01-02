@@ -6,6 +6,7 @@
 #include <engine/core/strings.hpp>
 #include <engine/core/types.hpp>
 
+#include <ankerl/unordered_dense.h>
 #include <array>
 #include <limits>
 #include <numbers>
@@ -39,7 +40,6 @@ inline constexpr usize kInitialWeatherParticleCapacity = 1024u;
 inline constexpr usize kMaxWeatherParticleLights = 12u;
 inline constexpr usize kVerticesPerWeatherParticle = core::kQuadVertexCount;
 inline constexpr usize kIndicesPerWeatherParticle = core::kQuadTriangleIndexCount;
-inline constexpr usize kWeatherAreaSlotCount = 512u;
 inline constexpr usize kWeatherPresetCount = 11u;
 inline constexpr usize kParticleKindCount = 29u;
 inline constexpr u32 kDefaultWeatherSeed = 0x9E3779B9u;
@@ -129,8 +129,13 @@ struct WeatherConfig {
 
 struct WeatherPresetTable {
     WeatherConfig global{};
-    std::array<Opt<WeatherConfig>, kWeatherAreaSlotCount> area_overrides{};
+    ankerl::unordered_dense::map<u32, WeatherConfig> area_overrides{};
     u32 schema = 1u;
+
+    [[nodiscard]] const WeatherConfig* FindAreaOverride(u32 area_id) const noexcept {
+        const auto it = area_overrides.find(area_id);
+        return it != area_overrides.end() ? &it->second : nullptr;
+    }
 };
 
 struct ParticleEmitParams {

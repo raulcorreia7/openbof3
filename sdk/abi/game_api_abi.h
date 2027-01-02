@@ -2,6 +2,8 @@
 
 /* Pure flat C ABI contract between libengine_sim and any game module (zero STL across DLL). */
 
+#include "render_world_abi.h"
+
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
@@ -192,16 +194,6 @@ typedef enum EngineReverb {
     ENGINE_REVERB_HARDWARE = 0,
     ENGINE_REVERB_STUDIO = 1,
 } EngineReverb;
-
-typedef struct EngineVec2 {
-    float x, y;
-} EngineVec2;
-typedef struct EngineVec3 {
-    float x, y, z;
-} EngineVec3;
-typedef struct EngineQuat {
-    float x, y, z, w;
-} EngineQuat;
 
 typedef struct EngineCamera {
     EngineVec3 target;
@@ -438,6 +430,10 @@ typedef struct EngineRender {
     bool (*submit_shadow_casters)(void* host, const EngineShadowCaster* casters, uint32_t count)
         ENGINE_ABI_DEFAULT(NULL);
     EngineSubmitAuras submit_auras ENGINE_ABI_DEFAULT(NULL);
+    /* v1.4 tail: canonical world camera and explicit PBR material handles. */
+    bool (*set_world_camera)(void* host, const EngineWorldCamera* camera) ENGINE_ABI_DEFAULT(NULL);
+    EngineMaterialHandle (*create_material)(void* host, const EngineMaterialDesc* desc) ENGINE_ABI_DEFAULT(NULL);
+    void (*destroy_material)(void* host, EngineMaterialHandle handle) ENGINE_ABI_DEFAULT(NULL);
 } EngineRender;
 
 typedef struct EngineSound {

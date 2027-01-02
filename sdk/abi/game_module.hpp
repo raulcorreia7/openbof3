@@ -47,6 +47,11 @@ using DrawMeta = ::EngineDrawMeta;
 using TextureUpload = ::EngineTexture;
 using TextureFormat = ::EngineTextureFormat;
 using CameraView = ::EngineCamera;
+using WorldCamera = ::EngineWorldCamera;
+using ProjectionKind = ::EngineProjectionKind;
+using MaterialHandle = ::EngineMaterialHandle;
+using MaterialDesc = ::EngineMaterialDesc;
+using MaterialAlphaMode = ::EngineMaterialAlphaMode;
 using SceneEnvironment = ::EngineEnvironment;
 using SoundCue = ::EngineSound;
 using AudioSynthFn = ::EngineAudioSynthFn;
@@ -236,6 +241,31 @@ inline constexpr float kDefaultNotifyTtlSec = 3.0f;
 
 [[nodiscard]] inline bool SupportsDrawMeta(const HostServiceTable* services) noexcept {
     return engine_supports_draw_meta(services);
+}
+
+[[nodiscard]] inline bool SupportsWorldCamera(const HostServiceTable* services) noexcept {
+    const auto* r = SupportsRender(services) ? services->render : nullptr;
+    return r && r->struct_size >= offsetof(RenderServiceTable, set_world_camera) + sizeof(r->set_world_camera) &&
+           r->set_world_camera;
+}
+
+[[nodiscard]] inline bool SupportsMaterials(const HostServiceTable* services) noexcept {
+    const auto* r = SupportsRender(services) ? services->render : nullptr;
+    return r && r->struct_size >= offsetof(RenderServiceTable, destroy_material) + sizeof(r->destroy_material) &&
+           r->create_material && r->destroy_material;
+}
+
+[[nodiscard]] inline bool SetWorldCamera(const HostServiceTable* services, const WorldCamera& camera) noexcept {
+    return SupportsWorldCamera(services) && services->render->set_world_camera(services->host, &camera);
+}
+
+[[nodiscard]] inline MaterialHandle CreateMaterial(const HostServiceTable* services,
+                                                   const MaterialDesc& desc) noexcept {
+    return SupportsMaterials(services) ? services->render->create_material(services->host, &desc) : 0u;
+}
+
+inline void DestroyMaterial(const HostServiceTable* services, MaterialHandle handle) noexcept {
+    if (SupportsMaterials(services)) services->render->destroy_material(services->host, handle);
 }
 
 [[nodiscard]] inline bool SupportsAudio(const HostServiceTable* services) noexcept {

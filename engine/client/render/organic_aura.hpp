@@ -36,7 +36,7 @@ using core::Vec3;
 using core::Vec4;
 
 inline constexpr u32 kVfxCueKindStatusAura = 2u;
-inline constexpr u32 kAuraLogicalMaxHeight = 240u;
+inline constexpr u32 kAuraLogicalMaxHeight = 540u;
 inline constexpr f32 kAuraReachLogicalPx = 12.0f;
 inline constexpr f32 kAuraFadeInSec = 0.40f;
 inline constexpr f32 kAuraFadeOutSec = 0.48f;
@@ -223,7 +223,7 @@ public:
                 continue;
             }
 
-            UpdateLegacySlot(*slot, cue, fade_in_step, fade_out_step);
+            UpdateCueSlot(*slot, cue, fade_in_step, fade_out_step);
         }
 
         for (auto& s : m_slots) {
@@ -257,8 +257,8 @@ public:
     [[nodiscard]] f32 ClockSec() const noexcept { return m_clock_sec; }
 
 private:
-    static void UpdateLegacySlot(AuraPresentationSlot& slot, const DecodedAuraCue& cue, f32 fade_in_step,
-                                 f32 fade_out_step) noexcept {
+    static void UpdateCueSlot(AuraPresentationSlot& slot, const DecodedAuraCue& cue, f32 fade_in_step,
+                              f32 fade_out_step) noexcept {
         if (!slot.active) {
             slot.active = true;
             slot.owner_key = cue.owner_key;

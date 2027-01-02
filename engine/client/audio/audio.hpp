@@ -45,7 +45,7 @@ inline constexpr u32 kDefaultAudioBlockFrames = 2048u;
 inline constexpr usize kAudioCommandRingCapacity = 1024u;
 inline constexpr usize kAudioTraceRingCapacity = 1024u;
 inline constexpr usize kMaxSynthBuses = 8u;
-inline constexpr usize kVoiceMeterSlots = 24u;
+inline constexpr usize kVoiceMeterSlots = kDefaultInitialVoiceCapacity;
 
 struct AudioMeterSnapshot {
     std::array<f32, kVoiceMeterSlots> voice_levels{};

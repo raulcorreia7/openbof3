@@ -39,6 +39,8 @@ struct ProjectedMusicCommand {
 };
 
 struct AudioProjectionResult {
+    void ClearForReuse() noexcept;
+
     std::vector<sdk::SoundCue> sounds{};
     std::vector<ProjectedMusicCommand> music_commands{};
     u8 reverb_mode = sdk::kReverbHardware;
@@ -252,6 +254,8 @@ struct UiTextCommand {
 };
 
 struct UiViewSnapshot {
+    void ClearForReuse() noexcept;
+
     u64 tick = 0u;
     u32 viewport_width = 320u;
     u32 viewport_height = 240u;
@@ -285,8 +289,15 @@ struct UiViewSnapshot {
     std::vector<UiBindingEntry> bindings{};
     std::vector<UiTextCommand> text_commands{};
 
+    [[nodiscard]] UiBindingEntry& AcquireBinding();
+    [[nodiscard]] UiTextCommand& AcquireTextCommand();
+
     [[nodiscard]] static Span<const char* const> ManagedScreens() noexcept;
     [[nodiscard]] StrView Document() const noexcept;
+
+private:
+    std::vector<UiBindingEntry> m_consumed_bindings{};
+    std::vector<UiTextCommand> m_consumed_text_commands{};
 };
 
 struct UiProjectionInput {
@@ -343,12 +354,11 @@ class AudioUiProjector {
 public:
     AudioUiProjector() = default;
 
-    [[nodiscard]] static AudioProjectionResult ProjectAudio(Span<const sim_field::AudioCue> field_cues,
-                                                            Span<const sim_minigames::FishingAudioCue> fishing_cues,
-                                                            sim_world::GamePhase phase,
-                                                            const EnhancementPolicy& policy);
+    static void ProjectAudioInto(Span<const sim_field::AudioCue> field_cues,
+                                 Span<const sim_minigames::FishingAudioCue> fishing_cues, sim_world::GamePhase phase,
+                                 const EnhancementPolicy& policy, AudioProjectionResult& out);
 
-    [[nodiscard]] static UiViewSnapshot ProjectUi(const UiProjectionInput& input, const EnhancementPolicy& policy);
+    static void ProjectUiInto(const UiProjectionInput& input, const EnhancementPolicy& policy, UiViewSnapshot& ui);
 
     [[nodiscard]] static bool SubmitToAudio(const sdk::HostServiceTable& services,
                                             const AudioProjectionResult& audio) noexcept;

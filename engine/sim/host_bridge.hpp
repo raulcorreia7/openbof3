@@ -199,6 +199,27 @@ struct SceneCamera {
     u64 cut_epoch = 0u;
     bool allow_widescreen = true;
     bool active = false;
+    // Canonical EngineWorldCamera fields (active when has_world_position is true).
+    Vec3 position{0.0f};
+    f32 aspect_override = 0.0f;
+    Vec2 jitter_ndc{0.0f};
+    u8 projection_kind = 0u;
+    bool has_world_position = false;
+};
+
+struct SceneMaterial {
+    u64 base_color_tex = 0u;
+    u64 normal_tex = 0u;
+    u64 orm_tex = 0u;
+    u64 emissive_tex = 0u;
+    f32 roughness = 1.0f;
+    f32 metallic = 0.0f;
+    Vec3 emissive_factor{0.0f};
+    f32 ior = 1.5f;
+    f32 alpha_cutoff = 0.5f;
+    u8 alpha_mode = 0u;
+    u8 blend_mode = 0u;
+    u16 flags = 0u;
 };
 
 struct SceneVertex {
@@ -585,6 +606,7 @@ struct CachedResourceIndex {
 };
 
 using RetainedMeshMap = ankerl::unordered_dense::map<u64, SceneMesh>;
+using RetainedMaterialMap = ankerl::unordered_dense::map<u64, SceneMaterial>;
 
 struct HostBridge {
     ContentPackage content;
@@ -593,6 +615,8 @@ struct HostBridge {
     RetainedMeshMap retained_meshes;
     std::vector<u64> retired_mesh_ids;
     u64 next_retained_mesh_id = 1u;
+    RetainedMaterialMap retained_materials;
+    u64 next_material_id = 1u;
     bool track_retired_meshes = false;
     std::vector<Str> media_names;
     Str mod_path, profile_dir;

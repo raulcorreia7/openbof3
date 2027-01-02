@@ -1,4 +1,5 @@
 #include <engine/core/i18n/text_metrics.hpp>
+#include <engine/core/memory/small_vector.hpp>
 #include <engine/core/utf8.hpp>
 #include <engine/core/vfs/path.hpp>
 #include <engine/sim/module/host_vfs_bridge.hpp>
@@ -243,8 +244,11 @@ u8 CbPollUiAction(void* host, UiActionEvent* out_event) noexcept {
 
 namespace {
 
-[[nodiscard]] std::vector<StrView> WrapTextLines(StrView text, i32 max_width_px, i32 cell_w, i32 wide_w, i32 max_rows) {
-    std::vector<StrView> lines{};
+constexpr usize kInlineWrappedTextLines = 16u;
+using WrappedLineList = core::SmallVector<StrView, kInlineWrappedTextLines>;
+
+void WrapTextLinesInto(StrView text, i32 max_width_px, i32 cell_w, i32 wide_w, i32 max_rows, WrappedLineList& lines) {
+    lines.clear();
     const auto has_room = [&] { return max_rows <= 0 || lines.size() < static_cast<usize>(max_rows); };
     usize start = 0u;
     while (start < text.size() && has_room()) {
@@ -279,7 +283,6 @@ namespace {
         if (nl == StrView::npos) break;
         start = nl + 1u;
     }
-    return lines;
 }
 
 } // namespace
@@ -339,8 +342,12 @@ bool CbDrawText(void* host, const contract::UiTextDraw* desc) noexcept {
     }
 
     try {
-        const std::vector<StrView> lines =
-            do_wrap ? WrapTextLines(text, max_box_w_px, cell_w, wide_w, max_rows) : std::vector<StrView>{text};
+        WrappedLineList lines{};
+        if (do_wrap) {
+            WrapTextLinesInto(text, max_box_w_px, cell_w, wide_w, max_rows, lines);
+        } else {
+            lines.push_back(text);
+        }
         const bool clip_enabled = (desc->flags & contract::kUiTextFlagClip) != 0u && desc->clip.enabled;
         const f32 clip_x0 = clip_enabled ? static_cast<f32>(desc->clip.x) * inv_w : 0.0f;
         const f32 clip_y0 = clip_enabled ? static_cast<f32>(desc->clip.y) * inv_h : 0.0f;

@@ -57,6 +57,8 @@ void RmlRenderBackend::Reset() {
     m_next_texture_id = 1u;
     m_geometries.clear();
     m_textures.clear();
+    m_prev_textures.clear();
+    m_collect_slots.clear();
 }
 
 namespace {
@@ -446,14 +448,17 @@ void RmlRenderBackend::SetScissorRegion(Rml::Rectanglei region) {
 }
 
 void RmlRenderBackend::CollectReferencedTextures(OverlayFrameOutput& out_frame) const {
-    auto previous = std::exchange(out_frame.textures, {});
-    out_frame.textures.reserve(previous.size());
-    ankerl::unordered_dense::map<core::u64, OverlayTexture*> slots{};
-    for (auto& tex : previous) slots.emplace(tex.id, &tex);
+    m_prev_textures.clear();
+    m_prev_textures.swap(out_frame.textures);
+    if (out_frame.textures.capacity() < m_prev_textures.size()) {
+        out_frame.textures.reserve(m_prev_textures.size());
+    }
+    m_collect_slots.clear();
+    for (auto& tex : m_prev_textures) m_collect_slots.emplace(tex.id, &tex);
     for (const OverlayDrawCommand& cmd : out_frame.commands) {
         if (cmd.texture_id == 0u) continue;
         // A null slot marks an already emitted texture, including newly loaded atlases.
-        const auto [slot, inserted] = slots.try_emplace(cmd.texture_id, nullptr);
+        const auto [slot, inserted] = m_collect_slots.try_emplace(cmd.texture_id, nullptr);
         auto* cached = std::exchange(slot->second, nullptr);
         if (!inserted && !cached) continue;
         const auto it = m_textures.find(cmd.texture_id);
@@ -472,6 +477,7 @@ void RmlRenderBackend::CollectReferencedTextures(OverlayFrameOutput& out_frame) 
             .rgba = it->second.rgba,
         });
     }
+    m_prev_textures.clear();
 }
 
 } // namespace client::internal
