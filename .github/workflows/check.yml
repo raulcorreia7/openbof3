@@ -17,6 +17,11 @@ concurrency:
 
 jobs:
   linux-dev:
+    name: linux-${{ matrix.lane }}
+    strategy:
+      fail-fast: false
+      matrix:
+        lane: [analysis, dev, interfaces]
     if: >-
       ${{
         github.event_name != 'pull_request'
@@ -46,6 +51,9 @@ jobs:
           submodules: recursive
       - name: Configure runner temporary storage and tools
         run: |
+          # The host load average includes other runners. Use our CPU allocation.
+          jobs=$(nproc)
+          echo "JOBS=$((jobs < 6 ? jobs : 6))" >> "$GITHUB_ENV"
           echo "TMPDIR=$RUNNER_TEMP" >> "$GITHUB_ENV"
           if [ "${{ runner.environment }}" = "self-hosted" ] && [ -d "$HOME/.local/share/mise/shims" ]; then
             echo "$HOME/.local/share/mise/shims" >> "$GITHUB_PATH"
@@ -65,7 +73,7 @@ jobs:
             fi
           fi
       - name: Install pinned ripwire when missing
-        if: github.event_name == 'pull_request'
+        if: matrix.lane == 'analysis' && github.event_name == 'pull_request'
         run: |
           if command -v ripwire >/dev/null 2>&1; then exit 0; fi
           BIN="$RUNNER_TEMP/bin"
@@ -95,15 +103,16 @@ jobs:
             fi
           } >> "$GITHUB_ENV"
       - name: Cache ccache
-        if: runner.environment != 'self-hosted'
+        if: runner.environment != 'self-hosted' && matrix.lane != 'analysis'
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .ccache
-          key: ccache-${{ runner.os }}-linux-dev-${{ hashFiles('CMakeLists.txt', 'CMakePresets.json', 'cmake/**/*.cmake', '**/CMakeLists.txt') }}-${{ github.sha }}
+          key: ccache-${{ runner.os }}-linux-${{ matrix.lane }}-${{ hashFiles('CMakeLists.txt', 'CMakePresets.json', 'cmake/**/*.cmake', '**/CMakeLists.txt') }}-${{ github.sha }}
           restore-keys: |
-            ccache-${{ runner.os }}-linux-dev-${{ hashFiles('CMakeLists.txt', 'CMakePresets.json', 'cmake/**/*.cmake', '**/CMakeLists.txt') }}-
-            ccache-${{ runner.os }}-linux-dev-
+            ccache-${{ runner.os }}-linux-${{ matrix.lane }}-${{ hashFiles('CMakeLists.txt', 'CMakePresets.json', 'cmake/**/*.cmake', '**/CMakeLists.txt') }}-
+            ccache-${{ runner.os }}-linux-${{ matrix.lane }}-
       - name: Run fast static checks (hygiene, docs, luau, ast-grep)
+        if: matrix.lane == 'analysis'
         run: |
           make hygiene
           python3 -B tools/check_docs.py
@@ -114,21 +123,31 @@ jobs:
             ast-grep test --skip-snapshot-tests
             ast-grep scan --config sgconfig.yml
           fi
-      - name: Configure, build and test
+      - name: Configure Linux development targets
         run: |
           cmake --preset linux-dev \
             -DENGINE_SPLIT_DWARF=OFF \
             -DCMAKE_VERIFY_INTERFACE_HEADER_SETS=ON \
             -DCMAKE_C_COMPILER_LAUNCHER=ccache \
             -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
-          make test PRESET=linux-dev JOBS="$(nproc)" LOAD_LIMIT="$(nproc)"
+      - name: Build and test
+        if: matrix.lane == 'dev'
+        run: make test PRESET=linux-dev JOBS="$JOBS" LOAD_LIMIT=0
       - name: Verify interface header sets
-        run: cmake --build build/linux-dev --target all_verify_interface_header_sets -j "$(nproc)" -- -l "$(nproc)"
+        if: matrix.lane == 'interfaces'
+        run: cmake --build build/linux-dev --target all_verify_interface_header_sets -j "$JOBS"
       - name: Build and test standalone gameplay packages
-        run: make gameplay BENCH=0 JOBS="$(nproc)" LOAD_LIMIT="$(nproc)"
+        if: matrix.lane == 'interfaces'
+        run: make gameplay BENCH=0 JOBS="$JOBS" LOAD_LIMIT=0
       - name: clang-tidy changed files and quality delta
-        if: github.event_name == 'pull_request'
+        if: matrix.lane == 'analysis' && github.event_name == 'pull_request'
         run: |
+          # Generate headers included by the changed translation units without
+          # compiling the client and game a second time.
+          cmake --build build/linux-dev -j "$JOBS" --target \
+            engine/client/generated/embedded_shaders.hpp \
+            games/bof3/bridge/generated/games/bof3/mod_hook_table.h \
+            games/bof3/bridge/generated/games/bof3/disc_catalog.h
           if ! command -v clang-tidy >/dev/null 2>&1; then
             echo "clang-tidy is not installed on this runner" >&2
             exit 1
@@ -154,8 +173,7 @@ jobs:
                   sys.exit(f"Missing Linux compile command for {path}")
               sys.stdout.buffer.write(raw + b"\0")
           PY
-          jobs=$(nproc)
-          xargs -0 -r -n1 -P "$((jobs < 8 ? jobs : 8))" clang-tidy -p build/linux-dev/.clang-tidy-db --quiet < "$RUNNER_TEMP/changed-tus"
+          xargs -0 -r -n1 -P "$JOBS" clang-tidy -p build/linux-dev/.clang-tidy-db --quiet < "$RUNNER_TEMP/changed-tus"
           ripwire . --quality-delta=HEAD^1..HEAD
       - name: Show ccache statistics
         if: always()
@@ -191,7 +209,7 @@ jobs:
             zlib1g-dev libzstd-dev libopus-dev libdav1d-dev \
             libsdl3-dev libshaderc-dev libharfbuzz-dev libfreetype-dev fonts-dejavu-core \
             mesa-vulkan-drivers libvulkan1
-      - name: Configure, build and test with ${{ matrix.sanitizer }}
+      - name: Configure Linux development targets with ${{ matrix.sanitizer }}
         env:
           TMPDIR: ${{ runner.temp }}
         run: |
