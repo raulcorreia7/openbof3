@@ -201,3 +201,12 @@ license = "Public Domain"
 notice = "third_party/sha1/sha1.hpp"
 path = "third_party/sha1"
 override_var = "ENGINE_SHA1_SOURCE_DIR"
+
+[bof3_sdk]
+version = "1.1.0"
+commit = "2f07c5e04ca4ed10c85d0859c30642e4168b2961"
+tree_sha256 = "c9df138f48a6b74cdc99c0de92bf05d5897de6fcc6ff950851398d1626fe783c"
+license = "MITNC-1.0"
+notice = "docs/notices/bof3-sdk.txt"
+path = "third_party/bof3-sdk"
+override_var = "BOF3_SDK_SOURCE_DIR"

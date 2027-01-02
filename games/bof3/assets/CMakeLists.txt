@@ -12,6 +12,8 @@ add_library(bof3_codecs STATIC
 	codecs/xa.cpp
 )
 add_library(bof3::codecs ALIAS bof3_codecs)
+# Avoid output filename collision with the shared libbof3_codecs C ABI library.
+set_target_properties(bof3_codecs PROPERTIES OUTPUT_NAME bof3_stream_codecs)
 target_compile_features(bof3_codecs PUBLIC cxx_std_23)
 target_sources(bof3_codecs PUBLIC
 	FILE_SET HEADERS
