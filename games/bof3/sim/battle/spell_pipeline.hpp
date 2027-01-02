@@ -53,6 +53,15 @@ struct SpellSpec {
     bool physical_pose = false;
 };
 
+struct SpellVfxTrigger {
+    u32 ability_id = 0u;
+    u32 caster_slot = 0u;
+    u32 seed_salt = 0u;
+    u16 element_mask = 0u;
+    u16 target_count = 0u;
+    std::array<u32, 6u> phase_ticks{8u, 6u, 12u, 10u, 18u, 12u};
+};
+
 struct SpellExecutionResult {
     bool succeeded = false;
     bool cancelled_by_rule = false;
@@ -60,6 +69,7 @@ struct SpellExecutionResult {
     i64 ap_spent = 0;
     std::vector<TargetHitRecord> hits{};
     bool dragon_reverted = false;
+    SpellVfxTrigger vfx_trigger{};
 };
 
 // Authentic 32-slot Recall and Magic Shuffle / Trump random spell tables.

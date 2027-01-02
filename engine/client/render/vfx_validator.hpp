@@ -107,6 +107,19 @@ private:
                                                       const WorldLightingState& current, Vec2 foot_px,
                                                       f32 timestamp_sec = 0.0f);
 
+struct WorldCouplingMetrics {
+    f32 max_height_err = 0.0f;
+    f32 max_hue_delta_deg = 0.0f;
+    f32 occluded_alpha = 0.0f;
+    f32 fade_at_zero = 0.0f;
+    f32 fade_at_width = 1.0f;
+    u32 flashes_per_sec = 0u;
+    u32 steady_heap_allocs = 0u;
+};
+
+[[nodiscard]] bool ValidateWorldCouplingMetrics(const WorldCouplingMetrics& metrics,
+                                                std::vector<VfxAnomaly>& out_anomalies) noexcept;
+
 [[nodiscard]] VfxValidationReport ValidateVfxEffectRun(const VfxCatalogEntry& entry,
                                                        const WorldLightingState& baseline_world_lighting,
                                                        UVec2 viewport = kDefaultVfxValidationViewport);

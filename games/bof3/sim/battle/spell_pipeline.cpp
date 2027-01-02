@@ -587,6 +587,8 @@ SpellExecutionResult SpellPipelineRunner::Execute(BattleState& state, u32 caster
 
     state.RefreshLivingCounts();
     result.succeeded = true;
+    result.vfx_trigger = {resolved_id, caster_slot, static_cast<u32>(state.turn_cursor), spec->element_mask,
+                          static_cast<u16>(result.hits.size())};
 
     if (m_event_bus != nullptr) {
         m_event_bus->Trigger<SpellPipelineExecutedEvent>(SpellPipelineExecutedEvent{
